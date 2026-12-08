@@ -12,6 +12,7 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
 | T01 Ścieżki | gotowe (scalone) |
 | T05 Tagowanie | gotowe (scalone) |
 | T02 Sieć | gotowe (scalone) |
+| T07 Skrypt dlad (natywny) | gotowe (scalone) |
 
 ## T00 Szkielet i kontrakty — gotowe
 - Zrobione: struktura z `PROMPT.md`, `pyproject.toml`, `models.py` (kontrakty 4.1 + serializacja `to_dict`/`from_dict`), `config.py` (XDG, TOML), `db.py` (WAL, migracje, `PRAGMA user_version`), `001_core.sql`, atrapy modułów z sygnaturami, atrapy routerów (501), `main.py` z automatyczną rejestracją routerów i hookami `startup`/`shutdown`, szkielet `static/` z mechanizmem z 4.8, `conftest.py` (izolowane XDG, `database`, `sine_files`), `test_isolation.py`.
@@ -58,3 +59,28 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
 - Odchylenia od specyfikacji i dlaczego: kontrakt bez zmian. Dodatkowe publiczne funkcje w `app/fetch.py` (dopisane, nie zmienione): `set_clock`, `set_resolver`, `set_transport` (podmiana w testach), `is_public_ip`, `cache_key`, `purge_expired` (sprzątanie wygasłych wpisów i plików), `RATE_LIMITS`. Limit MusicBrainz jest wspólny dla procesu serwera, a nie dla wszystkich procesów; wystarcza, dopóki MusicBrainz odpytuje tylko serwer. `get_bytes` (zaufane źródła) nie ogranicza listy hostów, tylko schemat http/https i rozmiar.
 - Otwarte sprawy / potrzeby od innych zadań: T08 powinien wywołać `fetch.aclose()` przy zamykaniu aplikacji, a ktoś (np. T13 lub T20) okresowo `fetch.purge_expired()`. Klient i limity są tworzone osobno dla każdej pętli asyncio. Połączenie z `sni_hostname` sprawdzone w dokumentacji i kodzie httpcore 1.0.9 oraz ręcznie przez lokalny serwer HTTP (nagłówek `Host` dochodzi poprawnie), ale nie na prawdziwym serwerze HTTPS (testy bez sieci).
 - Jak sprawdzić ręcznie: w działającej aplikacji wkleić adres obrazka `http://127.0.0.1/…` lub `http://169.254.169.254/` → komunikat o sieci lokalnej; wkleić publiczny adres JPEG/PNG → okładka jako JPEG. `sqlite3 dlad.sqlite3 'select kind,url,expires_at from http_cache'` po podglądzie albumu pokazuje wpisy.
+
+## T07 Skrypt dlad: tryb natywny — gotowe
+- Zrobione: skrypt `dlad` (bash, `shellcheck` bez ostrzeżeń) z poleceniami `install native|container`, `up`, `down`, `logs`, `update`, `doctor`, `folder add|remove|list`, `autostart on|off`, `pot` (komunikat „jeszcze niedostępne”), `uninstall`; szablon `packaging/dlad.service`; testy `tests/test_dlad_script.py` (20 scenariuszy na atrapach w PATH, HOME/XDG w tmp, bez sieci i bez dotykania systemu).
+  - `install native`: sprawdza `python3` (≥ 3.12), `ffmpeg`/`ffprobe`, `deno`; przy braku pokazuje `sudo pacman -S --needed …` i kończy, nie uruchamia sudo ani pacman. Pyta o folder biblioteki (domyślnie z konfiguracji albo `/home/ps/sync/downloads/fonoteka`, tworzy go, gdy nie istnieje) i o opcjonalny e-mail do MusicBrainz. Tworzy venv w `${XDG_DATA_HOME:-~/.local/share}/dlad/venv`, instaluje zależności odczytane z `[project] dependencies` w `pyproject.toml` (`--only-binary=:all:`; przy niepowodzeniu ostrzeżenie i druga próba z `--prefer-binary`). Generuje `~/.config/systemd/user/dlad.service` (uvicorn `app.main:app` na 127.0.0.1 i porcie z konfiguracji, `WorkingDirectory` = folder skryptu, `XDG_DATA_HOME`/`XDG_CONFIG_HOME` przekazane do usługi) i robi `daemon-reload`. Dodaje dowiązanie `~/.local/bin/dlad`.
+  - Konfiguracja TOML: skrypt zapisuje klucze `mode`, `port`, `library`, `mb_contact`, `folders` (ścieżki w cudzysłowach z ucieczką `\` i `"`; znaki sterujące odrzucane), inne linie i tabele zostawia bez zmian. Czyta też tablicę `folders` zapisaną w jednej linii.
+  - `folder add`: sprawdza istnienie, czy to folder i prawo zapisu, zapisuje ścieżkę po `realpath`, pomija duplikaty i folder biblioteki, restartuje `dlad.service`, gdy działa. `folder remove` działa też dla odłączonego pendrive'a.
+  - `doctor`: wersje yt-dlp, yt-dlp-ejs, ytmusicapi (z venv przez `importlib.metadata`), ffmpeg, Deno (≥ 2.3.0), zapisywalność folderu danych, biblioteki i folderów dodatkowych; [OK] zielone / [BŁĄD] czerwone (kolor tylko na terminalu, `NO_COLOR` wyłącza), kod wyjścia 1 przy problemach.
+  - `up` przepisuje usługę, gdy zmienił się port, startuje ją, czeka do 15 s na port (`DLAD_START_TIMEOUT`) i otwiera `xdg-open http://127.0.0.1:<port>/`. `logs` = `journalctl --user -u dlad.service` (domyślnie `-n 200 -f`, własne opcje przekazywane dalej). `update` = pip jak przy instalacji + restart działającej usługi.
+  - `uninstall`: wyłącza i usuwa usługę, venv i dowiązanie; osobno pyta o dane i konfigurację (domyślnie „nie”); muzyki nie rusza.
+  - Tryb kontenerowy: `install container` i polecenia przy `mode = "container"` kończą się komunikatem „jeszcze niedostępne” (T23); `folder add/remove` w tym trybie zapisuje listę i ostrzega, że restart kontenera jeszcze nie działa.
+- Odchylenia od specyfikacji i dlaczego:
+  - Brak pakietów: skrypt tylko pokazuje polecenie i prosi o ponowne `dlad install native` (zamiast pytać „uruchomić?”), żeby nigdy sam nie wołać sudo.
+  - Założenie: `--prefer-binary` jako zapasowa próba przy instalacji zależności („`--only-binary` tam, gdzie się da”). Dla aktualizacji samego yt-dlp przez aplikację (T22) obowiązuje nadal tylko `--only-binary`.
+  - Dodatkowo dowiązanie `~/.local/bin/dlad` (usuwane przy `uninstall`), żeby polecenie `dlad` działało z dowolnego miejsca.
+- Otwarte sprawy / potrzeby od innych zadań:
+  - T23: gałęzie `container` w `dlad` (funkcje `cmd_*` i `restart_app`) do wypełnienia.
+  - T24: `cmd_pot` do wypełnienia; nowe klucze konfiguracji (np. `pot`) skrypt zachowuje przy zapisie.
+  - T22 (aktualizacja z UI w trybie natywnym): venv jest w `<dane>/venv`, usługa uruchamia `<dane>/venv/bin/python`, więc `sys.executable -m pip` trafi we właściwe środowisko.
+- Jak sprawdzić ręcznie:
+  1. `./dlad install native` → przy braku pakietów pokazuje polecenie pacman; po instalacji pakietów pyta o folder i e-mail, tworzy venv, `~/.config/systemd/user/dlad.service`.
+  2. `dlad doctor` → zielone [OK] przy wszystkich pozycjach.
+  3. `dlad up` → otwiera przeglądarkę pod `http://127.0.0.1:8765/`; `dlad logs`, `dlad down`.
+  4. `dlad folder add /run/media/$USER/PENDRIVE`, `dlad folder list`, `dlad folder remove …`; sprawdzić `~/.config/dlad/config.toml`.
+  5. `dlad autostart on` → `systemctl --user is-enabled dlad` = enabled.
+  6. `dlad uninstall`, odpowiedź „n” → `~/.local/share/dlad` zostaje.
