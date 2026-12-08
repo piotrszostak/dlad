@@ -1,0 +1,18 @@
+# Template for the dlad user service. `dlad install native` fills in the
+# @...@ placeholders and writes the result to ~/.config/systemd/user/dlad.service.
+[Unit]
+Description=dlad: pobieranie albumów z YouTube (interfejs webowy)
+
+[Service]
+Type=simple
+WorkingDirectory=@PROJECT_DIR@
+Environment=@ENV_DATA@
+Environment=@ENV_CONFIG@
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@PYTHON@ -m uvicorn app.main:app --host 127.0.0.1 --port @PORT@
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

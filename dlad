@@ -1,0 +1,751 @@
+#!/usr/bin/env bash
+# dlad: the single entry point for installing and running the dlad web app.
+#
+# Native mode: Python venv in the data folder, systemd user service.
+# Container mode: implemented in T23 (only the dispatch skeleton exists here).
+#
+# External programs (systemctl, journalctl, xdg-open, python3, ffmpeg, deno)
+# are looked up through PATH so tests can replace them with stubs.
+
+set -euo pipefail
+shopt -u patsub_replacement 2>/dev/null || true
+
+readonly DEFAULT_PORT=8765
+readonly DEFAULT_LIBRARY="/home/ps/sync/downloads/fonoteka"
+readonly MIN_DENO="2.3.0"
+readonly MIN_PYTHON="3.12"
+readonly SERVICE="dlad.service"
+
+script_path=$(readlink -f -- "${BASH_SOURCE[0]}")
+readonly PROJECT_DIR="${script_path%/*}"
+
+xdg_dir() {
+	# $1 = value of the XDG variable, $2 = fallback below $HOME
+	if [[ -n $1 && $1 == /* ]]; then
+		printf '%s' "$1"
+	else
+		printf '%s' "$HOME/$2"
+	fi
+}
+
+DATA_HOME=$(xdg_dir "${XDG_DATA_HOME-}" ".local/share")
+CONFIG_HOME=$(xdg_dir "${XDG_CONFIG_HOME-}" ".config")
+readonly DATA_HOME CONFIG_HOME
+readonly DATA_DIR="$DATA_HOME/dlad"
+readonly CONFIG_DIR="$CONFIG_HOME/dlad"
+readonly CONFIG_FILE="$CONFIG_DIR/config.toml"
+readonly VENV_DIR="$DATA_DIR/venv"
+readonly VENV_PY="$VENV_DIR/bin/python"
+readonly UNIT_DIR="$CONFIG_HOME/systemd/user"
+readonly UNIT_FILE="$UNIT_DIR/$SERVICE"
+readonly BIN_LINK="$HOME/.local/bin/dlad"
+
+if [[ -t 1 && -z ${NO_COLOR-} ]]; then
+	readonly C_OK=$'\e[32m' C_ERR=$'\e[31m' C_WARN=$'\e[33m' C_OFF=$'\e[0m'
+else
+	readonly C_OK="" C_ERR="" C_WARN="" C_OFF=""
+fi
+
+# ---------------------------------------------------------------- messages
+
+info() { printf '%s\n' "$*"; }
+warn() { printf '%sUwaga:%s %s\n' "$C_WARN" "$C_OFF" "$*" >&2; }
+die() {
+	printf '%sBłąd:%s %s\n' "$C_ERR" "$C_OFF" "$*" >&2
+	exit 1
+}
+status_ok() { printf '  %s[OK]%s    %s\n' "$C_OK" "$C_OFF" "$*"; }
+status_bad() { printf '  %s[BŁĄD]%s  %s\n' "$C_ERR" "$C_OFF" "$*"; }
+
+not_yet() { die "$1: jeszcze niedostępne."; }
+
+# Typed answers end the prompt line on a terminal; piped ones do not.
+end_prompt() { [[ -t 0 ]] || printf '\n' >&2; }
+
+# Ask a yes/no question; default is "no". Returns 0 for yes.
+confirm() {
+	local answer=""
+	printf '%s [t/N] ' "$1"
+	read -r answer || true
+	end_prompt
+	[[ ${answer,,} == t || ${answer,,} == tak || ${answer,,} == y || ${answer,,} == yes ]]
+}
+
+# Ask for a value with a default; prints the answer.
+ask() {
+	local answer=""
+	printf '%s' "$1" >&2
+	read -r answer || true
+	end_prompt
+	printf '%s' "${answer:-$2}"
+}
+
+# ---------------------------------------------------------------- config (TOML)
+#
+# The script owns the keys mode, port, library, mb_contact and folders. Other
+# lines (keys added by later features, comments, tables) are kept as they are.
+
+cfg_mode="native"
+cfg_port="$DEFAULT_PORT"
+cfg_library="$DEFAULT_LIBRARY"
+cfg_contact=""
+cfg_folders=()
+cfg_other=()
+
+# Parse TOML strings from $1 (basic "..." and literal '...'), starting at the
+# first string; stops at "]" outside a string. Results go to toml_values.
+toml_values=()
+toml_parse_strings() {
+	local text=$1 i=0 n=${#1} ch quote="" cur="" esc hex
+	toml_values=()
+	while ((i < n)); do
+		ch=${text:i:1}
+		if [[ -z $quote ]]; then
+			case $ch in
+			'"' | "'") quote=$ch cur="" ;;
+			']' | '#') return 0 ;;
+			esac
+		elif [[ $quote == "'" ]]; then
+			if [[ $ch == "'" ]]; then
+				toml_values+=("$cur")
+				quote=""
+			else
+				cur+=$ch
+			fi
+		elif [[ $ch == '"' ]]; then
+			toml_values+=("$cur")
+			quote=""
+		elif [[ $ch == "\\" ]]; then
+			((i += 1))
+			esc=${text:i:1}
+			case $esc in
+			'"' | "\\") cur+=$esc ;;
+			n) cur+=$'\n' ;;
+			t) cur+=$'\t' ;;
+			r) cur+=$'\r' ;;
+			b) cur+=$'\b' ;;
+			f) cur+=$'\f' ;;
+			u)
+				hex=${text:i+1:4}
+				printf -v esc '%b' "\\u$hex"
+				cur+=$esc
+				((i += 4))
+				;;
+			U)
+				hex=${text:i+1:8}
+				printf -v esc '%b' "\\U$hex"
+				cur+=$esc
+				((i += 8))
+				;;
+			*) cur+="\\$esc" ;;
+			esac
+		else
+			cur+=$ch
+		fi
+		((i += 1))
+	done
+}
+
+toml_quote() {
+	local s=$1
+	s=${s//\\/\\\\}
+	s=${s//\"/\\\"}
+	printf '"%s"' "$s"
+}
+
+config_exists() { [[ -f $CONFIG_FILE ]]; }
+
+config_load() {
+	cfg_mode="native" cfg_port="$DEFAULT_PORT" cfg_library="$DEFAULT_LIBRARY"
+	cfg_contact="" cfg_folders=() cfg_other=()
+	config_exists || return 0
+	local line key value in_folders=0 folders_text="" in_header=1
+	while IFS= read -r line || [[ -n $line ]]; do
+		if ((in_folders)); then
+			folders_text+="$line"$'\n'
+			[[ $line == *']'* ]] && in_folders=0
+			continue
+		fi
+		if ((in_header)) && [[ $line == "# dlad:"* ]]; then
+			continue
+		fi
+		in_header=0
+		if [[ $line =~ ^[[:space:]]*(mode|port|library|mb_contact|folders)[[:space:]]*=(.*)$ ]]; then
+			key=${BASH_REMATCH[1]}
+			value=${BASH_REMATCH[2]}
+			case $key in
+			port)
+				value=${value%%#*}
+				value=${value//[[:space:]]/}
+				[[ $value =~ ^[0-9]+$ ]] && cfg_port=$value
+				;;
+			folders)
+				folders_text="$value"$'\n'
+				[[ $value == *']'* ]] || in_folders=1
+				;;
+			*)
+				toml_parse_strings "$value"
+				if ((${#toml_values[@]})); then
+					case $key in
+					mode) cfg_mode=${toml_values[0]} ;;
+					library) cfg_library=${toml_values[0]} ;;
+					mb_contact) cfg_contact=${toml_values[0]} ;;
+					esac
+				fi
+				;;
+			esac
+		else
+			cfg_other+=("$line")
+		fi
+	done <"$CONFIG_FILE"
+	if [[ -n $folders_text ]]; then
+		toml_parse_strings "$folders_text"
+		cfg_folders=("${toml_values[@]}")
+	fi
+}
+
+config_save() {
+	mkdir -p -- "$CONFIG_DIR"
+	local tmp folder line
+	tmp=$(mktemp -- "$CONFIG_DIR/.config.toml.XXXXXX")
+	{
+		printf '# dlad: plik zapisywany przez skrypt dlad (dlad install, dlad folder ...).\n'
+		printf 'mode = %s\n' "$(toml_quote "$cfg_mode")"
+		printf 'port = %s\n' "$cfg_port"
+		printf 'library = %s\n' "$(toml_quote "$cfg_library")"
+		if [[ -n $cfg_contact ]]; then
+			printf 'mb_contact = %s\n' "$(toml_quote "$cfg_contact")"
+		fi
+		printf 'folders = [\n'
+		for folder in "${cfg_folders[@]}"; do
+			printf '  %s,\n' "$(toml_quote "$folder")"
+		done
+		printf ']\n'
+		for line in "${cfg_other[@]}"; do
+			printf '%s\n' "$line"
+		done
+	} >"$tmp"
+	mv -f -- "$tmp" "$CONFIG_FILE"
+}
+
+require_config() {
+	config_exists || die "Brak konfiguracji ($CONFIG_FILE). Najpierw uruchom: dlad install native"
+	config_load
+}
+
+# Reject values that cannot be stored safely in TOML or in a systemd unit.
+check_plain_text() {
+	if [[ $2 == *[[:cntrl:]]* ]]; then
+		die "$1 zawiera znaki sterujące: nie da się go zapisać."
+	fi
+}
+
+# ---------------------------------------------------------------- helpers
+
+has() { command -v "$1" >/dev/null 2>&1; }
+
+# version_ge A B: true when version A >= version B (numeric dot parts).
+version_ge() {
+	local -a a b
+	local i x y
+	IFS=. read -r -a a <<<"$1"
+	IFS=. read -r -a b <<<"$2"
+	for ((i = 0; i < 3; i++)); do
+		x=${a[i]:-0} y=${b[i]:-0}
+		x=${x%%[!0-9]*} y=${y%%[!0-9]*}
+		x=${x:-0} y=${y:-0}
+		((10#$x > 10#$y)) && return 0
+		((10#$x < 10#$y)) && return 1
+	done
+	return 0
+}
+
+# First version-like token (1.2 or 1.2.3) in $1.
+extract_version() {
+	if [[ $1 =~ ([0-9]+\.[0-9]+(\.[0-9]+)?) ]]; then
+		printf '%s' "${BASH_REMATCH[1]}"
+	fi
+}
+
+user_systemctl() { systemctl --user "$@"; }
+
+service_active() { user_systemctl is-active --quiet "$SERVICE" 2>/dev/null; }
+
+normalize_path() {
+	local p=$1
+	[[ $p == \~ || $p == \~/* ]] && p="$HOME${p:1}"
+	realpath -m -- "$p"
+}
+
+# Pass-through for dependency strings in pyproject.toml ([project] dependencies).
+project_dependencies() {
+	local pyproject="$PROJECT_DIR/pyproject.toml" line text="" inside=0
+	[[ -f $pyproject ]] || die "Nie znaleziono $pyproject (skrypt musi leżeć w folderze projektu)."
+	while IFS= read -r line || [[ -n $line ]]; do
+		if ((inside)); then
+			text+="$line"$'\n'
+			[[ $line =~ ^[[:space:]]*\] ]] && break
+		elif [[ $line =~ ^dependencies[[:space:]]*=[[:space:]]*(.*)$ ]]; then
+			text="${BASH_REMATCH[1]}"$'\n'
+			[[ $text == *']'* ]] && break
+			inside=1
+		fi
+	done <"$pyproject"
+	toml_parse_strings "$text"
+	((${#toml_values[@]})) || die "Brak listy dependencies w $pyproject."
+	printf '%s\n' "${toml_values[@]}"
+}
+
+# ---------------------------------------------------------------- native: packages
+
+missing_packages() {
+	local -a missing=()
+	if has python3; then
+		local v
+		v=$(extract_version "$(python3 --version 2>&1 || true)")
+		if [[ -z $v ]] || ! version_ge "$v" "$MIN_PYTHON"; then
+			missing+=(python)
+		fi
+	else
+		missing+=(python)
+	fi
+	has ffmpeg && has ffprobe || missing+=(ffmpeg)
+	has deno || missing+=(deno)
+	if ((${#missing[@]})); then
+		printf '%s\n' "${missing[@]}" | uniq_lines
+	fi
+}
+
+uniq_lines() {
+	local line
+	local -A seen=()
+	while IFS= read -r line; do
+		[[ -n ${seen[$line]-} ]] && continue
+		seen[$line]=1
+		printf '%s\n' "$line"
+	done
+}
+
+check_packages() {
+	local -a missing=()
+	mapfile -t missing < <(missing_packages)
+	((${#missing[@]})) || return 0
+	printf '%sBrakuje pakietów:%s %s\n' "$C_ERR" "$C_OFF" "${missing[*]}" >&2
+	printf 'Zainstaluj je tym poleceniem (sprawdź je przed zatwierdzeniem):\n\n' >&2
+	printf '    sudo pacman -S --needed %s\n\n' "${missing[*]}" >&2
+	printf 'Potem uruchom ponownie: dlad install native\n' >&2
+	exit 1
+}
+
+# ---------------------------------------------------------------- native: venv
+
+pip_install_deps() {
+	local -a deps=()
+	mapfile -t deps < <(project_dependencies)
+	info "Instaluję zależności Pythona (${#deps[@]} pakietów)…"
+	if "$VENV_PY" -m pip install --upgrade --only-binary=:all: "${deps[@]}"; then
+		return 0
+	fi
+	warn "Nie wszystkie pakiety są dostępne jako gotowe paczki; próbuję ponownie, dopuszczając źródła tam, gdzie trzeba."
+	"$VENV_PY" -m pip install --upgrade --prefer-binary "${deps[@]}" ||
+		die "Instalacja zależności Pythona nie powiodła się."
+}
+
+create_venv() {
+	if [[ ! -x $VENV_PY ]]; then
+		info "Tworzę środowisko Pythona w $VENV_DIR…"
+		mkdir -p -- "$DATA_DIR"
+		python3 -m venv -- "$VENV_DIR" || die "Nie udało się utworzyć środowiska Pythona."
+	fi
+	"$VENV_PY" -m pip install --upgrade --only-binary=:all: pip ||
+		warn "Nie udało się zaktualizować pip; używam obecnej wersji."
+}
+
+# ---------------------------------------------------------------- native: systemd unit
+
+# Escape a value for a double-quoted systemd argument (ExecStart, Environment).
+unit_quote() {
+	local s=$1
+	s=${s//\\/\\\\}
+	s=${s//\"/\\\"}
+	s=${s//%/%%}
+	printf '"%s"' "$s"
+}
+
+render_unit() {
+	local template="$PROJECT_DIR/packaging/dlad.service" text workdir python
+	[[ -f $template ]] || die "Brak szablonu usługi: $template"
+	text=$(<"$template")
+	workdir=${PROJECT_DIR//%/%%}
+	python=$(unit_quote "$VENV_PY")
+	python=${python//\$/\$\$}
+	text=${text//@PROJECT_DIR@/"$workdir"}
+	text=${text//@ENV_DATA@/"$(unit_quote "XDG_DATA_HOME=$DATA_HOME")"}
+	text=${text//@ENV_CONFIG@/"$(unit_quote "XDG_CONFIG_HOME=$CONFIG_HOME")"}
+	text=${text//@PYTHON@/"$python"}
+	text=${text//@PORT@/"$cfg_port"}
+	printf '%s\n' "$text"
+}
+
+# Write the unit when it changed; reload systemd afterwards.
+install_unit() {
+	local new old=""
+	check_plain_text "Ścieżka projektu" "$PROJECT_DIR"
+	check_plain_text "Ścieżka danych" "$DATA_HOME"
+	check_plain_text "Ścieżka konfiguracji" "$CONFIG_HOME"
+	new=$(render_unit)
+	[[ -f $UNIT_FILE ]] && old=$(<"$UNIT_FILE")
+	if [[ $new != "$old" ]]; then
+		mkdir -p -- "$UNIT_DIR"
+		printf '%s\n' "$new" >"$UNIT_FILE"
+		user_systemctl daemon-reload || warn "systemctl --user daemon-reload nie powiodło się."
+	fi
+}
+
+require_installed() {
+	[[ -f $UNIT_FILE ]] || die "dlad nie jest zainstalowany. Uruchom: dlad install native"
+}
+
+restart_app() {
+	if [[ $cfg_mode == container ]]; then
+		warn "Restart kontenera: jeszcze niedostępne. Zmiana zadziała po ponownym uruchomieniu aplikacji."
+		return 0
+	fi
+	if service_active; then
+		info "Restartuję $SERVICE, żeby wczytać nową listę folderów…"
+		user_systemctl restart "$SERVICE" || die "Nie udało się zrestartować $SERVICE."
+	fi
+}
+
+link_command() {
+	if [[ -L $BIN_LINK || ! -e $BIN_LINK ]]; then
+		mkdir -p -- "${BIN_LINK%/*}"
+		ln -sfn -- "$PROJECT_DIR/dlad" "$BIN_LINK"
+		case ":$PATH:" in
+		*":${BIN_LINK%/*}:"*) ;;
+		*) info "Dodaj ${BIN_LINK%/*} do PATH, żeby wpisywać po prostu: dlad" ;;
+		esac
+	fi
+}
+
+# ---------------------------------------------------------------- commands
+
+cmd_install() {
+	local mode=${1-}
+	case $mode in
+	native) ;;
+	container) not_yet "Tryb kontenerowy (dlad install container)" ;;
+	*) die "Użycie: dlad install native|container" ;;
+	esac
+
+	check_packages
+	config_load
+
+	local library contact
+	library=$(ask "Folder biblioteki muzyki [$cfg_library]: " "$cfg_library")
+	library=$(normalize_path "$library")
+	check_plain_text "Ścieżka" "$library"
+	if [[ ! -d $library ]]; then
+		mkdir -p -- "$library" || die "Nie udało się utworzyć folderu $library."
+		info "Utworzono folder $library."
+	fi
+	[[ -w $library ]] || die "Brak prawa zapisu w folderze $library."
+
+	contact=$(ask "Adres e-mail do User-Agenta MusicBrainz (opcjonalny, Enter = pomiń) [${cfg_contact}]: " "$cfg_contact")
+	check_plain_text "Adres e-mail" "$contact"
+
+	cfg_mode="native" cfg_library=$library cfg_contact=$contact
+	config_save
+	info "Zapisano konfigurację: $CONFIG_FILE"
+
+	create_venv
+	pip_install_deps
+	install_unit
+	link_command
+
+	printf '\n%sGotowe.%s Uruchom aplikację: dlad up\n' "$C_OK" "$C_OFF"
+	info "Start razem z sesją: dlad autostart on"
+}
+
+wait_for_port() {
+	local timeout=${DLAD_START_TIMEOUT:-15} i
+	for ((i = 0; i < timeout * 2; i++)); do
+		if (: <"/dev/tcp/127.0.0.1/$cfg_port") 2>/dev/null; then
+			return 0
+		fi
+		sleep 0.5
+	done
+	return 1
+}
+
+cmd_up() {
+	require_config
+	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad up)"
+	require_installed
+	install_unit
+	user_systemctl start "$SERVICE" || die "Nie udało się uruchomić $SERVICE. Zobacz: dlad logs"
+	local url="http://127.0.0.1:$cfg_port/"
+	if ! wait_for_port; then
+		warn "Aplikacja jeszcze nie odpowiada pod $url. Zobacz: dlad logs"
+	fi
+	info "dlad działa: $url"
+	if has xdg-open; then
+		xdg-open "$url" >/dev/null 2>&1 || warn "Nie udało się otworzyć przeglądarki; otwórz $url ręcznie."
+	else
+		info "Otwórz w przeglądarce: $url"
+	fi
+}
+
+cmd_down() {
+	require_config
+	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad down)"
+	user_systemctl stop "$SERVICE" || die "Nie udało się zatrzymać $SERVICE."
+	info "dlad zatrzymany."
+}
+
+cmd_logs() {
+	require_config
+	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad logs)"
+	if (($#)); then
+		journalctl --user -u "$SERVICE" "$@"
+	else
+		journalctl --user -u "$SERVICE" -n 200 -f
+	fi
+}
+
+cmd_update() {
+	require_config
+	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad update)"
+	require_installed
+	check_packages
+	create_venv
+	pip_install_deps
+	install_unit
+	if service_active; then
+		user_systemctl restart "$SERVICE" || die "Nie udało się zrestartować $SERVICE."
+	fi
+	printf '%sZaktualizowano.%s\n' "$C_OK" "$C_OFF"
+}
+
+# Version of an installed Python distribution inside the venv.
+venv_version() {
+	"$VENV_PY" -c 'import importlib.metadata as m, sys; print(m.version(sys.argv[1]))' "$1" 2>/dev/null
+}
+
+cmd_doctor() {
+	config_load
+	local failures=0 v name folder
+	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad doctor)"
+	info "dlad doctor (tryb: $cfg_mode)"
+	config_exists || {
+		status_bad "konfiguracja: brak $CONFIG_FILE (uruchom: dlad install native)"
+		((failures += 1))
+	}
+
+	if [[ -x $VENV_PY ]]; then
+		for name in yt-dlp yt-dlp-ejs ytmusicapi; do
+			if v=$(venv_version "$name") && [[ -n $v ]]; then
+				status_ok "$name $v"
+			else
+				status_bad "$name: nie zainstalowano (uruchom: dlad update)"
+				((failures += 1))
+			fi
+		done
+	else
+		status_bad "środowisko Pythona: brak $VENV_DIR (uruchom: dlad install native)"
+		((failures += 1))
+	fi
+
+	if has ffmpeg; then
+		v=$(extract_version "$(ffmpeg -version 2>/dev/null | { IFS= read -r l || true; printf '%s' "${l-}"; })")
+		status_ok "ffmpeg ${v:-(nieznana wersja)}"
+	else
+		status_bad "ffmpeg: nie znaleziono (sudo pacman -S --needed ffmpeg)"
+		((failures += 1))
+	fi
+
+	if has deno; then
+		v=$(extract_version "$(deno --version 2>/dev/null | { IFS= read -r l || true; printf '%s' "${l-}"; })")
+		if [[ -n $v ]] && version_ge "$v" "$MIN_DENO"; then
+			status_ok "Deno $v"
+		else
+			status_bad "Deno ${v:-(nieznana wersja)}: wymagane co najmniej $MIN_DENO (sudo pacman -S --needed deno)"
+			((failures += 1))
+		fi
+	else
+		status_bad "Deno: nie znaleziono (sudo pacman -S --needed deno)"
+		((failures += 1))
+	fi
+
+	for folder in "$DATA_DIR" "$cfg_library" "${cfg_folders[@]}"; do
+		if [[ -d $folder && -w $folder ]]; then
+			status_ok "zapis: $folder"
+		elif [[ -d $folder ]]; then
+			status_bad "zapis: $folder (brak prawa zapisu)"
+			((failures += 1))
+		else
+			status_bad "zapis: $folder (folder nie istnieje)"
+			((failures += 1))
+		fi
+	done
+
+	if [[ -f $UNIT_FILE ]]; then
+		if service_active; then
+			info "  usługa $SERVICE: działa (http://127.0.0.1:$cfg_port/)"
+		else
+			info "  usługa $SERVICE: zatrzymana (dlad up)"
+		fi
+	fi
+
+	if ((failures)); then
+		printf '%sProblemy: %d%s\n' "$C_ERR" "$failures" "$C_OFF"
+		return 1
+	fi
+	printf '%sWszystko w porządku.%s\n' "$C_OK" "$C_OFF"
+}
+
+cmd_folder() {
+	local action=${1-} raw=${2-} path existing
+	local -a kept=()
+	case $action in
+	list)
+		require_config
+		info "Biblioteka: $cfg_library"
+		for existing in "${cfg_folders[@]}"; do
+			info "Folder:     $existing"
+		done
+		return 0
+		;;
+	add | remove) [[ -n $raw ]] || die "Użycie: dlad folder $action <ścieżka>" ;;
+	*) die "Użycie: dlad folder add|remove|list" ;;
+	esac
+
+	require_config
+	path=$(normalize_path "$raw")
+	check_plain_text "Ścieżka" "$path"
+
+	if [[ $action == add ]]; then
+		[[ -e $path ]] || die "Folder nie istnieje: $path"
+		[[ -d $path ]] || die "To nie jest folder: $path"
+		[[ -w $path && -x $path ]] || die "Brak prawa zapisu w folderze: $path"
+		path=$(realpath -e -- "$path")
+		if [[ $path == "$cfg_library" ]]; then
+			info "To folder biblioteki; aplikacja już może w nim zapisywać."
+			return 0
+		fi
+		for existing in "${cfg_folders[@]}"; do
+			if [[ $existing == "$path" ]]; then
+				info "Folder już jest na liście: $path"
+				return 0
+			fi
+		done
+		cfg_folders+=("$path")
+		config_save
+		info "Dodano folder: $path"
+	else
+		local found=0
+		for existing in "${cfg_folders[@]}"; do
+			if [[ $existing == "$path" || $existing == "$raw" ]]; then
+				found=1
+			else
+				kept+=("$existing")
+			fi
+		done
+		if ((!found)); then
+			[[ $path == "$cfg_library" ]] && die "Folderu biblioteki nie da się usunąć z listy (zmień go przez dlad install native)."
+			die "Folderu nie ma na liście: $path"
+		fi
+		cfg_folders=("${kept[@]}")
+		config_save
+		info "Usunięto folder z listy: $path (pliki zostają na dysku)"
+	fi
+	restart_app
+}
+
+cmd_autostart() {
+	require_config
+	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad autostart)"
+	require_installed
+	case ${1-} in
+	on)
+		user_systemctl enable "$SERVICE" || die "Nie udało się włączyć autostartu."
+		info "Autostart włączony: dlad startuje razem z sesją użytkownika."
+		;;
+	off)
+		user_systemctl disable "$SERVICE" || die "Nie udało się wyłączyć autostartu."
+		info "Autostart wyłączony."
+		;;
+	*) die "Użycie: dlad autostart on|off" ;;
+	esac
+}
+
+cmd_uninstall() {
+	config_load
+	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad uninstall)"
+	info "Usuwam aplikację dlad (muzyka w bibliotece zostaje nietknięta)…"
+	if [[ -f $UNIT_FILE ]]; then
+		user_systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
+		rm -f -- "$UNIT_FILE"
+		user_systemctl daemon-reload || true
+	fi
+	rm -rf -- "$VENV_DIR"
+	if [[ -L $BIN_LINK && $(readlink -f -- "$BIN_LINK") == "$PROJECT_DIR/dlad" ]]; then
+		rm -f -- "$BIN_LINK"
+	fi
+	info "Usunięto usługę i środowisko Pythona."
+
+	if confirm "Usunąć też dane aplikacji (historia, logi, cookies: $DATA_DIR) i konfigurację ($CONFIG_DIR)?"; then
+		[[ $DATA_DIR == */dlad && $CONFIG_DIR == */dlad ]] || die "Nieoczekiwana ścieżka danych; niczego nie usuwam."
+		rm -rf -- "$DATA_DIR" "$CONFIG_DIR"
+		info "Usunięto dane i konfigurację."
+	else
+		info "Dane zostały: $DATA_DIR, konfiguracja: $CONFIG_DIR"
+	fi
+	info "Folder projektu ($PROJECT_DIR) możesz usunąć ręcznie."
+}
+
+cmd_pot() {
+	not_yet "Tokeny PO (dlad pot)"
+}
+
+usage() {
+	cat <<'EOF'
+Użycie: dlad <polecenie>
+
+  install native|container   instalacja w wybranym trybie
+  up                         start aplikacji i otwarcie przeglądarki
+  down                       zatrzymanie aplikacji
+  logs [opcje journalctl]    dziennik aplikacji
+  update                     aktualizacja środowiska (yt-dlp, zależności)
+  doctor                     sprawdzenie wersji programów i folderów
+  folder add|remove <ścieżka>, folder list
+                             foldery, w których aplikacja może zapisywać
+  autostart on|off           start razem z sesją użytkownika
+  pot on|off|status          tokeny PO (jeszcze niedostępne)
+  uninstall                  usunięcie aplikacji (o dane pyta osobno)
+EOF
+}
+
+main() {
+	local cmd=${1-}
+	(($#)) && shift
+	case $cmd in
+	install) cmd_install "$@" ;;
+	up) cmd_up ;;
+	down) cmd_down ;;
+	logs) cmd_logs "$@" ;;
+	update) cmd_update ;;
+	doctor) cmd_doctor ;;
+	folder) cmd_folder "$@" ;;
+	autostart) cmd_autostart "$@" ;;
+	pot) cmd_pot "$@" ;;
+	uninstall) cmd_uninstall ;;
+	"" | -h | --help | help) usage ;;
+	*)
+		usage >&2
+		die "Nieznane polecenie: $cmd"
+		;;
+	esac
+}
+
+main "$@"
