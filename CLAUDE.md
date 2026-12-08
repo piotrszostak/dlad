@@ -1,0 +1,60 @@
+# CLAUDE.md: zasady pracy w projekcie dlad
+
+Ten plik czyta każdy agent przed rozpoczęciem pracy. Specyfikacja jest w `PROMPT.md`, plan i kontrakty w `ZADANIA.md`, stan prac w `PROGRESS.md`.
+
+## Język i styl
+
+- Kod, nazwy, komentarze w kodzie: po angielsku. Komunikaty dla użytkownika, UI, README, logi widoczne w UI: po polsku.
+- Python 3.12 lub nowszy (kod musi działać na 3.12, więc bez składni i modułów z 3.13+), typowanie wszędzie (`from __future__ import annotations`), `dataclasses` lub Pydantic tam, gdzie wymaga tego FastAPI.
+- Formatowanie i lint: `ruff format` i `ruff check` bez ostrzeżeń. Bash: `shellcheck` bez ostrzeżeń.
+- Testy: `pytest`, bez sieci. Każde zadanie kończy się zielonym `pytest -q` dla całego repozytorium, nie tylko dla własnych testów.
+- Zależności tylko z listy w `pyproject.toml`. Nowa zależność wymaga uzasadnienia w raporcie zadania i zgody koordynatora.
+
+## Twarde zasady (naruszenie = zadanie niegotowe)
+
+1. **`yt_dlp` importuje wyłącznie `app/worker/` i `app/naming.py`**, a te moduły działają tylko w procesach roboczych lub pomocniczym. Proces serwera nigdy. Pilnuje tego test `tests/test_isolation.py`.
+2. **Bez `shell=True` i bez `os.system`.** Programy zewnętrzne (ffmpeg, ffprobe, gdbus, pip) tylko przez `subprocess` z listą argumentów i limitem czasu.
+3. **Każda operacja na plikach użytkownika przez `app/paths.py`** (`safe_join`, `ensure_allowed`, `atomic_move`, `safe_unlink`). Nie używaj `open()`, `shutil.move`, `os.remove` na ścieżkach spoza folderu danych bez tej kontroli.
+4. **Każde zapytanie sieciowe przez `app/fetch.py`** (limity, pamięć podręczna, User-Agent, ochrona SSRF). Wyjątki: yt-dlp w procesach roboczych (także zapytania do SponsorBlock), ytmusicapi, która ma własnego klienta HTTP, i `pip` uruchamiany przez `app/updates.py`.
+5. **Dane z zewnątrz w UI tylko przez `textContent`** (albo `setAttribute` dla bezpiecznych atrybutów). Żadnego `innerHTML` z danymi. CSP blokuje style inline, więc dynamiczne style tylko przez `element.style.<właściwość>` albo klasy, nigdy `setAttribute('style', …)`.
+6. **GET niczego nie zmienia** w stanie aplikacji (zapis do pamięci podręcznej się nie liczy). Każdy endpoint zmieniający stan to POST, PUT, PATCH lub DELETE i przechodzi przez middleware CSRF.
+7. **Cookies i sekrety nigdy w logach ani w odpowiedziach API.** Adresy strumieni z YouTube w logach skracaj do domeny i ID.
+8. **Nie zmieniaj kontraktów** (`app/models.py`, sekcja „Kontrakty” w `ZADANIA.md`, schemat `001_core.sql`) bez zgody koordynatora. Jeśli kontrakt nie wystarcza, opisz potrzebę w raporcie.
+9. **Tylko muzyka, okładka i podstawowe tagi** (decyzja użytkownika). Pliki audio dostają wyłącznie tagi z listy w `PROMPT.md` → „Tagi i okładka” (plus okładka i ReplayGain); `tagging.py` usuwa resztę. Aplikacja nie zapisuje tekstów piosenek, `.lrc`, `.m3u8` ani innych plików obok muzyki; jedyny dodatkowy plik to `cover.jpg` w folderze albumu.
+
+## Własność plików
+
+- Każde zadanie w `ZADANIA.md` ma listę plików, które zmienia. Zmieniaj tylko je.
+- Pliki wspólne mają właściciela; inni nie edytują ich, tylko dodają własne pliki:
+  - routery: każde zadanie dodaje własny plik w `app/api/`; `main.py` rejestruje je automatycznie,
+  - migracje: każde zadanie dodaje własny plik `app/migrations/0NN_<nazwa>.sql` z numerem przydzielonym w `ZADANIA.md`,
+  - frontend: każdy ekran lub komponent to osobny moduł `app/static/js/<moduł>.js`; wspólne komponenty są w `app/static/js/ui.js` (właściciel: T15). Moduł dokłada elementy do cudzego ekranu tylko przez sloty z `ZADANIA.md` 4.8, a `app.js` ładuje moduły z listy, więc nikt nie edytuje `app.js` ani cudzego ekranu,
+  - style: wspólne w `style.css` (właściciel: T15), style modułu we własnym pliku `app/static/css/<moduł>.css` ładowanym przez `ui.loadCss`.
+- Zadanie zmienia plik innego zadania tylko wtedy, gdy `ZADANIA.md` wprost na to pozwala, i tylko w sekcji oznaczonej komentarzem `# == Txx: <opis> ==` (w JS `// == Txx ==`).
+- Fixtures zadania w `tests/fixtures/<obszar>/`, skrypt do ich nagrania w `tests/record/<obszar>.py`.
+
+## Git
+
+- Każde zadanie na własnej gałęzi `task/Txx-<krótka-nazwa>` (najlepiej we własnym worktree).
+- Małe commity z opisem po angielsku; ostatni commit zadania: `Txx: <podsumowanie>`.
+- Nie scalaj do `main` sam; robi to koordynator po przeglądzie i zielonych testach.
+
+## PROGRESS.md
+
+Koordynator prowadzi `PROGRESS.md`. Agent nie edytuje go bezpośrednio, bo równoległe gałęzie dopisujące na końcu tego samego pliku zawsze kolidują przy scalaniu. Zamiast tego zapisuje swoją sekcję w `progress/Txx.md`, a koordynator przenosi ją do `PROGRESS.md` przy scalaniu. Treść sekcji:
+
+```
+## Txx <nazwa> — gotowe | częściowo | zablokowane
+- Zrobione: …
+- Odchylenia od specyfikacji i dlaczego: …
+- Otwarte sprawy / potrzeby od innych zadań: …
+- Jak sprawdzić ręcznie: …
+```
+
+## Raport końcowy agenta
+
+Ostatnia wiadomość agenta to ta sama treść co sekcja w `progress/Txx.md` plus wynik `pytest -q` i `ruff check` (jedna linia każdy). Bez opisu kroków pracy.
+
+## Weryfikacja przed użyciem opcji yt-dlp i zewnętrznych API
+
+Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyPI) i adresy obrazów sprawdzaj w aktualnej dokumentacji przed użyciem. Wynik (adres dokumentacji, data) zapisz w komentarzu przy kodzie, który z tego korzysta.

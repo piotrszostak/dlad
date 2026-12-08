@@ -1,0 +1,3 @@
+/* Shared styles (owner: T15). */
+:root { color-scheme: dark; --bg: #121214; --fg: #e6e6e9; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: system-ui, sans-serif; }

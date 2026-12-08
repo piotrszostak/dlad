@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+/data/
+*.sqlite3*
+cookies.txt
+.dlad-tmp/
+.claude/settings.local.json

@@ -1,0 +1,97 @@
+"""FastAPI application: assembles routers from app/api/, static files, lifecycle.
+
+Never imports yt_dlp (checked by tests/test_isolation.py).
+Run: uvicorn app.main:app --host 127.0.0.1 --port 8765
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import mimetypes
+import pkgutil
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from types import ModuleType
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from app import api, db, pool, security
+from app.config import APP_VERSION
+
+log = logging.getLogger("dlad")
+STATIC_DIR = Path(__file__).parent / "static"
+
+# ES modules require a JavaScript MIME type; some systems map .js differently.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("font/woff2", ".woff2")
+
+
+def api_modules() -> list[ModuleType]:
+    """All modules in app/api/ with a `router` attribute, in name order."""
+    modules: list[ModuleType] = []
+    for info in sorted(pkgutil.iter_modules(api.__path__), key=lambda i: i.name):
+        if info.name.startswith("_"):
+            continue
+        module = importlib.import_module(f"app.api.{info.name}")
+        if hasattr(module, "router"):
+            modules.append(module)
+    return modules
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    db.init()
+    await pool.startup()
+    started: list[ModuleType] = []
+    for module in app.state.api_modules:
+        hook = getattr(module, "startup", None)
+        if hook is not None:
+            try:
+                await hook()
+            except Exception:  # one broken module must not take the app down
+                log.exception("Startup of %s failed", module.__name__)
+        started.append(module)
+    try:
+        yield
+    finally:
+        for module in reversed(started):
+            hook = getattr(module, "shutdown", None)
+            if hook is not None:
+                try:
+                    await hook()
+                except Exception:
+                    log.exception("Shutdown of %s failed", module.__name__)
+        await pool.shutdown()
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="dlad",
+        version=APP_VERSION,
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    app.state.api_modules = api_modules()
+    for module in app.state.api_modules:
+        app.include_router(module.router, prefix="/api")
+
+    security.install(app)
+
+    @app.get("/", include_in_schema=False)
+    async def index() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    return app
+
+
+app = create_app()
