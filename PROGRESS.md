@@ -10,6 +10,7 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
 | T00 Szkielet i kontrakty | gotowe |
 | T06 ReplayGain | gotowe (scalone) |
 | T01 Ścieżki | gotowe (scalone) |
+| T05 Tagowanie | gotowe (scalone) |
 
 ## T00 Szkielet i kontrakty — gotowe
 - Zrobione: struktura z `PROMPT.md`, `pyproject.toml`, `models.py` (kontrakty 4.1 + serializacja `to_dict`/`from_dict`), `config.py` (XDG, TOML), `db.py` (WAL, migracje, `PRAGMA user_version`), `001_core.sql`, atrapy modułów z sygnaturami, atrapy routerów (501), `main.py` z automatyczną rejestracją routerów i hookami `startup`/`shutdown`, szkielet `static/` z mechanizmem z 4.8, `conftest.py` (izolowane XDG, `database`, `sine_files`), `test_isolation.py`.
@@ -35,3 +36,18 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
 - Odchylenia od specyfikacji i dlaczego: brak zmian w kontrakcie. Źródła danych o montowaniach to stałe modułu `MOUNTINFO_PATH` i `SYS_DEV_BLOCK` (testy je podmieniają), bo sygnatura `is_removable_or_slow(path)` nie ma parametru. Założenia własne: `tmp_dir_for` dostaje dowolny folder w dozwolonym folderze i zakłada `.dlad-tmp` w jego dozwolonym folderze głównym (najgłębszym pasującym); gdy nie da się go utworzyć (np. tylko do odczytu), używa folderu danych. `job_id`: `[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}`. `safe_join` nie przepuszcza dowiązania do innego dozwolonego folderu (wynik musi być pod `root`), `ensure_allowed` je przepuszcza. `free_space` nie ogranicza ścieżki do dozwolonych folderów (tylko odczyt).
 - Otwarte sprawy / potrzeby od innych zadań: `ruff format .` (bez ścieżek) przeformatowuje bloki Pythona w `ZADANIA.md`; warto wykluczyć `*.md` w `[tool.ruff]` (`extend-exclude`) albo formatować tylko `app tests`. T13: przy `PathError` pokazywać `message_pl`, `detail` tylko w logu.
 - Jak sprawdzić ręcznie: `python -c "from app import paths; print(paths.is_removable_or_slow('/run/media/x'), paths.tmp_dir_for(paths.allowed_roots()[0], 'test'))"`, potem usunąć folder przez `paths.safe_rmtree(...)`. Pendrive: podłączyć, dodać przez `dlad folder add`, sprawdzić, że `tmp_dir_for` zwraca folder w danych aplikacji.
+
+## T05 Tagowanie i okładka — gotowe
+- Zrobione: `app/tagging.py` — `basic_tags_for`, `write_tags`, `write_replaygain`, `read_tags`, `write_cover_file` dla opus (Vorbis comments, okładka jako `METADATA_BLOCK_PICTURE`), m4a (atomy MP4: ©nam ©ART ©alb aART trkn disk ©day cpil covr) i mp3 (ID3v2.4: TIT2 TPE1 TALB TPE2 TRCK „n/N” TPOS TDRC=rok TCMP APIC). `write_tags` czyści wszystkie tagi (w mp3 także ID3v1 i APEv2) i zostawia tylko pola podstawowe, okładkę i istniejący ReplayGain. Płyta tylko przy `total_discs > 1`, kompilacja tylko dla składanek („Various Artists”). `cover.jpg` tylko dla `ALBUM`, przez `paths.ensure_allowed` + plik tymczasowy w folderze albumu + `paths.atomic_move(overwrite=True)`. Dodatkowa funkcja publiczna `first_artist()`. 37 testów w `tests/test_tagging.py`.
+- Odchylenia od specyfikacji i dlaczego:
+  - (założenie) Pierwszy wykonawca: podział na „feat.”, „ft.”, „featuring” (także w nawiasie), „,” i „;”. Nie dzielę na „&”, „and”, „x”, bo to często część nazwy zespołu („Simon & Garfunkel”). Ta sama zasada dla wykonawcy albumu w `ALBUM`/`PLAYLIST` („A, B” → „A”).
+  - (założenie) opus dostaje tylko `R128_TRACK_GAIN`/`R128_ALBUM_GAIN`; `REPLAYGAIN_*` w opus jest usuwane (RFC 7845 5.2.1: SHOULD NOT). `write_replaygain` rzuca `ValueError` przy kluczach spoza listy formatu (opus: R128_*, mp3/m4a: REPLAYGAIN_*), żeby błąd w T06 był widoczny od razu.
+  - (założenie) ReplayGain zapisany przez inny program małymi literami (np. `replaygain_track_gain`) jest zachowywany i przepisywany wielkimi literami.
+  - (założenie) `PLAYLIST` bierze wyłącznie `track.release`; bez niego album i wykonawca albumu są puste (te pola nie trafiają do pliku). `ALBUM` bierze `release`, a gdy brak — `track.release`. `SINGLE`: bez roku i numerów.
+  - (założenie) `write_tags`, `write_replaygain` i `read_tags` też sprawdzają ścieżkę przez `paths.ensure_allowed` (zasada 3), więc plik musi leżeć w dozwolonym folderze albo w folderze danych (folder tymczasowy zadania z `tmp_dir_for` to spełnia).
+  - Wymiary obrazu w FLAC Picture (opus) zostają 0 — odtwarzacze ich nie potrzebują.
+- Otwarte sprawy / potrzeby od innych zadań:
+  - T01: `ensure_allowed` musi przyjmować jeszcze nieistniejący folder albumu wewnątrz dozwolonego folderu (`write_cover_file` tworzy go po sprawdzeniu). Testy podstawiają prostą atrapę `paths.*` tylko wtedy, gdy oryginał rzuca `NotImplementedError`; po scaleniu T01 działają na prawdziwym module.
+  - T03 (naming): może użyć `tagging.first_artist`, żeby folder `Wykonawca/Single` i tag albumu miały tego samego wykonawcę (tagging nie importuje yt_dlp).
+  - `ruff format --check .` zgłasza `ZADANIA.md` (blok kodu w Markdown) — stan sprzed T05, poza zakresem.
+- Jak sprawdzić ręcznie: zapisać tagi funkcją `tagging.write_tags` na pliku w bibliotece, potem `ffprobe -hide_banner plik` (albo `mid3v2 -l plik.mp3`) — widać tylko pola podstawowe, okładkę i ReplayGain.
