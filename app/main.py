@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import api, db, pool, security
+from app import api, db, fetch, pool, security
 from app.config import APP_VERSION
 
 log = logging.getLogger("dlad")
@@ -69,6 +69,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 except Exception:
                     log.exception("Shutdown of %s failed", module.__name__)
         await pool.shutdown()
+        try:
+            await fetch.aclose()
+        except Exception:
+            log.exception("Closing HTTP client failed")
 
 
 def create_app() -> FastAPI:
