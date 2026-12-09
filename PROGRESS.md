@@ -24,6 +24,14 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
 | T16 UI: Kolejka i Ustawienia | gotowe (scalone) |
 | T13 Kolejka i finalizacja | gotowe (scalone) |
 
+## Stan na 2026-12-09 — przerwa (limit)
+
+- Scalone w main: T00–T13, T15, T16 (fale 0–2 całe, z fali 3 T13 i T16). `pytest -q`: 577 passed.
+- **T14 (podgląd) przerwane** w trakcie: worktree `.claude/worktrees/agent-a742a314a45e26d45`, gałąź `task/T14-preview` (niescalona). Wznowić tego agenta albo uruchomić T14 od nowa na tym worktree.
+- Następne kroki: dokończyć T14 → T17 (integracja M2, przełączenie CLI na preview.py) → pokaz M2. M1 (CLI) działa: T13 pobrał prawdziwy album (10 × opus, tagi, okładka, ReplayGain) do folderu tymczasowego.
+- **Do naprawy (koordynator):** `db.init()` stosuje tylko migracje o numerze > `user_version`; baza, która dostała 005 przed 003, pominie 003 (a potem 004). Naprawić: tabela zastosowanych migracji. T13 ma obejście (`CREATE TABLE IF NOT EXISTS`).
+- Otwarte z raportów: T24 doda `pot.enabled` do `/system/status`; T15 — brak ikon kopiuj/w górę/log w icons.svg; okładki w tabeli `covers` nie wygasają.
+
 ## T00 Szkielet i kontrakty — gotowe
 - Zrobione: struktura z `PROMPT.md`, `pyproject.toml`, `models.py` (kontrakty 4.1 + serializacja `to_dict`/`from_dict`), `config.py` (XDG, TOML), `db.py` (WAL, migracje, `PRAGMA user_version`), `001_core.sql`, atrapy modułów z sygnaturami, atrapy routerów (501), `main.py` z automatyczną rejestracją routerów i hookami `startup`/`shutdown`, szkielet `static/` z mechanizmem z 4.8, `conftest.py` (izolowane XDG, `database`, `sine_files`), `test_isolation.py`.
 - Doprecyzowania kontraktu (względem szkicu w ZADANIA.md):
