@@ -1,0 +1,14 @@
+{
+  "_note": "Hand-made on the pattern of a yt-dlp 2026.12.06 YouTube info JSON: a video with AAC audio only (no opus).",
+  "id": "aacOnly0001",
+  "title": "Example video with AAC audio only",
+  "extractor_key": "Youtube",
+  "duration": 187,
+  "_format_sort_fields": ["quality", "res", "fps", "hdr:12", "source", "vcodec", "channels", "acodec", "lang", "proto"],
+  "formats": [
+    {"format_id": "139", "format_note": "low", "ext": "m4a", "acodec": "mp4a.40.5", "vcodec": "none", "abr": 48.8, "asr": 22050, "audio_channels": 2, "audio_ext": "m4a", "video_ext": "none", "protocol": "https", "quality": 1, "container": "m4a_dash", "url": "https://rr2---sn-example.googlevideo.com/videoplayback?id=o-BBB&itag=139"},
+    {"format_id": "140", "format_note": "medium", "ext": "m4a", "acodec": "mp4a.40.2", "vcodec": "none", "abr": 129.5, "asr": 44100, "audio_channels": 2, "audio_ext": "m4a", "video_ext": "none", "protocol": "https", "quality": 3, "container": "m4a_dash", "url": "https://rr2---sn-example.googlevideo.com/videoplayback?id=o-BBB&itag=140"},
+    {"format_id": "18", "format_note": "360p", "ext": "mp4", "acodec": "mp4a.40.2", "vcodec": "avc1.42001E", "width": 640, "height": 360, "fps": 30, "asr": 44100, "audio_channels": 2, "audio_ext": "none", "video_ext": "mp4", "protocol": "https", "quality": 7, "url": "https://rr2---sn-example.googlevideo.com/videoplayback?id=o-BBB&itag=18"},
+    {"format_id": "137", "format_note": "1080p", "ext": "mp4", "acodec": "none", "vcodec": "avc1.640028", "width": 1920, "height": 1080, "fps": 30, "audio_ext": "none", "video_ext": "mp4", "protocol": "https", "quality": 10, "url": "https://rr2---sn-example.googlevideo.com/videoplayback?id=o-BBB&itag=137"}
+  ]
+}

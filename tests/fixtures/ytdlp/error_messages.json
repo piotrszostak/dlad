@@ -1,0 +1,24 @@
+{
+  "_note": "yt-dlp error messages (as str(DownloadError)) and the expected error code. Texts follow yt-dlp 2026.12.06 sources (extractor/youtube/_video.py, postprocessor/ffmpeg.py, networking).",
+  "cases": [
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies.", "code": "bot_check"},
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you’re not a bot. This helps protect our community.", "code": "bot_check"},
+    {"message": "ERROR: unable to download video data: HTTP Error 403: Forbidden", "code": "http_403"},
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: The uploader has not made this video available in your country", "code": "geo"},
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: Video unavailable. This video is not available in your country", "code": "geo"},
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm your age. This video may be inappropriate for some users. Use --cookies-from-browser or --cookies for the authentication.", "code": "login_required"},
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: Private video. Sign in if you've been granted access to this video. Use --cookies-from-browser or --cookies for the authentication.", "code": "login_required"},
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: Join this channel to get access to members-only content like this video, and other exclusive perks.", "code": "login_required"},
+    {"message": "ERROR: Postprocessing: ffprobe and ffmpeg not found. Please install or provide the path using --ffmpeg-location", "code": "no_ffmpeg"},
+    {"message": "ERROR: Postprocessing: audio conversion failed: ffmpeg not found. Please install or provide the path using --ffmpeg-location", "code": "no_ffmpeg"},
+    {"message": "ERROR: unable to write data: [Errno 28] No space left on device", "code": "no_space"},
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: Unable to download API page: HTTP Error 429: Too Many Requests (caused by <HTTPError 429: Too Many Requests>)", "code": "rate_limited"},
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: Video unavailable", "code": "unavailable"},
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: Video unavailable. This video has been removed by the uploader", "code": "unavailable"},
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: Video unavailable. This video is no longer available because the YouTube account associated with this video has been terminated.", "code": "unavailable"},
+    {"message": "ERROR: [youtube] dQw4w9WgXcQ: Unable to download webpage: <urlopen error [Errno -3] Temporary failure in name resolution> (caused by TransportError('<urlopen error [Errno -3] Temporary failure in name resolution>'))", "code": "network"},
+    {"message": "ERROR: [download] Got error: The read operation timed out", "code": "network"},
+    {"message": "WARNING: [youtube] dQw4w9WgXcQ: n challenge solving failed: Some formats may be missing. Ensure you have a supported JavaScript runtime and challenge solver script distribution installed.", "code": "no_js_runtime"},
+    {"message": "ERROR: something completely different happened", "code": "unknown"}
+  ]
+}
