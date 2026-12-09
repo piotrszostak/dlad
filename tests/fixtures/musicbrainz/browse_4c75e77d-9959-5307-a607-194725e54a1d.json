@@ -1,0 +1,60 @@
+{
+ "release-count": 3,
+ "release-offset": 0,
+ "releases": [
+  {
+   "id": "5e6dbe18-107e-5ec1-964d-c9396f6bf3e7",
+   "title": "Northern Lights",
+   "status": "Official",
+   "date": "2019-03-01",
+   "country": "XE",
+   "barcode": "",
+   "disambiguation": "",
+   "media": [
+    {
+     "position": 1,
+     "format": "Digital Media",
+     "title": "",
+     "track-count": 10,
+     "track-offset": 0
+    }
+   ]
+  },
+  {
+   "id": "49874d1c-53d4-56e7-be64-7a9c7dc8e3fd",
+   "title": "Northern Lights",
+   "status": "Official",
+   "date": "2019-04-10",
+   "country": "XE",
+   "barcode": "",
+   "disambiguation": "",
+   "media": [
+    {
+     "position": 1,
+     "format": "Digital Media",
+     "title": "",
+     "track-count": 11,
+     "track-offset": 0
+    }
+   ]
+  },
+  {
+   "id": "d692eae0-9f18-5927-a79a-247b3fc72ab0",
+   "title": "Northern Lights (Deluxe Edition)",
+   "status": "Official",
+   "date": "2020-11-20",
+   "country": "XE",
+   "barcode": "",
+   "disambiguation": "",
+   "media": [
+    {
+     "position": 1,
+     "format": "Digital Media",
+     "title": "",
+     "track-count": 13,
+     "track-offset": 0
+    }
+   ]
+  }
+ ]
+}

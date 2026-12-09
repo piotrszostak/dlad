@@ -1,0 +1,171 @@
+{
+ "created": "2026-12-09T10:00:00.000Z",
+ "count": 4,
+ "offset": 0,
+ "releases": [
+  {
+   "id": "d2b9c5e9-ecf2-57b6-83c5-2844daee3724",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "count": 1,
+   "title": "Northern Lights",
+   "status": "Official",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "Aurora Vale",
+     "joinphrase": "",
+     "artist": {
+      "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+      "name": "Aurora Vale",
+      "sort-name": "Aurora Vale",
+      "type": "Group",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "4c75e77d-9959-5307-a607-194725e54a1d",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type": "Album",
+    "title": "Northern Lights"
+   },
+   "date": "2020-01-01",
+   "country": "XE",
+   "track-count": 10,
+   "media": [
+    {
+     "format": "Digital Media",
+     "disc-count": 0,
+     "track-count": 10
+    }
+   ]
+  },
+  {
+   "id": "f7679130-27d0-55d8-875f-bd5e5beae9d0",
+   "score": 99,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "count": 1,
+   "title": "Northern Lights",
+   "status": "Official",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "Aurora Vale",
+     "joinphrase": "",
+     "artist": {
+      "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+      "name": "Aurora Vale",
+      "sort-name": "Aurora Vale",
+      "type": "Group",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "4c75e77d-9959-5307-a607-194725e54a1d",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type": "Album",
+    "title": "Northern Lights"
+   },
+   "date": "2021-01-01",
+   "country": "XE",
+   "track-count": 10,
+   "media": [
+    {
+     "format": "Digital Media",
+     "disc-count": 0,
+     "track-count": 10
+    }
+   ]
+  },
+  {
+   "id": "b6c1c7f0-d636-51dc-84e0-73182e3facae",
+   "score": 98,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "count": 1,
+   "title": "Northern Lights",
+   "status": "Official",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "Aurora Vale",
+     "joinphrase": "",
+     "artist": {
+      "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+      "name": "Aurora Vale",
+      "sort-name": "Aurora Vale",
+      "type": "Group",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "4c75e77d-9959-5307-a607-194725e54a1d",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type": "Album",
+    "title": "Northern Lights"
+   },
+   "date": "2022-01-01",
+   "country": "XE",
+   "track-count": 10,
+   "media": [
+    {
+     "format": "Digital Media",
+     "disc-count": 0,
+     "track-count": 10
+    }
+   ]
+  },
+  {
+   "id": "43a7270c-358b-5f66-964d-dbb9b1d1474e",
+   "score": 97,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "count": 1,
+   "title": "Northern Lights",
+   "status": "Official",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "Aurora Vale",
+     "joinphrase": "",
+     "artist": {
+      "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+      "name": "Aurora Vale",
+      "sort-name": "Aurora Vale",
+      "type": "Group",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "4c75e77d-9959-5307-a607-194725e54a1d",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type": "Album",
+    "title": "Northern Lights"
+   },
+   "date": "2023-01-01",
+   "country": "XE",
+   "track-count": 10,
+   "media": [
+    {
+     "format": "Digital Media",
+     "disc-count": 0,
+     "track-count": 10
+    }
+   ]
+  }
+ ]
+}

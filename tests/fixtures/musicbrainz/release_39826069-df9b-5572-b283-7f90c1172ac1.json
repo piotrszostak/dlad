@@ -1,0 +1,203 @@
+{
+ "id": "39826069-df9b-5572-b283-7f90c1172ac1",
+ "title": "Summer Hits 2020",
+ "status": "Official",
+ "quality": "normal",
+ "date": "2020-06-12",
+ "country": "XE",
+ "barcode": "",
+ "packaging": null,
+ "disambiguation": "",
+ "artist-credit": [
+  {
+   "name": "Various Artists",
+   "joinphrase": "",
+   "artist": {
+    "id": "89ad4ac3-39f7-470e-963a-56509c546377",
+    "name": "Various Artists",
+    "sort-name": "Various Artists",
+    "type": "Other",
+    "disambiguation": "add compilations to this artist"
+   }
+  }
+ ],
+ "release-group": {
+  "id": "2e4ddcbe-ab02-5893-acd5-3a8e92814b09",
+  "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+  "primary-type": "Album",
+  "title": "Summer Hits 2020",
+  "secondary-types": [
+   "Compilation"
+  ],
+  "first-release-date": "",
+  "disambiguation": ""
+ },
+ "media": [
+  {
+   "position": 1,
+   "format": "Digital Media",
+   "format-id": "907a28d9-b3b2-3ef6-89a8-7b18d91d4794",
+   "title": "",
+   "track-count": 3,
+   "track-offset": 0,
+   "tracks": [
+    {
+     "id": "d76b0196-fced-5d6d-9ecd-b9b9b0a5587b",
+     "position": 1,
+     "number": "1",
+     "title": "Sunny Road",
+     "length": 190000,
+     "artist-credit": [
+      {
+       "name": "Mara Lind",
+       "joinphrase": "",
+       "artist": {
+        "id": "192d70c7-64bf-5a02-8d48-29b9baa0deba",
+        "name": "Mara Lind",
+        "sort-name": "Mara Lind",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "fac9e032-bf3c-5461-ab3e-12f663889cf5",
+      "title": "Sunny Road",
+      "length": 190000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-06-12",
+      "artist-credit": [
+       {
+        "name": "Mara Lind",
+        "joinphrase": "",
+        "artist": {
+         "id": "192d70c7-64bf-5a02-8d48-29b9baa0deba",
+         "name": "Mara Lind",
+         "sort-name": "Mara Lind",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "ae0cf044-65de-505a-a61a-4159ada26d6b",
+     "position": 2,
+     "number": "2",
+     "title": "Beach Light",
+     "length": 205000,
+     "artist-credit": [
+      {
+       "name": "Kai Ostrowski",
+       "joinphrase": " & ",
+       "artist": {
+        "id": "a73ac03b-5516-59de-92fc-d6dd27b128fd",
+        "name": "Kai Ostrowski",
+        "sort-name": "Kai Ostrowski",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      },
+      {
+       "name": "Lena Port",
+       "joinphrase": "",
+       "artist": {
+        "id": "0d10ae97-7ea7-5210-957d-8308b967f99f",
+        "name": "Lena Port",
+        "sort-name": "Lena Port",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "6e22bcaa-867f-5459-a61b-98d811b9aa2e",
+      "title": "Beach Light",
+      "length": 205000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-06-12",
+      "artist-credit": [
+       {
+        "name": "Kai Ostrowski",
+        "joinphrase": " & ",
+        "artist": {
+         "id": "a73ac03b-5516-59de-92fc-d6dd27b128fd",
+         "name": "Kai Ostrowski",
+         "sort-name": "Kai Ostrowski",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       },
+       {
+        "name": "Lena Port",
+        "joinphrase": "",
+        "artist": {
+         "id": "0d10ae97-7ea7-5210-957d-8308b967f99f",
+         "name": "Lena Port",
+         "sort-name": "Lena Port",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "5d8367c7-cbda-5b0e-bf96-3ddd2b1bccd8",
+     "position": 3,
+     "number": "3",
+     "title": "Late Waves",
+     "length": 178000,
+     "artist-credit": [
+      {
+       "name": "The Tides",
+       "joinphrase": "",
+       "artist": {
+        "id": "5ae19ee0-b296-5d90-8aab-8fccb8e36ad5",
+        "name": "The Tides",
+        "sort-name": "The Tides",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "13ce94ac-0086-5baa-b04c-044e9a8caf29",
+      "title": "Late Waves",
+      "length": 178000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-06-12",
+      "artist-credit": [
+       {
+        "name": "The Tides",
+        "joinphrase": "",
+        "artist": {
+         "id": "5ae19ee0-b296-5d90-8aab-8fccb8e36ad5",
+         "name": "The Tides",
+         "sort-name": "The Tides",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "text-representation": {
+  "language": "eng",
+  "script": "Latn"
+ },
+ "cover-art-archive": {
+  "artwork": true,
+  "front": true,
+  "count": 1,
+  "back": false,
+  "darkened": false
+ }
+}

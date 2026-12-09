@@ -1,0 +1,466 @@
+{
+ "id": "d2b9c5e9-ecf2-57b6-83c5-2844daee3724",
+ "title": "Northern Lights",
+ "status": "Official",
+ "quality": "normal",
+ "date": "2020-01-01",
+ "country": "XE",
+ "barcode": "",
+ "packaging": null,
+ "disambiguation": "",
+ "artist-credit": [
+  {
+   "name": "Aurora Vale",
+   "joinphrase": "",
+   "artist": {
+    "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+    "name": "Aurora Vale",
+    "sort-name": "Aurora Vale",
+    "type": "Group",
+    "disambiguation": ""
+   }
+  }
+ ],
+ "release-group": {
+  "id": "4c75e77d-9959-5307-a607-194725e54a1d",
+  "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+  "primary-type": "Album",
+  "title": "Northern Lights",
+  "secondary-types": [],
+  "first-release-date": "",
+  "disambiguation": ""
+ },
+ "media": [
+  {
+   "position": 1,
+   "format": "Digital Media",
+   "format-id": "907a28d9-b3b2-3ef6-89a8-7b18d91d4794",
+   "title": "",
+   "track-count": 10,
+   "track-offset": 0,
+   "tracks": [
+    {
+     "id": "0082ccca-a20a-5c5b-97fd-20948aac4567",
+     "position": 1,
+     "number": "1",
+     "title": "Song 1",
+     "length": 245000,
+     "artist-credit": [
+      {
+       "name": "Aurora Vale",
+       "joinphrase": "",
+       "artist": {
+        "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+        "name": "Aurora Vale",
+        "sort-name": "Aurora Vale",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "efcd7a3b-d02e-5d18-bf12-00cce76dc2d4",
+      "title": "Song 1",
+      "length": 245000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-01-01",
+      "artist-credit": [
+       {
+        "name": "Aurora Vale",
+        "joinphrase": "",
+        "artist": {
+         "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+         "name": "Aurora Vale",
+         "sort-name": "Aurora Vale",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "5c53743b-a963-50ca-9eba-676e0046005e",
+     "position": 2,
+     "number": "2",
+     "title": "Song 2",
+     "length": 217000,
+     "artist-credit": [
+      {
+       "name": "Aurora Vale",
+       "joinphrase": "",
+       "artist": {
+        "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+        "name": "Aurora Vale",
+        "sort-name": "Aurora Vale",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "d2f360c0-3e6f-585f-b46b-4ae6bca2c29f",
+      "title": "Song 2",
+      "length": 217000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-01-01",
+      "artist-credit": [
+       {
+        "name": "Aurora Vale",
+        "joinphrase": "",
+        "artist": {
+         "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+         "name": "Aurora Vale",
+         "sort-name": "Aurora Vale",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "9c8c6632-7cc9-5a5e-adfd-968b42cc4123",
+     "position": 3,
+     "number": "3",
+     "title": "Song 3",
+     "length": 273000,
+     "artist-credit": [
+      {
+       "name": "Aurora Vale",
+       "joinphrase": "",
+       "artist": {
+        "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+        "name": "Aurora Vale",
+        "sort-name": "Aurora Vale",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "8a4be008-87ef-537a-8168-c17072cabc93",
+      "title": "Song 3",
+      "length": 273000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-01-01",
+      "artist-credit": [
+       {
+        "name": "Aurora Vale",
+        "joinphrase": "",
+        "artist": {
+         "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+         "name": "Aurora Vale",
+         "sort-name": "Aurora Vale",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "89bf9b0f-9e67-5fa0-9fb0-798c14451db0",
+     "position": 4,
+     "number": "4",
+     "title": "Song 4",
+     "length": 231000,
+     "artist-credit": [
+      {
+       "name": "Aurora Vale",
+       "joinphrase": "",
+       "artist": {
+        "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+        "name": "Aurora Vale",
+        "sort-name": "Aurora Vale",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "3ce6bb2a-9109-5ec4-8309-312ff80ccd00",
+      "title": "Song 4",
+      "length": 231000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-01-01",
+      "artist-credit": [
+       {
+        "name": "Aurora Vale",
+        "joinphrase": "",
+        "artist": {
+         "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+         "name": "Aurora Vale",
+         "sort-name": "Aurora Vale",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "70b40a60-012e-529f-9627-07c735ff5157",
+     "position": 5,
+     "number": "5",
+     "title": "Song 5",
+     "length": 229000,
+     "artist-credit": [
+      {
+       "name": "Aurora Vale",
+       "joinphrase": "",
+       "artist": {
+        "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+        "name": "Aurora Vale",
+        "sort-name": "Aurora Vale",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "7a79a819-0c8b-5575-8b1f-f9e7be79de2a",
+      "title": "Song 5",
+      "length": 229000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-01-01",
+      "artist-credit": [
+       {
+        "name": "Aurora Vale",
+        "joinphrase": "",
+        "artist": {
+         "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+         "name": "Aurora Vale",
+         "sort-name": "Aurora Vale",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "fc5c6c48-4e15-5735-be20-50a48030f239",
+     "position": 6,
+     "number": "6",
+     "title": "Song 6",
+     "length": 342000,
+     "artist-credit": [
+      {
+       "name": "Aurora Vale",
+       "joinphrase": "",
+       "artist": {
+        "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+        "name": "Aurora Vale",
+        "sort-name": "Aurora Vale",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "66f46f19-5e23-5f6d-8770-0c67b1da0c70",
+      "title": "Song 6",
+      "length": 342000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-01-01",
+      "artist-credit": [
+       {
+        "name": "Aurora Vale",
+        "joinphrase": "",
+        "artist": {
+         "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+         "name": "Aurora Vale",
+         "sort-name": "Aurora Vale",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "059b1811-c471-5dc9-bd2a-79fc20af182f",
+     "position": 7,
+     "number": "7",
+     "title": "Song 7",
+     "length": 206000,
+     "artist-credit": [
+      {
+       "name": "Aurora Vale",
+       "joinphrase": "",
+       "artist": {
+        "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+        "name": "Aurora Vale",
+        "sort-name": "Aurora Vale",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "78fe0f27-b5c9-5026-a40d-8d01b0a723a5",
+      "title": "Song 7",
+      "length": 206000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-01-01",
+      "artist-credit": [
+       {
+        "name": "Aurora Vale",
+        "joinphrase": "",
+        "artist": {
+         "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+         "name": "Aurora Vale",
+         "sort-name": "Aurora Vale",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "d98858c7-62f5-5144-96b3-85383536dc5a",
+     "position": 8,
+     "number": "8",
+     "title": "Song 8",
+     "length": 258000,
+     "artist-credit": [
+      {
+       "name": "Aurora Vale",
+       "joinphrase": "",
+       "artist": {
+        "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+        "name": "Aurora Vale",
+        "sort-name": "Aurora Vale",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "00019e18-b293-5e6d-9d5c-048e80126ba8",
+      "title": "Song 8",
+      "length": 258000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-01-01",
+      "artist-credit": [
+       {
+        "name": "Aurora Vale",
+        "joinphrase": "",
+        "artist": {
+         "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+         "name": "Aurora Vale",
+         "sort-name": "Aurora Vale",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "846eccb1-d5be-5908-961d-7e09232de672",
+     "position": 9,
+     "number": "9",
+     "title": "Song 9",
+     "length": 235000,
+     "artist-credit": [
+      {
+       "name": "Aurora Vale",
+       "joinphrase": "",
+       "artist": {
+        "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+        "name": "Aurora Vale",
+        "sort-name": "Aurora Vale",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "a3f601e7-02bc-505b-a3f3-9f79720aa1e8",
+      "title": "Song 9",
+      "length": 235000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-01-01",
+      "artist-credit": [
+       {
+        "name": "Aurora Vale",
+        "joinphrase": "",
+        "artist": {
+         "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+         "name": "Aurora Vale",
+         "sort-name": "Aurora Vale",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "33ca9383-5447-5b84-801b-8f84057ed68d",
+     "position": 10,
+     "number": "10",
+     "title": "Song 10",
+     "length": 294000,
+     "artist-credit": [
+      {
+       "name": "Aurora Vale",
+       "joinphrase": "",
+       "artist": {
+        "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+        "name": "Aurora Vale",
+        "sort-name": "Aurora Vale",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "7ad02aa3-4a15-53a8-b99f-7874fb45b4bb",
+      "title": "Song 10",
+      "length": 294000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2020-01-01",
+      "artist-credit": [
+       {
+        "name": "Aurora Vale",
+        "joinphrase": "",
+        "artist": {
+         "id": "1e6aece9-31e1-5a63-a4c0-02c6c9da40cb",
+         "name": "Aurora Vale",
+         "sort-name": "Aurora Vale",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "text-representation": {
+  "language": "eng",
+  "script": "Latn"
+ },
+ "cover-art-archive": {
+  "artwork": true,
+  "front": true,
+  "count": 1,
+  "back": false,
+  "darkened": false
+ }
+}
