@@ -13,6 +13,7 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
 | T05 Tagowanie | gotowe (scalone) |
 | T02 Sieć | gotowe (scalone) |
 | T07 Skrypt dlad (natywny) | gotowe (scalone) |
+| T03 Nazewnictwo | gotowe (scalone) |
 
 ## T00 Szkielet i kontrakty — gotowe
 - Zrobione: struktura z `PROMPT.md`, `pyproject.toml`, `models.py` (kontrakty 4.1 + serializacja `to_dict`/`from_dict`), `config.py` (XDG, TOML), `db.py` (WAL, migracje, `PRAGMA user_version`), `001_core.sql`, atrapy modułów z sygnaturami, atrapy routerów (501), `main.py` z automatyczną rejestracją routerów i hookami `startup`/`shutdown`, szkielet `static/` z mechanizmem z 4.8, `conftest.py` (izolowane XDG, `database`, `sine_files`), `test_isolation.py`.
@@ -84,3 +85,15 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
   4. `dlad folder add /run/media/$USER/PENDRIVE`, `dlad folder list`, `dlad folder remove …`; sprawdzić `~/.config/dlad/config.toml`.
   5. `dlad autostart on` → `systemctl --user is-enabled dlad` = enabled.
   6. `dlad uninstall`, odpowiedź „n” → `~/.local/share/dlad` zostaje.
+
+## T03 Nazewnictwo — gotowe
+- Zrobione: `app/naming.py` według kontraktu 4.3: `build_paths` (układy ALBUM z szablonem, SINGLE `Wykonawca/Single/Tytuł`, PLAYLIST `Playlisty/<nazwa>/NN - Wykonawca - Tytuł`), `preview_template` (album 1-płytowy, 2-płytowy, bez roku; bez rozszerzenia), `sanitize_component`, pomocnicza `first_artist`. Szablon liczy `YoutubeDL.evaluate_outtmpl`; wartości pól czyszczone przed wstawieniem przez `yt_dlp.utils.sanitize_filename` (`/` → `⧸`, `:` → `：` itd.), człony dodatkowo przez `sanitize_path(force=True)` + własne: zarezerwowane nazwy Windows (CON, NUL, COM1…, także `CON.txt` → `CON_.txt`), obcięcie kropek i spacji na końcu oraz kropek na początku, `.`/`..`/puste człony usuwane. Limity 255 bajtów na człon i 200 znaków na ścieżkę (z rozszerzeniem i ` (n)`); skracanie pól kolejno: tytuł, album, folder wykonawcy (najpierw każde do 20 znaków, potem do 1), numer i rozszerzenie zawsze zostają; ostateczność — twarde przycięcie z problemem „ścieżka za długa”. `folder_override` (ścieżka katalogu, może mieć `/`) i `name_override` (bez rozszerzenia; `.ext` na końcu zdejmowane) przechodzą to samo czyszczenie i limity. Kolizje z `existing` i między utworami tej samej listy; polityka `number` dobiera wolne ` (2)`, ` (3)`… z ponownym dopasowaniem do limitów. Testy: 46 w `tests/test_naming.py`, fixtures w `tests/fixtures/naming/`, ręczny skrypt `tests/record/naming.py`.
+- Odchylenia od specyfikacji i dlaczego:
+  - Kontraktowy `TEMPLATE_WITH_YEAR` (`%(release_year& ({})|)s`) nie działa w czystym yt-dlp: klucz pola w szablonie to wyrażenie `[^)]*`, więc `)` w zamienniku daje `KeyError`. Obejście w `naming.py`: przed wyliczeniem nawiasy wewnątrz `%(...)` (z liczeniem zagnieżdżeń) zamieniane na znaki z obszaru prywatnego Unicode, po wyliczeniu przywracane. Kontrakt bez zmian.
+  - yt-dlp nie ma reguły zarezerwowanych nazw Windows, mimo opisu w PROMPT.md — dopisana w `naming.py`. Końcowe kropki/spacje są usuwane (yt-dlp zamieniłby je na `#`), bo „Demo...” → „Demo” czytelniejsze niż „Demo..#”.
+  - Założenia: kolizje porównywane bez rozróżniania wielkości liter (NFC + casefold, `\` = `/`), bo biblioteka może trafić na Windows/macOS i to chroni przed „Beatles”/„beatles”. Kolizja wewnątrz jednej listy też jest kolizją. Po nadaniu numeru `collision=False`, a w `problems` jest „plik już istnieje, dodano numer (n)”. Brak `track_number` w albumie → pozycja w `release.tracks`, potem w liście. `release_year`/`disc_number` ≤ 0 traktowane jak brak. ALBUM bez `release` (i bez `track.release`) → układ singla z problemem. Nieznane pola w szablonie dają pusty tekst (puste człony znikają). `first_artist` rozdziela tylko „feat./ft./featuring” i „, ” — „Simon & Garfunkel” zostaje w całości, ale „Tyler, the Creator” zostanie ucięty do „Tyler”.
+- Otwarte sprawy / potrzeby od innych zadań:
+  - Koordynator: rozważyć poprawkę kontraktu lub dopisek w ZADANIA.md, że szablony z `)` w zamienniku działają tylko przez `naming.py` (np. nie wolno ich podawać wprost do opcji `outtmpl` w procesie roboczym T09).
+  - T13/T14: `existing` powinno zawierać ścieżki względne z rozszerzeniem; `name_override` to nazwa pliku bez rozszerzenia, `folder_override` to cała ścieżka katalogu (np. `Kult/Kalambur`).
+  - T16: `preview_template` rzuca `ValueError("Błędny szablon nazwy: …")` dla złego szablonu.
+- Jak sprawdzić ręcznie: `.venv/bin/python -c "from app.naming import preview_template; from app.models import TEMPLATE_WITH_YEAR; print(preview_template(TEMPLATE_WITH_YEAR))"`; trudne tytuły z sieci: `.venv/bin/python tests/record/naming.py <URL>` i `pytest tests/test_naming.py`.
