@@ -268,6 +268,25 @@ def _cache_put(
         log.warning("HTTP cache write failed: %s", exc)
 
 
+def cache_get_json(key: str) -> Any | None:
+    """Cached JSON value for `key` (from cache_key) or None when missing/expired.
+
+    Public cache API for clients with their own HTTP stack (ytmusicapi).
+    """
+    row = _cache_get(key)
+    if row is None or row["body"] is None:
+        return None
+    return json.loads(row["body"])
+
+
+def cache_put_json(key: str, kind: CacheKind, label: str, value: Any) -> None:
+    """Store a JSON-serializable value under `key` with the TTL of `kind`."""
+    if kind == "none":
+        return
+    body = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    _cache_put(key, kind, label, body=body)
+
+
 def _write_cache_file(key: str, data: bytes) -> str:
     """Write `data` atomically under the cache folder (inside the data dir); returns rel name."""
     rel = f"{key[:2]}/{key}"

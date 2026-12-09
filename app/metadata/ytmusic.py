@@ -110,16 +110,15 @@ def _call_sync(method: str, kind: fetch.CacheKind, *args: Any, **kwargs: Any) ->
         f"ytmusicapi:{method}",
         {"args": json.dumps(args, ensure_ascii=False), **kwargs},
     )
-    row = fetch._cache_get(key)
-    if row is not None and row["body"] is not None:
-        return json.loads(row["body"])
+    cached = fetch.cache_get_json(key)
+    if cached is not None:
+        return cached
     try:
         value = getattr(_get_client(), method)(*args, **kwargs)
     except Exception as exc:  # ytmusicapi raises requests, parsing and its own errors
         log.warning("ytmusicapi %s failed: %s", method, exc)
         raise YTMusicError("YouTube Music nie odpowiedział poprawnie.", detail=str(exc)) from exc
-    body = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-    fetch._cache_put(key, kind, f"ytmusicapi:{method}", body=body)
+    fetch.cache_put_json(key, kind, f"ytmusicapi:{method}", value)
     return value
 
 
