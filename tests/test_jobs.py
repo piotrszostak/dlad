@@ -1,0 +1,723 @@
+"""Queue, archive, finalization and resume (T13) with a fake worker pool."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import os
+import shutil
+import time
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mutagen.oggopus import OggOpus
+from PIL import Image
+
+from app import config, covers, db, events, jobs, paths, pool, preview, settings, tagging
+from app.models import (
+    TEMPLATE_DEFAULT,
+    AudioOrigin,
+    Format,
+    Issue,
+    JobSpec,
+    LayoutMode,
+    LinkKind,
+    MatchResult,
+    Preview,
+    ReleaseMeta,
+    Source,
+    TrackMeta,
+    error_dict,
+)
+from app.worker import entry
+from tests.api_client import api_client
+
+TERMINAL = ("done", "error", "cancelled")
+ALLOWED_OPUS_KEYS = {
+    "TITLE",
+    "ARTIST",
+    "ALBUM",
+    "ALBUMARTIST",
+    "TRACKNUMBER",
+    "TRACKTOTAL",
+    "DATE",
+    "DISCNUMBER",
+    "DISCTOTAL",
+    "COMPILATION",
+    "METADATA_BLOCK_PICTURE",
+    "R128_TRACK_GAIN",
+    "R128_ALBUM_GAIN",
+}
+
+
+# ---------------------------------------------------------------- fake pool
+
+
+class FakePool:
+    """run("download_track") copies a sine file into tmp_dir; helper runs real naming."""
+
+    def __init__(self, sine: dict[str, Path]) -> None:
+        self.sine = sine
+        self.calls: list[str] = []
+        self.fail: dict[str, str] = {}  # video_id -> error code
+        self.block: set[str] = set()  # video ids waiting until cancelled
+        self.cancelled: set[str] = set()
+        self.started: asyncio.Event | None = None
+
+    async def start(self) -> None:
+        pass
+
+    async def stop(self) -> None:
+        pass
+
+    async def run(self, kind: str, payload: dict, *, job_id: str, on_event: Any) -> dict:
+        assert kind == "download_track"
+        video_id = payload["video_id"]
+        self.calls.append(video_id)
+        on_event(
+            {
+                "type": "progress",
+                "track_key": payload["track_key"],
+                "stage": "download",
+                "percent": 50.0,
+                "speed_bps": None,
+                "eta_s": None,
+                "message": None,
+            }
+        )
+        if self.started is not None:
+            self.started.set()
+        while video_id in self.block and job_id not in self.cancelled:
+            await asyncio.sleep(0.01)
+        if job_id in self.cancelled:
+            return error_dict("cancelled")
+        if video_id in self.fail:
+            return error_dict(self.fail[video_id], detail="fake failure")
+        fmt = payload["format"]
+        dst = Path(payload["tmp_dir"]) / f"{payload['track_key']}.{fmt}"
+        shutil.copy2(self.sine[fmt], dst)
+        return {"path": str(dst), "reencoded": False, "duration_s": 3.0, "acodec": fmt}
+
+    async def cancel(self, job_id: str) -> None:
+        self.cancelled.add(job_id)
+
+    async def helper(self, fn: str, payload: dict) -> dict:
+        return await asyncio.to_thread(entry.run_helper, fn, payload)
+
+
+@pytest.fixture
+def fake_pool(sine_files: dict[str, Path], database: config.Config) -> Iterator[FakePool]:
+    fake = FakePool(sine_files)
+    pool.set_pool(fake)  # type: ignore[arg-type]
+    events.set_bus(events.EventBus())
+    yield fake
+    pool.set_pool(None)
+    events.set_bus(None)
+    jobs.set_manager(None)
+
+
+@pytest.fixture
+async def manager(fake_pool: FakePool) -> AsyncIterator[jobs.JobManager]:
+    mgr = jobs.JobManager()
+    jobs.set_manager(mgr)
+    await mgr.start()
+    yield mgr
+    await mgr.stop()
+
+
+# ---------------------------------------------------------------- data helpers
+
+
+def vid(n: int) -> str:
+    return f"vid{n:08d}"
+
+
+def make_tracks(count: int, *, origin: AudioOrigin = AudioOrigin.OFFICIAL) -> list[TrackMeta]:
+    return [
+        TrackMeta(
+            key=vid(i),
+            video_id=vid(i),
+            chapter_index=None,
+            title=f"Song {i}",
+            artist="Artist A",
+            duration_s=3.0,
+            track_number=i,
+            disc_number=None,
+            origin=origin,
+        )
+        for i in range(1, count + 1)
+    ]
+
+
+async def cover_id() -> str:
+    buf = io.BytesIO()
+    Image.new("RGB", (640, 360), (200, 30, 30)).save(buf, "JPEG")
+    return (await covers.register_bytes(buf.getvalue(), Source.USER)).id
+
+
+async def make_preview(
+    count: int = 3,
+    *,
+    layout: LayoutMode = LayoutMode.ALBUM,
+    with_cover: bool = True,
+    issues: list[Issue] | None = None,
+) -> Preview:
+    tracks = make_tracks(count)
+    release = None
+    playlist_name = None
+    if layout is LayoutMode.ALBUM:
+        release = ReleaseMeta(
+            album="Album X",
+            album_artist="Artist A",
+            release_year=2001,
+            total_tracks=count,
+            total_discs=1,
+            compilation=False,
+            mb_release_id="mb-release-1",
+            mb_release_group_id=None,
+            tracks=tracks,
+        )
+    elif layout is LayoutMode.PLAYLIST:
+        playlist_name = "Moja składanka"
+        for i, t in enumerate(tracks, start=1):
+            t.playlist_position = i
+            t.origin = AudioOrigin.VIDEO
+    else:
+        tracks[0].origin = AudioOrigin.VIDEO
+    chosen = await cover_id() if with_cover else None
+    p = Preview(
+        id=f"prev-{time.monotonic_ns()}",
+        url="https://music.youtube.com/browse/MPREb_test",
+        kind=LinkKind.YTM_ALBUM,
+        layout=layout,
+        release=release,
+        playlist_name=playlist_name,
+        tracks=tracks,
+        match=MatchResult("confident", Source.YTMUSIC, [], []),
+        sources={},
+        source_status={Source.YTMUSIC: "ok"},
+        covers=[c for c in [covers.get_candidate(chosen)] if c] if chosen else [],
+        chosen_cover=chosen,
+        issues=issues or [],
+        auto_ready=True,
+        paths={},
+        folder_override=None,
+        full_info_path=None,
+        full_info_fetched_at=None,
+        created_at=time.time(),
+    )
+    preview.store_preview(p)
+    return p
+
+
+def make_spec(p: Preview, fmt: str = "opus", **kw: Any) -> JobSpec:
+    values: dict[str, Any] = {
+        "preview_id": p.id,
+        "preset_id": "album-opus",
+        "format": Format(fmt),
+        "target_root": str(config.get_config().library),
+        "template": TEMPLATE_DEFAULT,
+        "collision_policy": "skip",
+        "sponsorblock": None,
+        "replaygain": False,
+        "ydl_extra": {},
+        "selected_keys": [t.key for t in p.tracks],
+    }
+    values.update(kw)
+    return JobSpec(**values)
+
+
+async def wait_job(mgr: jobs.JobManager, job_id: str, states: tuple[str, ...] = TERMINAL) -> dict:
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        job = mgr.get_job(job_id)
+        if job is not None and job["state"] in states:
+            return job
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"job did not reach {states}: {mgr.get_job(job_id)}")
+
+
+def library_files() -> list[Path]:
+    root = config.get_config().library
+    return sorted(p for p in root.rglob("*") if p.is_file())
+
+
+def library_entries() -> list[Path]:
+    root = config.get_config().library
+    return sorted(root.rglob("*"))
+
+
+def assert_clean_library() -> None:
+    """Only audio files and cover.jpg; no temp folders."""
+    for entry_path in library_entries():
+        assert paths.TMP_DIR_NAME not in entry_path.parts, entry_path
+        if entry_path.is_file():
+            assert entry_path.suffix in (".opus", ".m4a", ".mp3") or entry_path.name == "cover.jpg"
+
+
+# ---------------------------------------------------------------- album flow
+
+
+async def test_album_with_one_failed_track_is_done_and_needs_review(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(3)
+    fake_pool.fail[vid(2)] = "unavailable"
+    job_id = await manager.submit(make_spec(p))
+    job = await wait_job(manager, job_id)
+
+    assert job["state"] == "done"
+    assert job["needs_review"] is True
+    assert any("Song 2" in r and "niedostępny" in r for r in job["review_reasons"])
+    states = {t["key"]: t["state"] for t in job["tracks"]}
+    assert states == {vid(1): "done", vid(2): "error", vid(3): "done"}
+    failed = next(t for t in job["tracks"] if t["key"] == vid(2))
+    assert failed["error_code"] == "unavailable"
+    assert job["progress"]["done"] == 2 and job["progress"]["total"] == 3
+    assert job["folder"] == "Artist A/Album X"
+    assert job["cover_thumb"] and job["cover_thumb"].startswith("/api/covers/")
+
+    album_dir = config.get_config().library / "Artist A" / "Album X"
+    names = sorted(p.name for p in album_dir.iterdir())
+    assert names == ["01 - Song 1.opus", "03 - Song 3.opus", "cover.jpg"]
+    assert_clean_library()
+
+    row = db.query_one("SELECT * FROM library_albums")
+    assert row["folder_path"] == str(album_dir)
+    assert row["needs_review"] == 1
+    assert db.loads(row["formats"]) == ["opus"]
+    assert row["mb_release_id"] == "mb-release-1"
+    assert row["origin"] == "dlad"
+    assert any("Song 2" in r for r in db.loads(row["review_reasons"]))
+    assert len(db.query("SELECT * FROM library_tracks")) == 2
+    assert len(db.query("SELECT * FROM archive WHERE format = 'opus'")) == 2
+
+
+async def test_files_have_only_basic_tags_and_cover(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(2)
+    job = await wait_job(manager, await manager.submit(make_spec(p, replaygain=True)))
+    assert job["state"] == "done" and not job["needs_review"]
+    path = config.get_config().library / "Artist A" / "Album X" / "01 - Song 1.opus"
+    keys = {k.upper() for k, _v in OggOpus(path).tags}
+    assert keys <= ALLOWED_OPUS_KEYS
+    assert {"R128_TRACK_GAIN", "R128_ALBUM_GAIN", "METADATA_BLOCK_PICTURE"} <= keys
+    tags = tagging.read_tags(path)
+    assert tags["title"] == "Song 1"
+    assert tags["album"] == "Album X"
+    assert tags["album_artist"] == "Artist A"
+    assert tags["track_number"] == 1 and tags["total_tracks"] == 2
+    assert tags["release_year"] == 2001
+    assert tags["has_cover"] is True
+    assert tags["mb_release_id"] is None
+
+
+async def test_all_tracks_failed_is_error(manager: jobs.JobManager, fake_pool: FakePool) -> None:
+    p = await make_preview(2)
+    fake_pool.fail = {vid(1): "geo", vid(2): "geo"}
+    job = await wait_job(manager, await manager.submit(make_spec(p)))
+    assert job["state"] == "error"
+    assert job["error"]["code"] == "geo"
+    assert library_files() == []
+    assert_clean_library()
+
+
+async def test_retry_downloads_only_failed_tracks(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(3)
+    fake_pool.fail[vid(3)] = "network"
+    job_id = await manager.submit(make_spec(p))
+    await wait_job(manager, job_id)
+    fake_pool.fail.clear()
+    fake_pool.calls.clear()
+    await manager.retry(job_id)
+    job = await wait_job(manager, job_id)
+    assert fake_pool.calls == [vid(3)]
+    assert job["state"] == "done"
+    assert job["needs_review"] is False
+    row = db.query_one("SELECT needs_review, review_reasons FROM library_albums")
+    assert row["needs_review"] == 0
+    with pytest.raises(jobs.JobError):
+        await manager.retry(job_id)
+
+
+async def test_unresolved_preview_issue_marks_review(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    issue = Issue(
+        id="i1", kind="release_match", message="Niepewne dopasowanie wydania.", actions=[]
+    )
+    p = await make_preview(1, issues=[issue])
+    job = await wait_job(manager, await manager.submit(make_spec(p)))
+    assert job["state"] == "done"
+    assert job["review_reasons"] == ["Niepewne dopasowanie wydania."]
+    assert db.query_one("SELECT needs_review FROM library_albums")["needs_review"] == 1
+
+
+# ---------------------------------------------------------------- cancel, resume
+
+
+async def test_cancel_during_download(manager: jobs.JobManager, fake_pool: FakePool) -> None:
+    p = await make_preview(2)
+    fake_pool.block = {vid(1), vid(2)}
+    job_id = await manager.submit(make_spec(p))
+    await wait_job(manager, job_id, ("downloading",))
+    while len(fake_pool.calls) < 2:
+        await asyncio.sleep(0.01)
+    await manager.cancel(job_id)
+    job = await wait_job(manager, job_id)
+    assert job["state"] == "cancelled"
+    assert job["error"]["code"] == "cancelled"
+    assert library_files() == []
+    assert_clean_library()
+    assert manager.status()["active"] == 0
+
+
+async def test_cancel_queued_job(fake_pool: FakePool) -> None:
+    settings.update_settings({"queue_autostart": False})
+    mgr = jobs.JobManager()
+    await mgr.start()
+    try:
+        p = await make_preview(1)
+        job_id = await mgr.submit(make_spec(p))
+        assert mgr.get_job(job_id)["state"] == "queued"
+        await mgr.cancel(job_id)
+        assert mgr.get_job(job_id)["state"] == "cancelled"
+        assert fake_pool.calls == []
+    finally:
+        await mgr.stop()
+
+
+async def test_resume_after_restart_skips_finished_tracks(fake_pool: FakePool) -> None:
+    p = await make_preview(3)
+    first = jobs.JobManager()  # never started: behaves like the app before a crash
+    job_id = await first.submit(make_spec(p))
+    library = config.get_config().library
+    tmp = paths.tmp_dir_for(library, job_id)
+    done_file = library / "Artist A" / "Album X" / "01 - Song 1.opus"
+    done_file.parent.mkdir(parents=True)
+    shutil.copy2(fake_pool.sine["opus"], done_file)
+    downloaded = tmp / f"{vid(2)}.opus"
+    shutil.copy2(fake_pool.sine["opus"], downloaded)
+    db.execute("UPDATE jobs SET state = 'tagging', started_at = 1 WHERE id = ?", (job_id,))
+    db.execute(
+        "UPDATE job_tracks SET state = 'done', final_path = ? WHERE track_key = ?",
+        (str(done_file), vid(1)),
+    )
+    db.execute(
+        "UPDATE job_tracks SET state = 'downloaded', tmp_path = ? WHERE track_key = ?",
+        (str(downloaded), vid(2)),
+    )
+    db.execute("UPDATE job_tracks SET state = 'downloading' WHERE track_key = ?", (vid(3),))
+
+    second = jobs.JobManager()
+    await second.start()
+    try:
+        job = await wait_job(second, job_id)
+    finally:
+        await second.stop()
+    assert fake_pool.calls == [vid(3)]
+    assert job["state"] == "done"
+    assert [t["state"] for t in job["tracks"]] == ["done", "done", "done"]
+    names = sorted(x.name for x in done_file.parent.iterdir())
+    assert names == ["01 - Song 1.opus", "02 - Song 2.opus", "03 - Song 3.opus", "cover.jpg"]
+    assert_clean_library()
+
+
+async def test_resume_redownloads_when_tmp_file_is_gone(fake_pool: FakePool) -> None:
+    p = await make_preview(1)
+    first = jobs.JobManager()
+    job_id = await first.submit(make_spec(p))
+    db.execute("UPDATE jobs SET state = 'downloading' WHERE id = ?", (job_id,))
+    db.execute(
+        "UPDATE job_tracks SET state = 'downloaded', tmp_path = ? WHERE job_id = ?",
+        (str(config.get_config().data_dir / "missing.opus"), job_id),
+    )
+    second = jobs.JobManager()
+    await second.start()
+    try:
+        job = await wait_job(second, job_id)
+    finally:
+        await second.stop()
+    assert fake_pool.calls == [vid(1)]
+    assert job["state"] == "done"
+
+
+# ---------------------------------------------------------------- archive
+
+
+async def test_archive_same_format_skips_other_format_downloads(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(2)
+    await wait_job(manager, await manager.submit(make_spec(p)))
+    assert len(fake_pool.calls) == 2
+
+    again = await wait_job(manager, await manager.submit(make_spec(p)))
+    assert len(fake_pool.calls) == 2  # nothing downloaded
+    assert again["state"] == "done"
+    assert [t["state"] for t in again["tracks"]] == ["skipped", "skipped"]
+
+    mp3 = await wait_job(manager, await manager.submit(make_spec(p, "mp3")))
+    assert mp3["state"] == "done"
+    assert len(fake_pool.calls) == 4
+    rows = db.query("SELECT * FROM library_albums")
+    assert len(rows) == 1
+    assert db.loads(rows[0]["formats"]) == ["opus", "mp3"]
+    album_dir = config.get_config().library / "Artist A" / "Album X"
+    assert sorted(x.name for x in album_dir.iterdir()) == [
+        "01 - Song 1.mp3",
+        "01 - Song 1.opus",
+        "02 - Song 2.mp3",
+        "02 - Song 2.opus",
+        "cover.jpg",
+    ]
+    assert len(db.query("SELECT * FROM library_tracks")) == 4
+    assert_clean_library()
+
+
+async def test_archive_entry_without_file_downloads_again(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(2)
+    await wait_job(manager, await manager.submit(make_spec(p)))
+    gone = config.get_config().library / "Artist A" / "Album X" / "02 - Song 2.opus"
+    gone.unlink()
+    fake_pool.calls.clear()
+    job_id = await manager.submit(make_spec(p))
+    job = await wait_job(manager, job_id)
+    assert fake_pool.calls == [vid(2)]
+    assert [t["state"] for t in job["tracks"]] == ["skipped", "done"]
+    assert gone.is_file()
+    assert "zniknął" in manager.job_log(job_id)
+
+
+async def test_collision_with_existing_file_skips(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(1)
+    existing = config.get_config().library / "Artist A" / "Album X" / "01 - Song 1.opus"
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(b"not mine")
+    job = await wait_job(manager, await manager.submit(make_spec(p)))
+    assert job["state"] == "done"
+    assert job["tracks"][0]["state"] == "skipped"
+    assert existing.read_bytes() == b"not mine"
+    assert_clean_library()
+
+
+# ---------------------------------------------------------------- brake, space
+
+
+async def test_brake_requeues_and_resume_continues(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    sub = events.get_bus().subscribe(["system"])
+    p = await make_preview(2)
+    fake_pool.fail[vid(1)] = "rate_limited"
+    job_id = await manager.submit(make_spec(p))
+    job = await wait_job(manager, job_id, ("queued",))
+    while manager.status()["active"]:
+        await asyncio.sleep(0.01)
+    status = manager.status()
+    assert status["brake"] is not None
+    assert status["brake"]["until"] > time.time() + jobs.BRAKE_SECONDS - 5
+    assert "429" in status["brake"]["reason"]
+    job = manager.get_job(job_id)
+    assert job["state"] == "queued"
+    assert {t["key"]: t["state"] for t in job["tracks"]}[vid(1)] == "queued"
+    brake_event = await asyncio.wait_for(sub.__anext__(), 2)
+    assert brake_event["type"] == "system.brake" and brake_event["data"]["until"]
+
+    fake_pool.fail.clear()
+    await manager.resume()
+    job = await wait_job(manager, job_id)
+    assert job["state"] == "done"
+    assert manager.status()["brake"] is None
+    assert fake_pool.calls.count(vid(2)) == 1  # downloaded once, kept across the brake
+    released = await asyncio.wait_for(sub.__anext__(), 2)
+    assert released["data"] == {"reason": None, "until": None}
+    sub.close()
+
+
+async def test_no_space(
+    manager: jobs.JobManager, fake_pool: FakePool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jobs.paths, "free_space", lambda _p: 1024)
+    p = await make_preview(2)
+    job = await wait_job(manager, await manager.submit(make_spec(p)))
+    assert job["state"] == "error"
+    assert job["error"]["code"] == "no_space"
+    assert "miejsca" in job["error"]["message_pl"]
+    assert fake_pool.calls == []
+
+
+# ---------------------------------------------------------------- single, playlist
+
+
+async def test_single_without_cover_file(manager: jobs.JobManager, fake_pool: FakePool) -> None:
+    p = await make_preview(1, layout=LayoutMode.SINGLE)
+    job = await wait_job(manager, await manager.submit(make_spec(p)))
+    assert job["state"] == "done"
+    files = library_files()
+    assert [f.relative_to(config.get_config().library).as_posix() for f in files] == [
+        "Artist A/Single/Song 1.opus"
+    ]
+    assert tagging.read_tags(files[0])["has_cover"] is True
+    row = db.query_one("SELECT layout, cover_path FROM library_albums")
+    assert row["layout"] == "single" and row["cover_path"] is None
+
+
+async def test_playlist_without_cover_file(manager: jobs.JobManager, fake_pool: FakePool) -> None:
+    p = await make_preview(2, layout=LayoutMode.PLAYLIST)
+    job = await wait_job(manager, await manager.submit(make_spec(p)))
+    assert job["state"] == "done"
+    rel = [f.relative_to(config.get_config().library).as_posix() for f in library_files()]
+    assert rel == [
+        "Playlisty/Moja składanka/01 - Artist A - Song 1.opus",
+        "Playlisty/Moja składanka/02 - Artist A - Song 2.opus",
+    ]
+    assert_clean_library()
+
+
+# ---------------------------------------------------------------- scheduler, logs
+
+
+async def test_manual_start_when_autostart_off(fake_pool: FakePool) -> None:
+    mgr = jobs.JobManager()
+    await mgr.start()
+    try:
+        mgr.set_autostart(False)
+        p = await make_preview(1)
+        job_id = await mgr.submit(make_spec(p))
+        await asyncio.sleep(0.1)
+        assert mgr.get_job(job_id)["state"] == "queued"
+        assert mgr.status() == {"autostart": False, "active": 0, "queued": 1, "brake": None}
+        await mgr.start_queue()
+        assert (await wait_job(mgr, job_id))["state"] == "done"
+    finally:
+        await mgr.stop()
+
+
+async def test_log_redacts_and_old_logs_removed(fake_pool: FakePool) -> None:
+    logs = config.get_config().logs_dir
+    logs.mkdir(parents=True, exist_ok=True)
+    old = logs / "old.log"
+    old.write_text("x", encoding="utf-8")
+    past = time.time() - 31 * 86400
+    os.utime(old, (past, past))
+    mgr = jobs.JobManager()
+    await mgr.start()
+    try:
+        assert not old.exists()
+        p = await make_preview(1)
+        job_id = await mgr.submit(make_spec(p))
+        await wait_job(mgr, job_id)
+        text = mgr.job_log(job_id)
+        assert "music.youtube.com/…vid00000001" in text
+        assert "watch?v=" not in text
+    finally:
+        await mgr.stop()
+
+
+def test_redact() -> None:
+    line = (
+        "GET https://rr3---sn.googlevideo.com/videoplayback?expire=1&id=abc&sig=SECRET "
+        "for https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1 Cookie: SID=secret"
+    )
+    out = jobs.redact(line)
+    assert "SECRET" not in out and "SID=secret" not in out
+    assert "www.youtube.com/…dQw4w9WgXcQ" in out
+    assert "rr3---sn.googlevideo.com/…" in out
+
+
+# ---------------------------------------------------------------- list, cursor, API
+
+
+async def test_list_search_and_cursor(manager: jobs.JobManager, fake_pool: FakePool) -> None:
+    ids = []
+    for _ in range(3):
+        p = await make_preview(1)
+        job_id = await manager.submit(make_spec(p))
+        await wait_job(manager, job_id)
+        ids.append(job_id)
+    page1 = manager.list_jobs(state="done", limit=2)
+    assert [j["id"] for j in page1["items"]] == [ids[2], ids[1]]
+    page2 = manager.list_jobs(state="done", limit=2, cursor=page1["next_cursor"])
+    assert [j["id"] for j in page2["items"]] == [ids[0]]
+    assert page2["next_cursor"] is None
+    assert len(manager.list_jobs(q="album x")["items"]) == 3
+    assert manager.list_jobs(q="nieistnieje")["items"] == []
+    assert manager.list_jobs(state="active")["items"] == []
+    assert manager.clear("done") == 3
+    assert manager.list_jobs()["items"] == []
+    assert len(db.query("SELECT * FROM archive")) == 1  # archive stays
+
+
+def test_api_flow(fake_pool: FakePool) -> None:
+    with api_client() as client:
+        p = asyncio.run(make_preview(2))
+        r = client.post(
+            "/api/jobs", json={"preview_id": p.id, "preset_id": "album-opus", "format": "opus"}
+        )
+        assert r.status_code == 201, r.text
+        job_id = r.json()["id"]
+        deadline = time.monotonic() + 20
+        job = client.get(f"/api/jobs/{job_id}").json()
+        while job["state"] not in TERMINAL and time.monotonic() < deadline:
+            time.sleep(0.05)
+            job = client.get(f"/api/jobs/{job_id}").json()
+        assert job["state"] == "done"
+        assert set(job) == {
+            "id",
+            "preview_id",
+            "state",
+            "title",
+            "artist",
+            "cover_thumb",
+            "format",
+            "target_root",
+            "folder",
+            "created_at",
+            "started_at",
+            "finished_at",
+            "error",
+            "needs_review",
+            "review_reasons",
+            "progress",
+            "tracks",
+        }
+        assert job["title"] == "Album X" and job["artist"] == "Artist A"
+
+        listed = client.get("/api/jobs", params={"state": "done", "q": "artist"}).json()
+        assert [j["id"] for j in listed["items"]] == [job_id]
+        log = client.get(f"/api/jobs/{job_id}/log")
+        assert log.status_code == 200
+        assert log.headers["content-type"].startswith("text/plain")
+        assert "Gotowe" in log.text
+
+        assert client.get("/api/queue").json()["brake"] is None
+        r = client.put("/api/queue/autostart", json={"enabled": False})
+        assert r.json()["autostart"] is False
+        assert client.post("/api/queue/start").status_code == 200
+        assert client.post("/api/queue/resume").status_code == 200
+        assert client.post(f"/api/jobs/{job_id}/retry").status_code == 409
+        assert client.post(f"/api/jobs/{job_id}/cancel").status_code == 409
+        assert client.post("/api/jobs/retry-failed").json() == {"count": 0}
+        assert client.get("/api/jobs/nope").status_code == 404
+        assert client.get("/api/jobs", params={"state": "weird"}).status_code == 400
+        assert client.delete("/api/jobs", params={"state": "active"}).status_code == 400
+        assert client.delete("/api/jobs", params={"state": "done"}).json() == {"deleted": 1}
+
+        bad = client.post("/api/jobs", json={"preview_id": "missing"})
+        assert bad.status_code == 404
+        assert bad.json()["detail"]["code"] == "preview_not_found"
+        bad = client.post("/api/jobs", json={"preview_id": p.id, "target_root": "/etc"})
+        assert bad.status_code == 400
+        assert bad.json()["detail"]["code"] == "bad_options"
+        bad = client.post("/api/jobs", json={"preview_id": p.id, "format": "flac"})
+        assert bad.status_code == 422
