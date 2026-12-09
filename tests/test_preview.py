@@ -1,0 +1,666 @@
+"""Incremental preview, issues and PATCH (T14). No network: sources and the pool are fakes."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app import db, events, fetch
+from app import preview as pv
+from app.metadata import deezer, musicbrainz, ytmusic
+from app.models import (
+    AudioOrigin,
+    CoverCandidate,
+    LayoutMode,
+    MatchResult,
+    ReleaseCandidate,
+    ReleaseMeta,
+    Source,
+    TrackMeta,
+    to_dict,
+)
+from tests.api_client import api_client
+
+FIX = Path(__file__).resolve().parent / "fixtures"
+ALBUM_URL = "https://music.youtube.com/browse/MPREb_yXhSI4FCUo6"
+PLAYLIST_URL = "https://www.youtube.com/playlist?list=PLabcdefghijklmnop"
+VIDEO_URL = "https://www.youtube.com/watch?v=AAAAAAAAAAA"
+MBID = "11111111-2222-3333-4444-555555555555"
+OTHER_MBID = "66666666-7777-8888-9999-000000000000"
+
+
+def _load(*parts: str) -> Any:
+    return json.loads(FIX.joinpath(*parts).read_text("utf-8"))
+
+
+def yt_album() -> ReleaseMeta:
+    return ytmusic.parse_album(_load("ytmusic", "get_album__MPREb_yXhSI4FCUo6.json"))
+
+
+def deezer_album() -> ReleaseMeta:
+    return deezer.parse_album(
+        _load("deezer", "album_14879699.json"), _load("deezer", "album_14879699_tracks.json")
+    )
+
+
+def mb_album(year: int = 1997, mbid: str = MBID) -> ReleaseMeta:
+    rel = copy.deepcopy(yt_album())
+    for i, t in enumerate(rel.tracks):
+        t.key = f"mb:rec{i}"
+        t.video_id = ""
+        t.mb_recording_id = f"rec{i}"
+    rel.release_year = year
+    rel.mb_release_id = mbid
+    rel.mb_release_group_id = "rg"
+    rel.cover_url = None
+    return rel
+
+
+class FakePool:
+    """Worker results by kind; build_paths runs the real naming code in this process."""
+
+    def __init__(self, results: dict[str, dict] | None = None) -> None:
+        self.results = results or {}
+        self.calls: list[tuple[str, dict, str]] = []
+
+    async def run(self, kind: str, payload: dict, *, job_id: str, on_event: Any) -> dict:
+        self.calls.append((kind, payload, job_id))
+        return copy.deepcopy(self.results[kind])
+
+    async def helper(self, fn: str, payload: dict) -> dict:
+        from app.worker import entry
+
+        assert fn == "naming.build_paths"
+        return entry._build_paths(payload)
+
+
+class World:
+    """Controls the fake sources of one test."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, str, dict]] = []
+        self.cover_sizes: dict[str, int] = {}
+        self.mb: tuple[MatchResult, ReleaseMeta | None] | Exception = (
+            MatchResult("confident", Source.MUSICBRAINZ, [], []),
+            mb_album(),
+        )
+        self.deezer_found = True
+        self.deezer_gate: asyncio.Event | None = None
+        self.pool = FakePool()
+        self.fetched: dict[str, ReleaseMeta] = {}
+        self.official: tuple[TrackMeta | None, ReleaseMeta | None, MatchResult] | None = None
+        self.track_releases: dict[str, ReleaseMeta | None] = {}
+
+    def updates(self) -> list[dict]:
+        return [d for _t, kind, d in self.events if kind == "preview.updated"]
+
+
+@pytest.fixture
+def world(database: Any, monkeypatch: pytest.MonkeyPatch) -> World:
+    w = World()
+    pv._ctxs.clear()
+    monkeypatch.setattr(
+        events, "publish", lambda topic, kind, data: w.events.append((topic, kind, data))
+    )
+
+    async def album(link: Any) -> ReleaseMeta:
+        return yt_album()
+
+    async def find_best(artist: str, album: str, total: int | None = None) -> Any:
+        if w.deezer_gate is not None:
+            await w.deezer_gate.wait()
+        if not w.deezer_found:
+            return None
+        rel = deezer_album()
+        return deezer.to_candidate("14879699", rel), rel
+
+    async def match_release(reference: ReleaseMeta, *, fallback_source: Source) -> Any:
+        if isinstance(w.mb, Exception):
+            raise w.mb
+        return copy.deepcopy(w.mb)
+
+    async def fetch_release(mbid: str) -> ReleaseMeta:
+        return copy.deepcopy(w.fetched[mbid])
+
+    async def register_remote(url: str, source: Source) -> CoverCandidate:
+        cid = hashlib.sha256(url.encode()).hexdigest()[:32]
+        size = w.cover_sizes.get(source.value, 1000)
+        return CoverCandidate(
+            cid, source, size, size, f"/api/covers/{cid}/thumb", f"/api/covers/{cid}/full"
+        )
+
+    async def find_official(*args: Any, **kwargs: Any) -> Any:
+        assert w.official is not None
+        return copy.deepcopy(w.official)
+
+    async def track_release(video_id: str) -> ReleaseMeta | None:
+        return copy.deepcopy(w.track_releases.get(video_id))
+
+    monkeypatch.setattr(ytmusic, "album", album)
+    monkeypatch.setattr(ytmusic, "find_official", find_official)
+    monkeypatch.setattr(ytmusic, "track_release", track_release)
+    monkeypatch.setattr(deezer, "find_best", find_best)
+    monkeypatch.setattr(musicbrainz, "match_release", match_release)
+    monkeypatch.setattr(musicbrainz, "fetch_release", fetch_release)
+    monkeypatch.setattr(pv.covers, "register_remote", register_remote)
+    monkeypatch.setattr(pv.pool, "get_pool", lambda: w.pool)
+    return w
+
+
+async def settled(url: str = ALBUM_URL) -> pv.Preview:
+    pid = await pv.create_preview(url)
+    p = await pv.wait_settled(pid, 5)
+    assert p is not None
+    await _drain(pid)
+    return p
+
+
+async def _drain(pid: str) -> None:
+    ctx = pv._ctxs[pid]
+    while running := [t for t in ctx.tasks if not t.done()]:
+        await asyncio.gather(*running)
+
+
+def issue(p: pv.Preview, issue_id: str) -> Any:
+    return next((i for i in p.issues if i.id == issue_id), None)
+
+
+# ------------------------------------------------------------------ album
+
+
+async def test_album_first_preview_before_musicbrainz(world: World) -> None:
+    world.deezer_gate = asyncio.Event()
+    pid = await pv.create_preview(ALBUM_URL)
+    for _ in range(500):
+        await asyncio.sleep(0.01)
+        if any(u["tracks"] for u in world.updates()):
+            break
+    first = next(u for u in world.updates() if u["tracks"])
+    assert first["source_status"]["musicbrainz"] == "pending"
+    assert first["source_status"]["ytmusic"] == "ok"
+    assert first["layout"] == "album" and len(first["tracks"]) == 12
+    assert first["paths"][first["tracks"][0]["key"]]["rel_path"] == (
+        "Radiohead/OK Computer/01 - Airbag.opus"
+    )
+    assert first["auto_ready"] is False
+    world.deezer_gate.set()
+    p = await pv.wait_settled(pid, 5)
+    assert p is not None
+    await _drain(pid)
+    statuses = [u["source_status"]["musicbrainz"] for u in world.updates()]
+    assert statuses.index("ok") > statuses.index("pending")
+    assert all(t == f"preview:{pid}" for t, _k, _d in world.events)
+    last = world.updates()[-1]
+    assert last["auto_ready"] is True and last["source_status"]["deezer"] == "ok"
+
+
+async def test_album_confident_musicbrainz(world: World) -> None:
+    p = await settled()
+    assert p.match.status == "confident"
+    assert p.release is not None and p.release.mb_release_id == MBID
+    assert p.tracks[0].mb_recording_id == "rec0"
+    assert p.tracks[0].key == p.tracks[0].video_id != ""
+    assert p.issues == [] and p.auto_ready
+    assert {c.source for c in p.covers} == {Source.YTMUSIC, Source.DEEZER}
+    assert next(c for c in p.covers if c.id == p.chosen_cover).source is Source.DEEZER
+    assert p.sources[Source.DEEZER]["ref"] == "14879699"
+    assert p.sources[Source.MUSICBRAINZ]["mb_release_id"] == MBID
+    stored = pv.load_preview(p.id)
+    assert stored is not None and stored.auto_ready and stored.release is not None
+
+
+async def test_musicbrainz_error_still_finishes(world: World) -> None:
+    world.mb = fetch.FetchError("Serwis musicbrainz.org odpowiedział błędem 503.", status=503)
+    p = await settled()
+    assert p.source_status[Source.MUSICBRAINZ] == "error"
+    assert p.release is not None and p.release.release_year == 1997  # Deezer
+    assert p.auto_ready is True
+    assert "MusicBrainz" in p.match.reasons[0]
+
+
+async def test_deezer_missing_and_musicbrainz_not_found(world: World) -> None:
+    world.deezer_found = False
+    world.mb = (MatchResult("not_found", Source.YTMUSIC, [], ["MusicBrainz nie zna."]), None)
+    p = await settled()
+    assert p.source_status[Source.DEEZER] == "empty"
+    assert p.source_status[Source.MUSICBRAINZ] == "empty"
+    assert p.auto_ready is True
+    assert [c.source for c in p.covers] == [Source.YTMUSIC]
+
+
+async def test_ytmusic_album_error(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def broken(link: Any) -> ReleaseMeta:
+        raise ytmusic.YTMusicError("Nie znaleziono tego albumu w YouTube Music.")
+
+    monkeypatch.setattr(ytmusic, "album", broken)
+    p = await settled()
+    assert p.tracks == [] and p.auto_ready is False
+    assert p.source_status[Source.YTMUSIC] == "error"
+    assert p.match.reasons == ["Nie znaleziono tego albumu w YouTube Music."]
+
+
+def _uncertain() -> tuple[MatchResult, ReleaseMeta]:
+    cands = [
+        ReleaseCandidate(Source.MUSICBRAINZ, MBID, "OK Computer", "Radiohead", 1997, 12, 1, []),
+        ReleaseCandidate(
+            Source.MUSICBRAINZ,
+            OTHER_MBID,
+            "OK Computer",
+            "Radiohead",
+            2009,
+            14,
+            1,
+            ["2 utwory więcej"],
+        ),
+    ]
+    return MatchResult("uncertain", Source.DEEZER, cands, ["Żadne wydanie nie pasuje."]), mb_album()
+
+
+async def test_release_match_use_candidate(world: World) -> None:
+    world.mb = _uncertain()
+    world.fetched[OTHER_MBID] = mb_album(year=2009, mbid=OTHER_MBID)
+    p = await settled()
+    found = issue(p, "release_match")
+    assert found is not None and not p.auto_ready
+    ids = [a.id for a in found.actions]
+    assert ids == [f"use:{MBID}", f"use:{OTHER_MBID}", "keep", "manual"]
+    assert found.actions[2].label == "Zostaw z Deezera"
+    assert p.release is not None and p.release.mb_release_id is None  # not guessed
+    p = await pv.patch_preview(
+        p.id, {"issue": {"id": "release_match", "action": f"use:{OTHER_MBID}"}}
+    )
+    assert p.release is not None and p.release.mb_release_id == OTHER_MBID
+    assert p.match.chosen is Source.MUSICBRAINZ
+    assert issue(p, "release_match").resolved == f"use:{OTHER_MBID}"
+    # MB year 2009 differs from Deezer and YT Music -> mismatch issue
+    assert issue(p, "mismatch:release_year") is not None
+
+
+async def test_release_match_keep_and_manual(world: World) -> None:
+    world.mb = _uncertain()
+    world.fetched[MBID] = mb_album()
+    p = await settled()
+    p = await pv.patch_preview(p.id, {"issue": {"id": "release_match", "action": "keep"}})
+    assert issue(p, "release_match").resolved == "keep"
+    assert p.release is not None and p.release.mb_release_id is None
+    assert p.auto_ready
+    p = await pv.patch_preview(
+        p.id, {"issue": {"id": "release_match", "action": "manual", "value": MBID}}
+    )
+    assert p.release is not None and p.release.mb_release_id == MBID
+    p = await pv.patch_preview(
+        p.id,
+        {"issue": {"id": "release_match", "action": "manual", "value": {"album": "Inny"}}},
+    )
+    assert p.release is not None and p.release.album == "Inny"
+    with pytest.raises(pv.PreviewError):
+        await pv.patch_preview(
+            p.id, {"issue": {"id": "release_match", "action": "manual", "value": "zły"}}
+        )
+
+
+async def test_mismatch_issue_and_actions(world: World) -> None:
+    world.mb = (MatchResult("confident", Source.MUSICBRAINZ, [], []), mb_album(year=1998))
+    p = await settled()
+    found = issue(p, "mismatch:release_year")
+    assert found is not None and found.kind == "mismatch"
+    assert [a.id for a in found.actions] == [
+        "source:musicbrainz",
+        "source:deezer",
+        "source:ytmusic",
+    ]
+    assert [a.label for a in found.actions][:2] == ["Użyj MusicBrainz", "Zostaw z Deezera"]
+    assert p.release is not None and p.release.release_year == 1998 and not p.auto_ready
+    p = await pv.patch_preview(
+        p.id, {"issue": {"id": "mismatch:release_year", "action": "source:deezer"}}
+    )
+    assert p.release is not None and p.release.release_year == 1997 and p.auto_ready
+    p = await pv.patch_preview(
+        p.id, {"issue": {"id": "mismatch:release_year", "action": "source:musicbrainz"}}
+    )
+    assert p.release is not None and p.release.release_year == 1998
+
+
+async def test_collision_issue_and_actions(world: World, app_env: Any) -> None:
+    folder = Path(app_env.library) / "Radiohead" / "OK Computer"
+    folder.mkdir(parents=True)
+    (folder / "01 - Airbag.opus").write_bytes(b"x")
+    p = await settled()
+    key = p.tracks[0].key
+    found = issue(p, "collision")
+    assert found is not None and [a.label for a in found.actions] == [
+        "Pomiń",
+        "Nadpisz",
+        "Dodaj numer",
+    ]
+    assert p.paths[key].collision and not p.auto_ready
+    p = await pv.patch_preview(p.id, {"issue": {"id": "collision", "action": "number"}})
+    assert p.paths[key].rel_path == "Radiohead/OK Computer/01 - Airbag (2).opus"
+    assert not p.paths[key].collision
+    assert issue(p, "collision").resolved == "number" and p.auto_ready
+    p = await pv.patch_preview(p.id, {"issue": {"id": "collision", "action": "overwrite"}})
+    assert p.paths[key].collision and issue(p, "collision").resolved == "overwrite"
+    # Another format does not collide.
+    p = await pv.patch_preview(p.id, {"format": "mp3"})
+    assert p.paths[key].rel_path.endswith("01 - Airbag.mp3") and not p.paths[key].collision
+
+
+async def test_duplicate_issue(world: World) -> None:
+    db.execute(
+        "INSERT INTO library_albums (folder_path, layout, album_artist, album, origin, formats) "
+        "VALUES (?, 'album', ?, ?, 'scan', '[\"mp3\"]')",
+        ("/lib/Radiohead/OK Computer", "RADIOHEAD", "ok computer"),
+    )
+    p = await settled()
+    found = issue(p, "duplicate")
+    assert found is not None and "/lib/Radiohead/OK Computer" in found.message
+    assert [a.id for a in found.actions] == ["download", "cancel"]
+    p = await pv.patch_preview(p.id, {"issue": {"id": "duplicate", "action": "cancel"}})
+    assert p.auto_ready is False
+    p = await pv.patch_preview(p.id, {"issue": {"id": "duplicate", "action": "download"}})
+    assert p.auto_ready is True
+
+
+async def test_duplicate_by_musicbrainz_id(world: World) -> None:
+    db.execute(
+        "INSERT INTO library_albums (folder_path, layout, album_artist, album, mb_release_id, "
+        "origin) VALUES ('/lib/x', 'album', 'Kto inny', 'Inny tytuł', ?, 'dlad')",
+        (MBID,),
+    )
+    p = await settled()
+    assert issue(p, "duplicate") is not None
+
+
+async def test_cover_low_res(world: World) -> None:
+    world.cover_sizes = {"ytmusic": 544, "deezer": 500}
+    p = await settled()
+    found = issue(p, "cover_low_res")
+    assert found is not None and "544×544" in found.message
+    assert [a.id for a in found.actions] == ["keep", "choose"]
+    assert next(c for c in p.covers if c.id == p.chosen_cover).source is Source.YTMUSIC
+    deezer_cover = next(c for c in p.covers if c.source is Source.DEEZER)
+    p = await pv.patch_preview(
+        p.id, {"issue": {"id": "cover_low_res", "action": "choose", "value": deezer_cover.id}}
+    )
+    assert p.chosen_cover == deezer_cover.id and p.auto_ready
+    p = await pv.patch_preview(p.id, {"issue": {"id": "cover_low_res", "action": "keep"}})
+    assert issue(p, "cover_low_res").resolved == "keep"
+
+
+async def test_cover_prefers_largest_when_deezer_small(world: World) -> None:
+    world.cover_sizes = {"ytmusic": 1200, "deezer": 500}
+    p = await settled()
+    assert next(c for c in p.covers if c.id == p.chosen_cover).source is Source.YTMUSIC
+    assert issue(p, "cover_low_res") is None
+
+
+# ------------------------------------------------------------------ PATCH
+
+
+async def test_patch_fields(world: World, app_env: Any) -> None:
+    p = await settled()
+    key = p.tracks[1].key
+    world.events.clear()
+    p = await pv.patch_preview(
+        p.id,
+        {
+            "release": {
+                "album": "OK Computer OKNOTOK",
+                "album_artist": "Radiohead",
+                "release_year": 2017,
+            },
+            "selected": {p.tracks[0].key: False},
+            "names": {key: "Paranoja"},
+            "folder": "Radiohead/OKC",
+        },
+    )
+    assert p.release is not None
+    assert (p.release.album, p.release.release_year) == ("OK Computer OKNOTOK", 2017)
+    assert p.tracks[0].selected is False and p.tracks[1].selected is True
+    assert p.paths[key].rel_path == "Radiohead/OKC/Paranoja.opus"
+    assert world.updates() and world.updates()[-1]["folder_override"] == "Radiohead/OKC"
+    assert p.sources[Source.USER]["release"]["release_year"] == 2017
+    p = await pv.patch_preview(p.id, {"names": {key: None}, "folder": None, "format": "m4a"})
+    assert p.paths[key].rel_path == "Radiohead/OK Computer OKNOTOK/02 - Paranoid Android.m4a"
+    p = await pv.patch_preview(
+        p.id, {"template": "%(album_artist)s - %(album)s/%(track_number)02d %(title)s"}
+    )
+    assert p.paths[key].rel_path == "Radiohead - OK Computer OKNOTOK/02 Paranoid Android.m4a"
+    p = await pv.patch_preview(p.id, {"target_root": str(app_env.folders[0])})
+    cover = next(c for c in p.covers if c.source is Source.YTMUSIC)
+    p = await pv.patch_preview(p.id, {"cover": cover.id})
+    assert p.chosen_cover == cover.id
+    assert pv.load_preview(p.id).chosen_cover == cover.id  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"unknown": 1},
+        {"release": {"album": ""}},
+        {"release": {"release_year": "1997"}},
+        {"release": {"genre": "rock"}},
+        {"selected": {"nope": True}},
+        {"names": {"nope": "x"}},
+        {"folder": "/abs"},
+        {"folder": "a/../b"},
+        {"cover": "nope"},
+        {"format": "flac"},
+        {"template": ""},
+        {"target_root": "/etc"},
+        {"issue": {"id": "nope", "action": "x"}},
+        {"track_version": {"x": "official"}},
+    ],
+)
+async def test_patch_validation(world: World, patch: dict) -> None:
+    p = await settled()
+    before = to_dict(p)
+    with pytest.raises(pv.PreviewError):
+        await pv.patch_preview(p.id, patch)
+    assert to_dict(pv.get_preview(p.id)) == before
+
+
+async def test_patch_unknown_id(world: World) -> None:
+    with pytest.raises(pv.PreviewNotFound):
+        await pv.patch_preview("nope", {"folder": None})
+
+
+async def test_patch_after_restart(world: World) -> None:
+    world.mb = (MatchResult("confident", Source.MUSICBRAINZ, [], []), mb_album(year=1998))
+    p = await settled()
+    pv._ctxs.clear()
+    got = pv.get_preview(p.id)
+    assert got is not None and got.release is not None and got.release.release_year == 1998
+    p2 = await pv.patch_preview(
+        p.id, {"issue": {"id": "mismatch:release_year", "action": "source:deezer"}}
+    )
+    assert p2.release is not None and p2.release.release_year == 1997
+    assert p2.release.mb_release_id == MBID and len(p2.tracks) == 12
+    assert p2.paths[p2.tracks[0].key].rel_path.endswith(".opus")
+
+
+# ------------------------------------------------------------------ playlist
+
+
+async def test_playlist_with_track_release(world: World) -> None:
+    world.pool.results["extract_flat"] = {
+        "info": {
+            "title": "Moja składanka",
+            "entries": [
+                {
+                    "id": "AAAAAAAAAAA",
+                    "title": "Radiohead - Airbag (Official Video)",
+                    "duration": 290,
+                },
+                {"id": "BBBBBBBBBBB", "title": "Coś", "uploader": "Ktoś VEVO", "duration": 100},
+            ],
+        }
+    }
+    album = yt_album()
+    album.tracks = [copy.deepcopy(album.tracks[0])]
+    world.track_releases = {"AAAAAAAAAAA": album, "BBBBBBBBBBB": None}
+    p = await settled(PLAYLIST_URL)
+    kind, payload, job_id = world.pool.calls[0]
+    assert kind == "extract_flat" and job_id == f"preview-{p.id}"
+    assert payload["url"] == PLAYLIST_URL
+    assert p.layout is LayoutMode.PLAYLIST and p.release is None
+    assert p.playlist_name == "Moja składanka"
+    a, b = p.tracks
+    assert a.release is not None and a.release.album == "OK Computer"
+    assert (a.title, a.artist, a.playlist_position) == ("Airbag", "Radiohead", 1)
+    assert b.release is None and (b.artist, b.title, b.playlist_position) == ("Ktoś", "Coś", 2)
+    assert b.origin is AudioOrigin.VIDEO
+    assert Source.MUSICBRAINZ not in p.source_status and Source.DEEZER not in p.source_status
+    assert p.source_status[Source.YTMUSIC] == "ok"
+    assert p.paths[a.key].rel_path == "Playlisty/Moja składanka/01 - Radiohead - Airbag.opus"
+    assert p.auto_ready and p.covers == []
+
+
+async def test_playlist_extract_error(world: World) -> None:
+    world.pool.results["extract_flat"] = {
+        "error": {"code": "unavailable", "message_pl": "Film jest niedostępny.", "detail": None}
+    }
+    p = await settled(PLAYLIST_URL)
+    assert p.tracks == [] and p.match.reasons == ["Film jest niedostępny."]
+    assert p.source_status[Source.YOUTUBE] == "error" and not p.auto_ready
+
+
+# ------------------------------------------------------------------ single video
+
+
+def _video_info(**extra: Any) -> dict:
+    info = {
+        "id": "AAAAAAAAAAA",
+        "title": "Radiohead - Airbag (Official Video)",
+        "uploader": "RadioheadVEVO",
+        "duration": 300,
+        "thumbnail": "https://i.ytimg.com/vi/AAAAAAAAAAA/maxresdefault.jpg",
+    }
+    info.update(extra)
+    return {"info": info, "info_path": "/data/cache/info/x.info.json", "fetched_at": 123.0}
+
+
+def _official(status: str = "confident", with_album: bool = True) -> Any:
+    album = yt_album()
+    t = copy.deepcopy(album.tracks[0])
+    t.track_number = 1
+    return t, (album if with_album else None), MatchResult(status, Source.YTMUSIC, [], ["Powód."])  # type: ignore[arg-type]
+
+
+async def test_video_with_official_audio_in_album(world: World) -> None:
+    world.pool.results["extract_full"] = _video_info()
+    world.official = _official()
+    p = await settled(VIDEO_URL)
+    kind, payload, _ = world.pool.calls[0]
+    assert kind == "extract_full" and payload["cache_dir"]
+    assert p.full_info_path == "/data/cache/info/x.info.json" and p.full_info_fetched_at == 123.0
+    assert p.layout is LayoutMode.ALBUM and len(p.tracks) == 1
+    t = p.tracks[0]
+    official_id = yt_album().tracks[0].video_id
+    assert (t.key, t.video_id, t.original_video_id) == ("AAAAAAAAAAA", official_id, "AAAAAAAAAAA")
+    assert t.origin is AudioOrigin.OFFICIAL and t.track_number == 1
+    assert p.release is not None and p.release.total_tracks == 12
+    assert p.source_status[Source.MUSICBRAINZ] == "ok" and p.auto_ready
+    assert p.paths["AAAAAAAAAAA"].rel_path == "Radiohead/OK Computer/01 - Airbag.opus"
+    # The first preview showed the video itself.
+    first = next(u for u in world.updates() if u["tracks"])
+    assert first["layout"] == "single" and first["tracks"][0]["origin"] == "video"
+    # Back to the pasted video.
+    p = await pv.patch_preview(p.id, {"track_version": {"AAAAAAAAAAA": "original"}})
+    t = p.tracks[0]
+    assert p.layout is LayoutMode.SINGLE and p.release is None
+    assert (t.video_id, t.origin, t.title, t.artist) == (
+        "AAAAAAAAAAA",
+        AudioOrigin.VIDEO,
+        "Airbag (Official Video)",
+        "Radiohead",
+    )
+    assert p.paths["AAAAAAAAAAA"].rel_path.startswith("Radiohead/Single/")
+    p = await pv.patch_preview(p.id, {"track_version": {"AAAAAAAAAAA": "official"}})
+    assert p.layout is LayoutMode.ALBUM
+
+
+async def test_video_uncertain_official_audio(world: World) -> None:
+    world.pool.results["extract_full"] = _video_info()
+    world.official = _official("uncertain")
+    p = await settled(VIDEO_URL)
+    found = issue(p, "audio_match")
+    assert found is not None and found.track_key == "AAAAAAAAAAA"
+    assert [a.label for a in found.actions] == ["Użyj oficjalnego audio", "Zostaw film"]
+    assert p.layout is LayoutMode.SINGLE and p.tracks[0].origin is AudioOrigin.VIDEO
+    assert not p.auto_ready
+    p = await pv.patch_preview(p.id, {"issue": {"id": "audio_match", "action": "keep_video"}})
+    assert p.auto_ready and p.layout is LayoutMode.SINGLE
+    p = await pv.patch_preview(p.id, {"issue": {"id": "audio_match", "action": "use_official"}})
+    assert p.layout is LayoutMode.ALBUM and not p.auto_ready  # Deezer/MusicBrainz now run
+    p = await pv.wait_settled(p.id, 5)  # type: ignore[assignment]
+    await _drain(p.id)
+    assert p.source_status[Source.MUSICBRAINZ] == "ok" and p.auto_ready
+
+
+async def test_video_official_without_album(world: World) -> None:
+    world.pool.results["extract_full"] = _video_info()
+    world.official = _official(with_album=False)
+    p = await settled(VIDEO_URL)
+    assert p.layout is LayoutMode.SINGLE and p.tracks[0].origin is AudioOrigin.OFFICIAL
+    assert Source.MUSICBRAINZ not in p.source_status
+    assert [c.source for c in p.covers] == [Source.YOUTUBE] and p.auto_ready
+
+
+async def test_video_without_official_audio(world: World) -> None:
+    world.pool.results["extract_full"] = _video_info(
+        title="Piosenka", artists=["Zespół"], track="Piosenka"
+    )
+    world.official = (None, None, MatchResult("not_found", Source.YTMUSIC, [], ["Nie znaleziono."]))
+    p = await settled(VIDEO_URL)
+    t = p.tracks[0]
+    assert (t.artist, t.title, t.origin) == ("Zespół", "Piosenka", AudioOrigin.VIDEO)
+    assert p.source_status[Source.YTMUSIC] == "empty" and p.auto_ready
+    assert p.paths[t.key].rel_path == "Zespół/Single/Piosenka.opus"
+    with pytest.raises(pv.PreviewError):
+        await pv.patch_preview(p.id, {"track_version": {t.key: "official"}})
+    with pytest.raises(pv.PreviewError):
+        await pv.patch_preview(p.id, {"release": {"album": "X"}})
+
+
+def test_artist_title_rules() -> None:
+    assert pv._artist_title({"title": "A - B (Official)"}) == ("A", "B (Official)")
+    assert pv._artist_title({"title": "Song", "uploader": "Band - Topic"}) == ("Band", "Song")
+    assert pv._artist_title({"title": "Song", "channel": "BandVEVO"}) == ("Band", "Song")
+    assert pv._artist_title({"title": "x", "artist": "A", "track": "T"}) == ("A", "T")
+
+
+# ------------------------------------------------------------------ API
+
+
+def test_api_links(world: World) -> None:
+    client = api_client()
+    r = client.post("/api/preview", json={"url": "https://www.youtube.com/@Radiohead"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "is_channel"
+    r = client.post("/api/preview", json={"url": "https://example.com/x"})
+    assert r.status_code == 400
+    body = r.json()["detail"]
+    assert body["code"] == "bad_link" and "YouTube" in body["message_pl"]
+    r = client.post("/api/preview", json={})
+    assert r.status_code == 400
+    assert client.get("/api/preview/nope").status_code == 404
+    assert client.patch("/api/preview/nope", json={}).status_code == 404
+
+
+def test_api_create_get_patch(world: World) -> None:
+    client = api_client()
+    r = client.post("/api/preview", json={"url": ALBUM_URL})
+    assert r.status_code == 202
+    pid = r.json()["id"]
+    got = client.get(f"/api/preview/{pid}")
+    assert got.status_code == 200 and got.json()["id"] == pid
+    r = client.patch(f"/api/preview/{pid}", json={"format": "flac"})
+    assert r.status_code == 400 and r.json()["detail"]["message_pl"]
+    r = client.patch(f"/api/preview/{pid}", json={"folder": "Inny"})
+    assert r.status_code == 200 and r.json()["folder_override"] == "Inny"
