@@ -15,6 +15,7 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
 | T07 Skrypt dlad (natywny) | gotowe (scalone) |
 | T03 Nazewnictwo | gotowe (scalone) |
 | T04 Pula procesów | gotowe (scalone) |
+| T08 API: bezpieczeństwo, SSE, ustawienia | gotowe (scalone) |
 
 ## T00 Szkielet i kontrakty — gotowe
 - Zrobione: struktura z `PROMPT.md`, `pyproject.toml`, `models.py` (kontrakty 4.1 + serializacja `to_dict`/`from_dict`), `config.py` (XDG, TOML), `db.py` (WAL, migracje, `PRAGMA user_version`), `001_core.sql`, atrapy modułów z sygnaturami, atrapy routerów (501), `main.py` z automatyczną rejestracją routerów i hookami `startup`/`shutdown`, szkielet `static/` z mechanizmem z 4.8, `conftest.py` (izolowane XDG, `database`, `sine_files`), `test_isolation.py`.
@@ -112,3 +113,26 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
   - T24: miejsce na włączenie jednej wtyczki oznaczone `# == T24: PO token plugin ==` w `_disable_plugin_dirs` (entry.py).
   - Para z `pylib` musi zawierać `yt_dlp_ejs`; jego brak traktuję jak błąd importu (powrót do bazowej).
 - Jak sprawdzić ręcznie: uruchomić serwer i w Pythonie `await pool.get_pool().versions()` — `source: "base"`; po położeniu pary w `~/.local/share/dlad/pylib/<nowsza wersja>/` i `recycle()` — `source: "pylib"`. Anulowanie: zadanie z ffmpeg w toku, `cancel(job_id)`, `ps -eo pid,pgid,cmd` nie pokazuje procesów z tej grupy.
+
+## T08 API: szkielet, bezpieczeństwo HTTP, SSE, ustawienia — gotowe
+- Zrobione:
+  - `app/security.py`: czysty middleware ASGI (nie psuje strumieni SSE). Host tylko `localhost`/`127.0.0.1` z portem z `config.port` (DLAD_PORT), inaczej 400 `bad_host`. Każda metoda poza GET/HEAD wymaga Origin z tej samej listy (403 `bad_origin`) i tokenu z ciasteczka `dlad_csrf` zgodnego z `X-CSRF-Token` (`hmac.compare_digest`, 403 `csrf`). Ciasteczko (`Path=/; SameSite=Strict`, bez HttpOnly) ustawiane przy GET / gdy brak lub nieprawidłowe. Nagłówki na każdej odpowiedzi (także błędach): CSP z `security.CSP`, nosniff, `Referrer-Policy: no-referrer`, dodatkowo `X-Frame-Options: DENY`. Websockety odrzucane (aplikacja ich nie ma).
+  - `app/events.py`: szyna 4.4 — najwyżej 4 zdarzenia/s na temat (okno przesuwne 1 s), oczekujące zdarzenie na (temat, typ) zastępowane nowszym, wypuszczane przez timer pętli; `job.state`, `*.done`, `*.error` nigdy nie gubione — najpierw opróżniają kolejkę oczekujących tematu (kolejność zachowana), potem idą od razu, nawet ponad limit. Zegar i planista wstrzykiwane (testy na sztucznym zegarze). `subscribe()` zwraca obiekt `Subscription` (iterator asynchroniczny, rejestrowany od razu, wzorce z `*` na końcu, np. `job:*`). `publish_threadsafe` przez `call_soon_threadsafe`. Dodane `set_bus()` dla testów.
+  - `app/api/events.py`: `GET /api/events?topics=a,b` (StreamingResponse `text/event-stream`), walidacja tematów (400 `bad_topics`, brak parametru 422), `retry: 3000`, heartbeat `: ping` co 15 s, koniec przy rozłączeniu i zamknięcie subskrypcji.
+  - `app/settings.py`: ustawienia w tabeli `settings` (JSON na klucz, domyślne z `DEFAULT_SETTINGS`) z walidacją każdego klucza; zestawy: wbudowane żyją w kodzie, dopóki ich nie edytujesz (GET nic nie zapisuje), można je edytować, nie można usunąć; usunięcie zestawu domyślnego przywraca `album-opus`; `resolve_job_options` (dziedziczenie szablonu, target_root tylko z `config.allowed_roots`, sponsorblock bool → kategorie z ustawień albo lista, scalanie `ydl_extra`); `validate_ydl_extra` (biała lista z kontrolą typów i zakresów, `extractor_args` tylko `{"youtube": {"player_client": [str]}}`, komentarz ze źródłem yt-dlp 2026.12.06); cookies: walidacja formatu Netscape, limit 1 MB, zapis atomowy z 0600, usuwanie.
+  - `app/api/settings.py`: GET/PUT `/settings`, `POST /settings/template-preview` (pula → 503 po polsku, błąd pomocnika → 400), GET/POST/PUT/DELETE `/presets`, POST/DELETE `/settings/cookies` (odpowiedź tylko `{"present": bool}`).
+  - `app/api/system.py`: `GET /system/status` — tryb, port, wersja, foldery (istnienie, zapisywalność), folder danych, `pool.versions()` (null gdy rzuca, limit 10 s), ffmpeg `-version`, deno `--version` (min 2.3.0), ytmusicapi (`importlib.metadata`), status cookies; programy przez `subprocess.run` z listą argumentów i limitem czasu, w wątku, wynik buforowany 30 s.
+  - `tests/api_client.py`: `api_client()` — TestClient z `base_url` na porcie z configu, zgodnym Origin, ciasteczkiem i nagłówkiem CSRF; `base_url()`.
+- Odchylenia od specyfikacji i dlaczego:
+  - Format SSE: każde zdarzenie to nienazwana wiadomość (`onmessage`), `data` = JSON `{"topic","type","data"}` (dataclassy przez `models.to_dict`). Kontrakt nie określał formatu; tak frontend obsługuje wszystkie typy jednym słuchaczem.
+  - `subscribe()` zwraca `Subscription` (iterator asynchroniczny z `close()/aclose()`) zamiast generatora — zgodne z `AsyncIterator[dict]`, ale rejestruje się od razu, więc nie gubi zdarzeń między subskrypcją a pierwszym odczytem.
+  - Dodatkowe publiczne funkcje w moich plikach (bez zmiany kontraktu): `settings.validate_template`, `check_target_root`, `validate_preset_data`, `is_builtin`, `save_cookies`, `delete_cookies`, `validate_cookies_text`; `events.set_bus`, `is_lossless`, `topic_matches`; `security.check_request`, `allowed_hosts`, `allowed_origins`, `new_token`.
+  - Operacje na `cookies.txt` bez `app/paths.py` — plik leży w folderze danych (CLAUDE.md zasada 3 dotyczy ścieżek spoza niego), a `paths.py` (T01) jest jeszcze atrapą.
+- Otwarte sprawy / potrzeby od innych zadań:
+  - T15/T16: SSE czytać przez `EventSource.onmessage` i `JSON.parse(e.data)`; status narzędzi i cookies z `GET /api/system/status`; zapisy wymagają odwiedzenia `/` (ciasteczko) — `api.js` już wysyła `X-CSRF-Token`.
+  - T13: `resolve_job_options` zwraca klucze z kontraktu; `rate_limit_bps` i `retries` z ustawień globalnych trzeba wziąć z `get_settings()`.
+  - Testy innych zadań: zapytania zmieniające stan przez `tests/api_client.py`.
+- Jak sprawdzić ręcznie:
+  - `DLAD_PORT=8765 uvicorn app.main:app --port 8765`, `curl -i http://127.0.0.1:8765/` → `set-cookie: dlad_csrf=…`, CSP; `curl -i -H 'Host: evil:8765' http://127.0.0.1:8765/` → 400.
+  - `curl -N 'http://127.0.0.1:8765/api/events?topics=queue'` → `retry: 3000`, potem `: ping` co 15 s.
+  - `curl http://127.0.0.1:8765/api/system/status` → wersje ffmpeg/deno/ytmusicapi, foldery, `cookies.present`.
