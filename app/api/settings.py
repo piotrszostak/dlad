@@ -1,54 +1,120 @@
-"""API router (T08). Stub: every endpoint answers 501 until implemented."""
+"""Settings, presets, template preview and cookies (T08)."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+import logging
+from typing import Annotated, Any
 
-from app.api import not_implemented
+from fastapi import APIRouter, Body, HTTPException, UploadFile
 
+from app import pool
+from app import settings as settings_mod
+
+log = logging.getLogger("dlad.api.settings")
 router = APIRouter()
+JsonObject = Annotated[dict[str, Any], Body()]
+
+
+def _bad_request(exc: Exception, code: str = "invalid") -> HTTPException:
+    return HTTPException(status_code=400, detail={"code": code, "message_pl": str(exc)})
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(
+        status_code=404,
+        detail={"code": "not_found", "message_pl": "Nie ma takiego zestawu ustawień."},
+    )
 
 
 @router.get("/settings")
-async def get_settings() -> None:
-    not_implemented()
+async def get_settings() -> dict:
+    return settings_mod.get_settings()
 
 
 @router.put("/settings")
-async def put_settings() -> None:
-    not_implemented()
+async def put_settings(patch: JsonObject) -> dict:
+    try:
+        return settings_mod.update_settings(patch)
+    except ValueError as exc:
+        raise _bad_request(exc) from None
 
 
 @router.post("/settings/template-preview")
-async def post_settings_template_preview() -> None:
-    not_implemented()
+async def post_settings_template_preview(template: Annotated[str, Body(embed=True)]) -> dict:
+    try:
+        clean = settings_mod.validate_template(template)
+    except ValueError as exc:
+        raise _bad_request(exc) from None
+    try:
+        result = await pool.get_pool().helper("naming.preview_template", {"template": clean})
+    except Exception:
+        log.exception("Template preview failed")
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "helper_unavailable",
+                "message_pl": "Podgląd szablonu jest chwilowo niedostępny. Spróbuj za chwilę.",
+            },
+        ) from None
+    if isinstance(result, dict) and "error" in result:
+        error = result["error"] or {}
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": error.get("code", "invalid"),
+                "message_pl": error.get("message_pl") or "Nieprawidłowy szablon nazwy.",
+            },
+        )
+    return {"examples": list(result.get("examples", []))}
 
 
 @router.get("/presets")
-async def get_presets() -> None:
-    not_implemented()
+async def get_presets() -> list[dict]:
+    return settings_mod.list_presets()
 
 
-@router.post("/presets")
-async def post_presets() -> None:
-    not_implemented()
+@router.post("/presets", status_code=201)
+async def post_presets(preset: JsonObject) -> dict:
+    preset = {k: v for k, v in preset.items() if k != "id"}  # ids are generated
+    try:
+        return settings_mod.save_preset(preset)
+    except ValueError as exc:
+        raise _bad_request(exc) from None
 
 
 @router.put("/presets/{preset_id}")
-async def put_presets_preset_id(preset_id: str) -> None:
-    not_implemented()
+async def put_presets_preset_id(preset_id: str, preset: JsonObject) -> dict:
+    if settings_mod.get_preset(preset_id) is None:
+        raise _not_found()
+    try:
+        return settings_mod.save_preset({**preset, "id": preset_id})
+    except ValueError as exc:
+        raise _bad_request(exc) from None
 
 
 @router.delete("/presets/{preset_id}")
-async def delete_presets_preset_id(preset_id: str) -> None:
-    not_implemented()
+async def delete_presets_preset_id(preset_id: str) -> dict:
+    try:
+        settings_mod.delete_preset(preset_id)
+    except KeyError:
+        raise _not_found() from None
+    except ValueError as exc:
+        raise _bad_request(exc, "builtin") from None
+    return {"ok": True}
 
 
 @router.post("/settings/cookies")
-async def post_settings_cookies() -> None:
-    not_implemented()
+async def post_settings_cookies(file: UploadFile) -> dict:
+    raw = await file.read(settings_mod.MAX_COOKIES_BYTES + 1)
+    await file.close()
+    try:
+        settings_mod.save_cookies(raw)
+    except ValueError as exc:
+        raise _bad_request(exc, "bad_cookies") from None
+    return {"present": True}
 
 
 @router.delete("/settings/cookies")
-async def delete_settings_cookies() -> None:
-    not_implemented()
+async def delete_settings_cookies() -> dict:
+    settings_mod.delete_cookies()
+    return {"present": False}
