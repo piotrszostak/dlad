@@ -14,6 +14,7 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
 | T02 Sieć | gotowe (scalone) |
 | T07 Skrypt dlad (natywny) | gotowe (scalone) |
 | T03 Nazewnictwo | gotowe (scalone) |
+| T04 Pula procesów | gotowe (scalone) |
 
 ## T00 Szkielet i kontrakty — gotowe
 - Zrobione: struktura z `PROMPT.md`, `pyproject.toml`, `models.py` (kontrakty 4.1 + serializacja `to_dict`/`from_dict`), `config.py` (XDG, TOML), `db.py` (WAL, migracje, `PRAGMA user_version`), `001_core.sql`, atrapy modułów z sygnaturami, atrapy routerów (501), `main.py` z automatyczną rejestracją routerów i hookami `startup`/`shutdown`, szkielet `static/` z mechanizmem z 4.8, `conftest.py` (izolowane XDG, `database`, `sine_files`), `test_isolation.py`.
@@ -97,3 +98,17 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
   - T13/T14: `existing` powinno zawierać ścieżki względne z rozszerzeniem; `name_override` to nazwa pliku bez rozszerzenia, `folder_override` to cała ścieżka katalogu (np. `Kult/Kalambur`).
   - T16: `preview_template` rzuca `ValueError("Błędny szablon nazwy: …")` dla złego szablonu.
 - Jak sprawdzić ręcznie: `.venv/bin/python -c "from app.naming import preview_template; from app.models import TEMPLATE_WITH_YEAR; print(preview_template(TEMPLATE_WITH_YEAR))"`; trudne tytuły z sieci: `.venv/bin/python tests/record/naming.py <URL>` i `pytest tests/test_naming.py`.
+
+## T04 Pula procesów i proces roboczy — gotowe
+- Zrobione: `WorkerPool` w `app/pool.py` według kontraktu 4.2: każde zadanie w świeżym procesie `spawn` z `os.setsid()`, wynik i zdarzenia przez `Pipe` czytany w pętli asyncio (`add_reader`), limit `max_workers` (semafor); `cancel()` = SIGTERM do grupy, po 3 s SIGKILL do grupy (zawsze, bo dzieci mogą przeżyć lidera), także dla zadań jeszcze czekających w kolejce; dławienie postępu po stronie serwera (najwyżej 4/s na `track_key`, zmiana etapu od razu, ostatni stan nigdy nie ginie); stały proces pomocniczy uruchamiany w `start()`, odtwarzany po awarii, po zabiciu między wywołaniami i po przekroczeniu czasu (60 s); `recycle()` czeka na trwające zadania, potem wymienia pomocniczy (nowe zadania od razu wybierają wersję przy starcie procesu); `versions()` pyta proces pomocniczy; `startup()`/`shutdown()` łapią i logują błędy. `app/worker/entry.py`: `select_ytdlp` (najnowszy `pylib/<wersja>` vs bazowa, wersje czytane z `version.py` bez importu, nowsza wygrywa, przy remisie bazowa; błąd importu pary → bazowa + ostrzeżenie po polsku, wysyłane do zadania jako zdarzenie `log`), wyłączenie wtyczek (`yt_dlp.globals.plugin_dirs.value = []`, odpowiednik `--no-plugin-dirs`, sprawdzone w źródle yt-dlp 2026.12.06, data w komentarzu), `run_task`, `run_helper` (dict → dataclassy przez `models.from_dict`, `existing` lista → zbiór, wynik przez `to_dict`), `task_main`, `helper_main`.
+- Odchylenia od specyfikacji i dlaczego:
+  - Cele procesów (`_task_bootstrap`, `_helper_bootstrap`) są w `pool.py`, a `app.worker.entry` importuje dopiero proces potomny — dzięki temu serwer w ogóle nie importuje `app.worker`.
+  - Atrapy zadań w testach: nazwa `kind`/`fn` w postaci `tests.<moduł>:<funkcja>` działa tylko przy zmiennej środowiskowej `DLAD_TEST_TASKS=1` (sprawdzane w procesie potomnym); bez niej to zwykły nieznany rodzaj (`unknown`). Wybrałem to zamiast podmiany `TASKS`, bo procesy `spawn` nie widzą zmian w pamięci serwera.
+  - `WorkerPool.__init__` ma dodatkowe opcjonalne argumenty `pylib_dir` (domyślnie `config.pylib_dir`) i `helper_timeout`; metody kontraktu bez zmian.
+  - Funkcja zadania może rzucić wyjątek z atrybutem `error_code` (kod z `models.ERROR_CODES`), żeby wybrać kod błędu; inne wyjątki → `unknown`, zabity proces → `worker_crashed`, anulowany → `cancelled`. Opisane w docstringu `pool.py`.
+  - Wewnętrzna funkcja pomocnicza `_versions` (używana przez `versions()`); wynik zawiera też pole `warning`.
+- Otwarte sprawy / potrzeby od innych zadań:
+  - T09: wyjątki z kodem błędu najprościej zgłaszać przez atrybut `error_code` (patrz wyżej).
+  - T24: miejsce na włączenie jednej wtyczki oznaczone `# == T24: PO token plugin ==` w `_disable_plugin_dirs` (entry.py).
+  - Para z `pylib` musi zawierać `yt_dlp_ejs`; jego brak traktuję jak błąd importu (powrót do bazowej).
+- Jak sprawdzić ręcznie: uruchomić serwer i w Pythonie `await pool.get_pool().versions()` — `source: "base"`; po położeniu pary w `~/.local/share/dlad/pylib/<nowsza wersja>/` i `recycle()` — `source: "pylib"`. Anulowanie: zadanie z ffmpeg w toku, `cancel(job_id)`, `ps -eo pid,pgid,cmd` nie pokazuje procesów z tej grupy.
