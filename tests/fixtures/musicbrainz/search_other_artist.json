@@ -1,0 +1,48 @@
+{
+ "created": "2026-12-09T10:00:00.000Z",
+ "count": 1,
+ "offset": 0,
+ "releases": [
+  {
+   "id": "eed8c8ad-da11-576c-9f4c-eb4042a5531c",
+   "score": 88,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "count": 1,
+   "title": "Northern Lights",
+   "status": "Official",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "Borealis Choir",
+     "joinphrase": "",
+     "artist": {
+      "id": "f1b058da-a1c4-5e2c-90e3-05eb2170bdac",
+      "name": "Borealis Choir",
+      "sort-name": "Borealis Choir",
+      "type": "Group",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "94475acc-797a-5d2f-9fdf-6f0ea5499511",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type": "Album",
+    "title": "Northern Lights"
+   },
+   "date": "2011-12-01",
+   "country": "XE",
+   "track-count": 12,
+   "media": [
+    {
+     "format": "Digital Media",
+     "disc-count": 0,
+     "track-count": 12
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,64 @@
+{
+ "created": "2026-12-09T10:00:00.000Z",
+ "count": 1,
+ "offset": 0,
+ "releases": [
+  {
+   "id": "2f1af2dd-854f-5eab-bda6-22e350e96776",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "count": 1,
+   "title": "Two Rooms",
+   "status": "Official",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "Nora Bright",
+     "joinphrase": " & ",
+     "artist": {
+      "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+      "name": "Nora Bright",
+      "sort-name": "Nora Bright",
+      "type": "Group",
+      "disambiguation": ""
+     }
+    },
+    {
+     "name": "Tom Field",
+     "joinphrase": "",
+     "artist": {
+      "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+      "name": "Tom Field",
+      "sort-name": "Tom Field",
+      "type": "Group",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "6e45c40b-3c8c-582b-ac83-140d0ee00777",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type": "Album",
+    "title": "Two Rooms"
+   },
+   "date": "2018-09-07",
+   "country": "XE",
+   "track-count": 6,
+   "media": [
+    {
+     "format": "Digital Media",
+     "disc-count": 0,
+     "track-count": 3
+    },
+    {
+     "format": "Digital Media",
+     "disc-count": 0,
+     "track-count": 3
+    }
+   ]
+  }
+ ]
+}

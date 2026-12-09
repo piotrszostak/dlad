@@ -1,0 +1,455 @@
+{
+ "id": "2f1af2dd-854f-5eab-bda6-22e350e96776",
+ "title": "Two Rooms",
+ "status": "Official",
+ "quality": "normal",
+ "date": "2018-09-07",
+ "country": "XE",
+ "barcode": "",
+ "packaging": null,
+ "disambiguation": "",
+ "artist-credit": [
+  {
+   "name": "Nora Bright",
+   "joinphrase": " & ",
+   "artist": {
+    "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+    "name": "Nora Bright",
+    "sort-name": "Nora Bright",
+    "type": "Group",
+    "disambiguation": ""
+   }
+  },
+  {
+   "name": "Tom Field",
+   "joinphrase": "",
+   "artist": {
+    "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+    "name": "Tom Field",
+    "sort-name": "Tom Field",
+    "type": "Group",
+    "disambiguation": ""
+   }
+  }
+ ],
+ "release-group": {
+  "id": "6e45c40b-3c8c-582b-ac83-140d0ee00777",
+  "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+  "primary-type": "Album",
+  "title": "Two Rooms",
+  "secondary-types": [],
+  "first-release-date": "",
+  "disambiguation": ""
+ },
+ "media": [
+  {
+   "position": 1,
+   "format": "Digital Media",
+   "format-id": "907a28d9-b3b2-3ef6-89a8-7b18d91d4794",
+   "title": "",
+   "track-count": 3,
+   "track-offset": 0,
+   "tracks": [
+    {
+     "id": "ddbce2c9-55e6-5427-b7db-4df3e810f236",
+     "position": 1,
+     "number": "1",
+     "title": "Room One",
+     "length": 201000,
+     "artist-credit": [
+      {
+       "name": "Nora Bright",
+       "joinphrase": " & ",
+       "artist": {
+        "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+        "name": "Nora Bright",
+        "sort-name": "Nora Bright",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      },
+      {
+       "name": "Tom Field",
+       "joinphrase": "",
+       "artist": {
+        "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+        "name": "Tom Field",
+        "sort-name": "Tom Field",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "b9e10f56-e736-5eed-9bce-6a570e3a5dbf",
+      "title": "Room One",
+      "length": 201000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2018-09-07",
+      "artist-credit": [
+       {
+        "name": "Nora Bright",
+        "joinphrase": " & ",
+        "artist": {
+         "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+         "name": "Nora Bright",
+         "sort-name": "Nora Bright",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       },
+       {
+        "name": "Tom Field",
+        "joinphrase": "",
+        "artist": {
+         "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+         "name": "Tom Field",
+         "sort-name": "Tom Field",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "c3d9d181-4af0-56a5-9b41-b4d86b11e839",
+     "position": 2,
+     "number": "2",
+     "title": "Hall",
+     "length": 187000,
+     "artist-credit": [
+      {
+       "name": "Nora Bright",
+       "joinphrase": " & ",
+       "artist": {
+        "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+        "name": "Nora Bright",
+        "sort-name": "Nora Bright",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      },
+      {
+       "name": "Tom Field",
+       "joinphrase": "",
+       "artist": {
+        "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+        "name": "Tom Field",
+        "sort-name": "Tom Field",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "a9dbd4b5-49e1-555f-ac7f-20965e94e9b5",
+      "title": "Hall",
+      "length": 187000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2018-09-07",
+      "artist-credit": [
+       {
+        "name": "Nora Bright",
+        "joinphrase": " & ",
+        "artist": {
+         "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+         "name": "Nora Bright",
+         "sort-name": "Nora Bright",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       },
+       {
+        "name": "Tom Field",
+        "joinphrase": "",
+        "artist": {
+         "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+         "name": "Tom Field",
+         "sort-name": "Tom Field",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "3acf45d5-9148-54e4-b79d-b36e7f366816",
+     "position": 3,
+     "number": "3",
+     "title": "Stairs",
+     "length": 240000,
+     "artist-credit": [
+      {
+       "name": "Nora Bright",
+       "joinphrase": " & ",
+       "artist": {
+        "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+        "name": "Nora Bright",
+        "sort-name": "Nora Bright",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      },
+      {
+       "name": "Tom Field",
+       "joinphrase": "",
+       "artist": {
+        "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+        "name": "Tom Field",
+        "sort-name": "Tom Field",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "2d879ba5-21ba-5753-9f23-bf2df3ebc323",
+      "title": "Stairs",
+      "length": 240000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2018-09-07",
+      "artist-credit": [
+       {
+        "name": "Nora Bright",
+        "joinphrase": " & ",
+        "artist": {
+         "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+         "name": "Nora Bright",
+         "sort-name": "Nora Bright",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       },
+       {
+        "name": "Tom Field",
+        "joinphrase": "",
+        "artist": {
+         "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+         "name": "Tom Field",
+         "sort-name": "Tom Field",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "position": 2,
+   "format": "Digital Media",
+   "format-id": "907a28d9-b3b2-3ef6-89a8-7b18d91d4794",
+   "title": "",
+   "track-count": 3,
+   "track-offset": 0,
+   "tracks": [
+    {
+     "id": "68854c83-0296-55bd-988a-dda22c135bd8",
+     "position": 1,
+     "number": "1",
+     "title": "Room Two",
+     "length": 222000,
+     "artist-credit": [
+      {
+       "name": "Nora Bright",
+       "joinphrase": " & ",
+       "artist": {
+        "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+        "name": "Nora Bright",
+        "sort-name": "Nora Bright",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      },
+      {
+       "name": "Tom Field",
+       "joinphrase": "",
+       "artist": {
+        "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+        "name": "Tom Field",
+        "sort-name": "Tom Field",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "e79f82ff-52d5-5e13-a1f4-f57891eb5aeb",
+      "title": "Room Two",
+      "length": 222000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2018-09-07",
+      "artist-credit": [
+       {
+        "name": "Nora Bright",
+        "joinphrase": " & ",
+        "artist": {
+         "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+         "name": "Nora Bright",
+         "sort-name": "Nora Bright",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       },
+       {
+        "name": "Tom Field",
+        "joinphrase": "",
+        "artist": {
+         "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+         "name": "Tom Field",
+         "sort-name": "Tom Field",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "5543fb6e-6e4b-5bc2-82f5-ea582ddefe80",
+     "position": 2,
+     "number": "2",
+     "title": "Attic",
+     "length": 199000,
+     "artist-credit": [
+      {
+       "name": "Nora Bright",
+       "joinphrase": " & ",
+       "artist": {
+        "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+        "name": "Nora Bright",
+        "sort-name": "Nora Bright",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      },
+      {
+       "name": "Tom Field",
+       "joinphrase": "",
+       "artist": {
+        "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+        "name": "Tom Field",
+        "sort-name": "Tom Field",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "6219f12c-3d79-5499-a514-676008241267",
+      "title": "Attic",
+      "length": 199000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2018-09-07",
+      "artist-credit": [
+       {
+        "name": "Nora Bright",
+        "joinphrase": " & ",
+        "artist": {
+         "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+         "name": "Nora Bright",
+         "sort-name": "Nora Bright",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       },
+       {
+        "name": "Tom Field",
+        "joinphrase": "",
+        "artist": {
+         "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+         "name": "Tom Field",
+         "sort-name": "Tom Field",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "92d6cd1e-19de-53de-9920-a612252c7c6f",
+     "position": 3,
+     "number": "3",
+     "title": "Door",
+     "length": 260000,
+     "artist-credit": [
+      {
+       "name": "Nora Bright",
+       "joinphrase": " & ",
+       "artist": {
+        "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+        "name": "Nora Bright",
+        "sort-name": "Nora Bright",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      },
+      {
+       "name": "Tom Field",
+       "joinphrase": "",
+       "artist": {
+        "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+        "name": "Tom Field",
+        "sort-name": "Tom Field",
+        "type": "Group",
+        "disambiguation": ""
+       }
+      }
+     ],
+     "recording": {
+      "id": "cd24d326-21cf-5afc-956a-a884b16a7242",
+      "title": "Door",
+      "length": 260000,
+      "video": false,
+      "disambiguation": "",
+      "first-release-date": "2018-09-07",
+      "artist-credit": [
+       {
+        "name": "Nora Bright",
+        "joinphrase": " & ",
+        "artist": {
+         "id": "474faa71-1208-5611-825d-ce2d3d5a539c",
+         "name": "Nora Bright",
+         "sort-name": "Nora Bright",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       },
+       {
+        "name": "Tom Field",
+        "joinphrase": "",
+        "artist": {
+         "id": "417f5594-1182-55bc-a34d-cb2712f79148",
+         "name": "Tom Field",
+         "sort-name": "Tom Field",
+         "type": "Group",
+         "disambiguation": ""
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "text-representation": {
+  "language": "eng",
+  "script": "Latn"
+ },
+ "cover-art-archive": {
+  "artwork": true,
+  "front": true,
+  "count": 1,
+  "back": false,
+  "darkened": false
+ }
+}

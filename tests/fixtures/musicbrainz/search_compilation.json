@@ -1,0 +1,48 @@
+{
+ "created": "2026-12-09T10:00:00.000Z",
+ "count": 1,
+ "offset": 0,
+ "releases": [
+  {
+   "id": "39826069-df9b-5572-b283-7f90c1172ac1",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "count": 1,
+   "title": "Summer Hits 2020",
+   "status": "Official",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "Various Artists",
+     "joinphrase": "",
+     "artist": {
+      "id": "89ad4ac3-39f7-470e-963a-56509c546377",
+      "name": "Various Artists",
+      "sort-name": "Various Artists",
+      "type": "Other",
+      "disambiguation": "add compilations to this artist"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "2e4ddcbe-ab02-5893-acd5-3a8e92814b09",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type": "Album",
+    "title": "Summer Hits 2020"
+   },
+   "date": "2020-06-12",
+   "country": "XE",
+   "track-count": 3,
+   "media": [
+    {
+     "format": "Digital Media",
+     "disc-count": 0,
+     "track-count": 3
+    }
+   ]
+  }
+ ]
+}
