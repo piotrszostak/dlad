@@ -1,0 +1,22 @@
+{
+  "album": "Demo...",
+  "album_artist": "Zespół",
+  "release_year": null,
+  "total_tracks": 1,
+  "total_discs": 1,
+  "compilation": false,
+  "mb_release_id": null,
+  "mb_release_group_id": null,
+  "tracks": [
+    {
+      "key": "vid00000031",
+      "video_id": "vid00000031",
+      "chapter_index": null,
+      "title": "CON",
+      "artist": "Zespół",
+      "duration_s": 200.0,
+      "track_number": 1,
+      "disc_number": null
+    }
+  ]
+}

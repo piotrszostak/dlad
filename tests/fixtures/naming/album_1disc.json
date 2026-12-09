@@ -1,0 +1,52 @@
+{
+  "album": "Kalambur",
+  "album_artist": "Kult",
+  "release_year": 1991,
+  "total_tracks": 4,
+  "total_discs": 1,
+  "compilation": false,
+  "mb_release_id": null,
+  "mb_release_group_id": null,
+  "tracks": [
+    {
+      "key": "vid00000001",
+      "video_id": "vid00000001",
+      "chapter_index": null,
+      "title": "Gdy nie ma dzieci",
+      "artist": "Kult",
+      "duration_s": 200.0,
+      "track_number": 1,
+      "disc_number": null
+    },
+    {
+      "key": "vid00000002",
+      "video_id": "vid00000002",
+      "chapter_index": null,
+      "title": "Arahja / Wersja 2",
+      "artist": "Kult",
+      "duration_s": 200.0,
+      "track_number": 2,
+      "disc_number": null
+    },
+    {
+      "key": "vid00000003",
+      "video_id": "vid00000003",
+      "chapter_index": null,
+      "title": "Piosenka (feat. Gość)",
+      "artist": "Kult feat. Gość",
+      "duration_s": 200.0,
+      "track_number": 3,
+      "disc_number": null
+    },
+    {
+      "key": "vid00000004",
+      "video_id": "vid00000004",
+      "chapter_index": null,
+      "title": "Ćma: żółć?",
+      "artist": "Kult, Ktoś Inny",
+      "duration_s": 200.0,
+      "track_number": 4,
+      "disc_number": null
+    }
+  ]
+}

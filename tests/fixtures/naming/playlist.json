@@ -1,0 +1,38 @@
+{
+  "playlist_name": "Moja składanka: lato/2024",
+  "tracks": [
+    {
+      "key": "vid00000041",
+      "video_id": "vid00000041",
+      "chapter_index": null,
+      "title": "Song A",
+      "artist": "Artist A feat. B",
+      "duration_s": 200.0,
+      "track_number": null,
+      "disc_number": null,
+      "playlist_position": 1
+    },
+    {
+      "key": "vid00000042",
+      "video_id": "vid00000042",
+      "chapter_index": null,
+      "title": "Song B",
+      "artist": "Artist C",
+      "duration_s": 200.0,
+      "track_number": 7,
+      "disc_number": null,
+      "playlist_position": 2
+    },
+    {
+      "key": "vid00000043",
+      "video_id": "vid00000043",
+      "chapter_index": null,
+      "title": "Song C 🎵",
+      "artist": "Artist D",
+      "duration_s": 200.0,
+      "track_number": null,
+      "disc_number": null,
+      "playlist_position": 3
+    }
+  ]
+}

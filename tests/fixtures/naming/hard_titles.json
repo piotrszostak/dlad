@@ -1,0 +1,18 @@
+{
+  "source": "hand-written; refresh with tests/record/naming.py",
+  "titles": [
+    "AC/DC - Back In Black (Official Video)",
+    "Who's Next? | Live 1971",
+    "a\\b <c> *d* \"e\"",
+    "Track 12:30 Remix",
+    "...And Justice for All",
+    "trailing dots...",
+    "NUL",
+    "com1.txt",
+    "Zażółć gęślą jaźń",
+    "emoji 🎸🔥 title",
+    "tab\there\nnewline",
+    "  spaces  ",
+    "-leading dash"
+  ]
+}
