@@ -782,15 +782,18 @@ def _big(c: CoverCandidate) -> bool:
 
 
 def _pick_cover(cands: list[CoverCandidate]) -> str | None:
-    """Deezer when ≥ 600 px, else the largest ≥ 600 px, else YT Music, else the largest."""
+    """Deezer when ≥ 600 px, else the largest ≥ 600 px, else YT Music, else the largest.
+
+    Only Deezer and YT Music (and the video thumbnail) are known here; T18 adds the others.
+    """
     if not cands:
         return None
     big = [c for c in cands if _big(c)]
     deezer_big = [c for c in big if c.source is Source.DEEZER]
     if deezer_big:
         return deezer_big[0].id
-    if big:
-        return max(big, key=lambda c: c.width * c.height).id
+    if big:  # the shorter side decides: a 16:9 thumbnail is cropped to a square
+        return max(big, key=lambda c: min(c.width, c.height)).id
     ytm = [c for c in cands if c.source is Source.YTMUSIC]
     if ytm:
         return ytm[0].id
@@ -1098,10 +1101,10 @@ async def _refresh(ctx: _Ctx, *, with_paths: bool = True) -> None:
         and all(i.resolved is not None for i in p.issues)
         and not any(i.resolved == "cancel" for i in p.issues)
     )
-    if not pending and ctx.covers_pending == 0:
-        ctx.settled.set()
     await asyncio.to_thread(store_preview, p)
     events.publish(f"preview:{p.id}", "preview.updated", to_dict(p))
+    if not pending and ctx.covers_pending == 0:
+        ctx.settled.set()
 
 
 # --------------------------------------------------------------------------- PATCH

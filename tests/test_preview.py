@@ -163,8 +163,8 @@ async def settled(url: str = ALBUM_URL) -> pv.Preview:
 
 async def _drain(pid: str) -> None:
     ctx = pv._ctxs[pid]
-    while ctx.tasks:
-        await asyncio.gather(*list(ctx.tasks))
+    while running := [t for t in ctx.tasks if not t.done()]:
+        await asyncio.gather(*running)
 
 
 def issue(p: pv.Preview, issue_id: str) -> Any:
