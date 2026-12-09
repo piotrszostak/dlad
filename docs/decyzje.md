@@ -7,3 +7,4 @@ Decyzje projektowe sprzed startu są w `PROMPT.md` → „Decyzje projektowe” 
 - 2026-12-08 — (założenie) `pytest-asyncio` jako zależność deweloperska do testów asynchronicznych. Odrzucone: ręczne `asyncio.run` w każdym teście.
 - 2026-12-08 — (założenie) Kontrakt T00 doprecyzowany; lista zmian względem szkicu w `PROGRESS.md` → T00.
 - 2026-12-09 — Szablon „Z rokiem” z PROMPT.md zawiera `)` w zamienniku, czego yt-dlp nie przyjmuje wprost. Wybór: `naming.py` maskuje nawiasy przed `evaluate_outtmpl`; szablony liczy wyłącznie `naming.py`, nigdy jako `outtmpl` yt-dlp. Odrzucone: zmiana szablonu użytkownika.
+- 2026-12-09 — Projekt publikowany na GitHubie na licencji MIT, z sekcją „Zastrzeżenie prawne” w README i zakazem cudzych treści (audio, okładki, adresy strumieni) w repozytorium. Furtka na tokeny PO zostaje. Powód: decyzja użytkownika. Odrzucone: rezygnacja z tokenów PO.
