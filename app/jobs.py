@@ -1,4 +1,23 @@
-"""Queue, scheduler, archive, resume, album finalization (T13)."""
+"""Queue, scheduler, archive, resume, album finalization (T13).
+
+API shapes (contract, coordinator):
+- POST /jobs {"preview_id", "preset_id", "format", "target_root",
+              "overrides": {"collision_policy"?, "sponsorblock"?: bool, "replaygain"?: bool,
+                            "ydl_extra"?: dict, "template"?: str}} -> 201 {"id"}
+- Job dict (GET /jobs items, GET /jobs/{id}, SSE "job.state" data):
+    {"id", "preview_id", "state": JobState, "title": album or playlist name, "artist",
+     "cover_thumb": str|None (app URL), "format", "target_root", "folder": str|None,
+     "created_at", "started_at", "finished_at", "error": {"code", "message_pl"}|None,
+     "needs_review": bool, "review_reasons": [str],
+     "progress": {"done": int, "total": int, "percent": float},
+     "tracks": [{"key", "title", "state": TrackState, "percent": float|None,
+                 "error_code": str|None, "error_message": str|None, "final_path": str|None}]}
+- SSE topic "job:<id>": "job.state" (job dict), "job.progress" (to_dict(ProgressEvent)).
+- SSE topic "queue": "queue.changed" (JobManager.status()), "system.brake" on topic "system":
+    {"reason": str (Polish), "until": float epoch} or {"reason": None, "until": None}.
+- GET /queue -> JobManager.status(): {"autostart": bool, "active": int, "queued": int,
+    "brake": {"reason", "until"}|None}
+"""
 
 from __future__ import annotations
 

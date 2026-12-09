@@ -2,6 +2,20 @@
 
 Storage helpers (store/load) are part of the contract: JobManager (T13) reads
 previews through `load_preview`.
+
+API shapes (contract, coordinator):
+- GET /preview/{id} and SSE "preview.updated" data: models.to_dict(Preview).
+- POST /preview {"url"} -> 202 {"id"}; channel link -> 409 {"code": "is_channel"};
+  bad link -> 400 {"code": "bad_link", "message_pl"}.
+- PATCH /preview/{id} body, every key optional -> 200 to_dict(Preview):
+    {"release": {"album": str, "album_artist": str, "release_year": int|None},
+     "selected": {track_key: bool},
+     "names": {track_key: str|None},        # file name without extension; None = automatic
+     "folder": str|None,                    # album folder relative to target; None = automatic
+     "issue": {"id": str, "action": str, "value": Any},   # resolve an Issue with an action id
+     "cover": str,                          # CoverCandidate.id
+     "track_version": {track_key: "official"|"original"}, # chosen audio vs pasted video
+     "format": "opus"|"m4a"|"mp3", "template": str, "target_root": str}  # recompute paths
 """
 
 from __future__ import annotations
