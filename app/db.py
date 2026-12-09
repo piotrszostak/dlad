@@ -119,27 +119,59 @@ def schema_version(conn: sqlite3.Connection | None = None) -> int:
             conn.close()
 
 
+def _applied_migrations(conn: sqlite3.Connection) -> set[int]:
+    """Numbers of applied migrations (table schema_migrations).
+
+    Older databases tracked only PRAGMA user_version; on first run every migration up
+    to that version is recorded as applied.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS schema_migrations "
+        "(number INTEGER PRIMARY KEY, applied_at REAL NOT NULL)"
+    )
+    applied = {int(r[0]) for r in conn.execute("SELECT number FROM schema_migrations")}
+    legacy = schema_version(conn)
+    if not applied and legacy:
+        for number, _ in migration_files():
+            if number <= legacy:
+                conn.execute(
+                    "INSERT INTO schema_migrations (number, applied_at) VALUES (?, 0)", (number,)
+                )
+                applied.add(number)
+    return applied
+
+
 def init() -> int:
-    """Apply pending migrations in order. Returns the resulting schema version."""
+    """Apply every migration not yet applied, in number order.
+
+    Migrations are tracked one by one, so a lower number merged after a higher one
+    (parallel branches) still runs. user_version mirrors the highest applied number.
+    """
     with _init_lock:
         conn = connect()
         try:
-            current = schema_version(conn)
+            applied = _applied_migrations(conn)
             for number, path in migration_files():
-                if number <= current:
+                if number in applied:
                     continue
                 sql = path.read_text(encoding="utf-8")
                 conn.execute("BEGIN IMMEDIATE")
                 try:
                     for statement in _split_sql(sql):
                         conn.execute(statement)
-                    conn.execute(f"PRAGMA user_version = {number:d}")
+                    conn.execute(
+                        "INSERT INTO schema_migrations (number, applied_at) "
+                        "VALUES (?, strftime('%s','now'))",
+                        (number,),
+                    )
+                    highest = max(applied | {number})
+                    conn.execute(f"PRAGMA user_version = {highest:d}")
                 except BaseException:
                     conn.execute("ROLLBACK")
                     raise
                 conn.execute("COMMIT")
-                current = number
-            return current
+                applied.add(number)
+            return max(applied, default=0)
         finally:
             conn.close()
 

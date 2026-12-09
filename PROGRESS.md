@@ -29,7 +29,7 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
 - Scalone w main: T00–T13, T15, T16 (fale 0–2 całe, z fali 3 T13 i T16). `pytest -q`: 577 passed.
 - **T14 (podgląd) przerwane** w trakcie: worktree `.claude/worktrees/agent-a742a314a45e26d45`, gałąź `task/T14-preview` (niescalona). Wznowić tego agenta albo uruchomić T14 od nowa na tym worktree.
 - Następne kroki: dokończyć T14 → T17 (integracja M2, przełączenie CLI na preview.py) → pokaz M2. M1 (CLI) działa: T13 pobrał prawdziwy album (10 × opus, tagi, okładka, ReplayGain) do folderu tymczasowego.
-- **Do naprawy (koordynator):** `db.init()` stosuje tylko migracje o numerze > `user_version`; baza, która dostała 005 przed 003, pominie 003 (a potem 004). Naprawić: tabela zastosowanych migracji. T13 ma obejście (`CREATE TABLE IF NOT EXISTS`).
+- Naprawione 2026-12-09: `db.init()` śledzi zastosowane migracje w tabeli `schema_migrations` (niższy numer scalony później też się wykona). Stare bazy: migracje ≤ user_version uznane za zastosowane.
 - Otwarte z raportów: T24 doda `pot.enabled` do `/system/status`; T15 — brak ikon kopiuj/w górę/log w icons.svg; okładki w tabeli `covers` nie wygasają.
 
 ## T00 Szkielet i kontrakty — gotowe

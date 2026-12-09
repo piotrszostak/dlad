@@ -106,3 +106,24 @@ def test_stub_endpoints_answer_501(database) -> None:
                     not_501.append((method, path, r.status_code))
         # Implemented routers are allowed; at T00 every endpoint is a stub.
         assert all(code != 500 for _, _, code in not_501), not_501
+
+
+def test_migration_with_lower_number_added_later_is_applied(
+    database, tmp_path, monkeypatch
+) -> None:
+    """A migration merged after a higher-numbered one must still run (parallel branches)."""
+    mig = tmp_path / "migrations"
+    mig.mkdir()
+    (mig / "001_core.sql").write_text("CREATE TABLE a (x INTEGER);\n")
+    (mig / "005_late.sql").write_text("CREATE TABLE c (x INTEGER);\n")
+    monkeypatch.setattr(db, "MIGRATIONS_DIR", mig)
+    db.set_db_path(tmp_path / "m.sqlite3")
+    try:
+        assert db.init() == 5
+        (mig / "003_middle.sql").write_text("CREATE TABLE b (x INTEGER);\n")
+        assert db.init() == 5
+        names = {r["name"] for r in db.query("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"a", "b", "c"} <= names
+        assert db.init() == 5  # idempotent
+    finally:
+        db.set_db_path(None)
