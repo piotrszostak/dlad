@@ -1,0 +1,38 @@
+{
+ "tracks": [
+  {
+   "videoId": "vabnZ9-ex7o",
+   "title": "Come As You Are",
+   "length": "3:45",
+   "thumbnail": [
+    {
+     "url": "https://i.ytimg.com/vi/vabnZ9-ex7o/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3kJkcP59_v4EHos7o9pZ5tm0fR8Ww",
+     "width": 400,
+     "height": 225
+    },
+    {
+     "url": "https://i.ytimg.com/vi/vabnZ9-ex7o/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3kdcz6UtteAZXWjDOThS4PwlZmaTQ",
+     "width": 800,
+     "height": 450
+    },
+    {
+     "url": "https://i.ytimg.com/vi/vabnZ9-ex7o/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3n2CqksQ3xYtGDAPwQ_hIEWpskUPA",
+     "width": 853,
+     "height": 479
+    }
+   ],
+   "likeStatus": null,
+   "videoType": "MUSIC_VIDEO_TYPE_OMV",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "artists": [
+    {
+     "name": "Nirvana",
+     "id": "UCrPe3hLA51968GwxHSZ1llw"
+    }
+   ],
+   "views": "4.8M"
+  }
+ ],
+ "playlistId": "RDAMVMvabnZ9-ex7o"
+}

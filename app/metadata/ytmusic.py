@@ -1,21 +1,399 @@
 """YouTube Music via ytmusicapi (T10). Synchronous calls run in threads.
 
 ytmusicapi has its own HTTP client (exception from CLAUDE.md rule 4); results are
-cached in the app cache.
+cached in the app cache (`http_cache` table, same keys/TTL scheme as app/fetch.py).
+
+API checked against the installed ytmusicapi 1.12.4 (docstrings in
+ytmusicapi/mixins/{browsing,search,watch}.py) and
+https://ytmusicapi.readthedocs.io/en/stable/reference/index.html on 2026-12-09:
+`get_album(browseId)`, `get_album_browse_id(audioPlaylistId)`,
+`search(query, filter="songs", limit=...)`, `get_watch_playlist(videoId=..., limit=...)`.
 """
 
 from __future__ import annotations
 
-from app.links import ParsedLink
-from app.models import MatchResult, ReleaseMeta, TrackMeta
+import asyncio
+import difflib
+import json
+import logging
+import re
+import threading
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from app import fetch
+from app.links import ALBUM_PLAYLIST_PREFIX, ParsedLink
+from app.models import AudioOrigin, MatchResult, ReleaseMeta, Source, TrackMeta
+
+log = logging.getLogger(__name__)
+
+DURATION_TOLERANCE_S = 3.0
+SEARCH_LIMIT = 20
+TITLE_CLOSE_RATIO = 0.85
+VARIOUS_ARTISTS = "Various Artists"
+_VARIOUS_NAMES = frozenset({"various artists", "various", "va", "rozni wykonawcy"})
+
+# Thumbnail size suffix of lh3.googleusercontent.com / yt3.ggpht.com, e.g.
+# "...=w544-h544-l90-rj" (checked 2026-12-09 on real get_album results). Asking for
+# w3000-h3000 returns the original image (1400x1400 for typical albums), never upscaled.
+_THUMB_HOSTS = re.compile(r"^https://(?:[a-z0-9]+\.googleusercontent\.com|yt\d+\.ggpht\.com)/")
+_THUMB_SIZE = re.compile(r"=(?:w\d+-h\d+|s\d+)(?=-|$)")
+MAX_THUMB = 3000
+
+# Versions skipped unless the original title has the same marker (symmetric: an
+# original "(Live)" also requires a live result).
+_VARIANTS: dict[str, re.Pattern[str]] = {
+    "live": re.compile(r"\b(?:live|unplugged)\b"),
+    "remix": re.compile(r"\b(?:remix(?:ed)?|rmx)\b"),
+    "sped up": re.compile(r"\b(?:sped up|speed up|slowed|reverb|nightcore|8d audio)\b"),
+    "cover": re.compile(r"\b(?:cover|tribute|originally performed by)\b"),
+    "karaoke": re.compile(r"\bkaraoke\b"),
+    "instrumental": re.compile(r"\binstrumental\b"),
+    "acoustic": re.compile(r"\bacoustic\b"),
+    "demo": re.compile(r"\bdemo\b"),
+}
+# Skipped results only; an original "(Lyrics)" video still wants the plain song.
+_REJECT_ONLY: dict[str, re.Pattern[str]] = {
+    "lyric video": re.compile(r"\blyrics?(?: video)?\b"),
+}
+_ALBUM_LIVE = re.compile(r"\b(?:live (?:at|in|from|on)|unplugged)\b")
+
+_BRACKETS = re.compile(r"\([^)]*\)|\[[^\]]*\]|\{[^}]*\}")
+_FEAT = re.compile(r"\s(?:feat\.?|ft\.?|featuring)\s.*$", re.IGNORECASE)
+_NOISE_SUFFIX = re.compile(
+    r"\s+-\s+[^-]*\b(?:remaster(?:ed)?|version|edit|mono|stereo|single)\b.*$", re.IGNORECASE
+)
+_ARTIST_SPLIT = re.compile(
+    r"\s*(?:,|&|\+|/|\bfeat\.?|\bft\.?|\bfeaturing\b|\bvs\.?|\bwith\b|\sx\s)\s*",
+    re.IGNORECASE,
+)
+_CHANNEL_SUFFIX = re.compile(r"(?:\s*-\s*topic|vevo|\s+official)$")
+_EXTRA_LETTERS = str.maketrans({"ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "ß": "ss", "đ": "d"})
+
+
+class YTMusicError(Exception):
+    """YouTube Music failed or returned something unusable; `message_pl` goes to the UI."""
+
+    def __init__(self, message_pl: str, detail: str | None = None) -> None:
+        super().__init__(message_pl)
+        self.message_pl = message_pl
+        self.detail = detail
+
+
+# ------------------------------------------------------------------ client and cache
+
+_client: Any = None
+_client_lock = threading.Lock()
+
+
+def set_client(client: Any) -> None:
+    """Replace the ytmusicapi client (tests use a fake reading fixtures); None = default."""
+    global _client
+    with _client_lock:
+        _client = client
+
+
+def _get_client() -> Any:
+    global _client
+    with _client_lock:
+        if _client is None:
+            from ytmusicapi import YTMusic
+
+            _client = YTMusic(language="en")
+        return _client
+
+
+def _call_sync(method: str, kind: fetch.CacheKind, *args: Any, **kwargs: Any) -> Any:
+    key = fetch.cache_key(
+        "YTMUSIC",
+        f"ytmusicapi:{method}",
+        {"args": json.dumps(args, ensure_ascii=False), **kwargs},
+    )
+    row = fetch._cache_get(key)
+    if row is not None and row["body"] is not None:
+        return json.loads(row["body"])
+    try:
+        value = getattr(_get_client(), method)(*args, **kwargs)
+    except Exception as exc:  # ytmusicapi raises requests, parsing and its own errors
+        log.warning("ytmusicapi %s failed: %s", method, exc)
+        raise YTMusicError("YouTube Music nie odpowiedział poprawnie.", detail=str(exc)) from exc
+    body = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    fetch._cache_put(key, kind, f"ytmusicapi:{method}", body=body)
+    return value
+
+
+async def _call(method: str, kind: fetch.CacheKind, *args: Any, **kwargs: Any) -> Any:
+    return await asyncio.to_thread(_call_sync, method, kind, *args, **kwargs)
+
+
+# ------------------------------------------------------------------ text helpers
+
+
+def normalize(text: str) -> str:
+    """Case, diacritics and punctuation insensitive form used for comparisons."""
+    text = unicodedata.normalize("NFKD", text.translate(_EXTRA_LETTERS))
+    text = "".join(c for c in text if not unicodedata.combining(c)).casefold()
+    text = text.replace("&", " and ")
+    return " ".join(re.sub(r"[^\w]+", " ", text).split())
+
+
+def title_core(title: str) -> str:
+    """Title without bracketed parts, "feat." credits and "- Remastered" style suffixes."""
+    core = _NOISE_SUFFIX.sub("", _FEAT.sub("", _BRACKETS.sub(" ", title)))
+    return normalize(core) or normalize(title)
+
+
+def artist_names(artist: str) -> tuple[str, list[str]]:
+    """(whole normalized name, normalized parts split on feat./&/, ...)."""
+    whole = _CHANNEL_SUFFIX.sub("", normalize(artist))
+    parts = [_CHANNEL_SUFFIX.sub("", normalize(p)) for p in _ARTIST_SPLIT.split(artist)]
+    return whole, [p for p in parts if p]
+
+
+def primary_artist(artist: str) -> str:
+    parts = [p.strip() for p in _ARTIST_SPLIT.split(artist) if p.strip()]
+    return parts[0] if parts else artist.strip()
+
+
+def _variants(text: str, patterns: dict[str, re.Pattern[str]]) -> set[str]:
+    norm = normalize(text)
+    return {name for name, pattern in patterns.items() if pattern.search(norm)}
+
+
+def max_thumbnail_url(url: str) -> str:
+    """Rewrite a googleusercontent thumbnail URL to the largest size."""
+    if not _THUMB_HOSTS.match(url):
+        return url
+    head, sep, params = url.rpartition("=")
+    if not sep:
+        return url
+    fixed = _THUMB_SIZE.sub(f"=w{MAX_THUMB}-h{MAX_THUMB}", "=" + params, count=1)
+    if fixed == "=" + params:
+        return url
+    return head + fixed
+
+
+# ------------------------------------------------------------------ parsing
+
+
+def _names(artists: Any) -> list[str]:
+    return [a["name"] for a in artists or [] if isinstance(a, dict) and a.get("name")]
+
+
+def _year(value: Any) -> int | None:
+    text = str(value or "").strip()
+    return int(text) if re.fullmatch(r"\d{4}", text) else None
+
+
+def _duration(value: Any) -> float | None:
+    return float(value) if isinstance(value, int | float) and value > 0 else None
+
+
+def _cover(thumbnails: Any) -> str | None:
+    thumbs = [t for t in thumbnails or [] if isinstance(t, dict) and t.get("url")]
+    if not thumbs:
+        return None
+    best = max(thumbs, key=lambda t: (t.get("width") or 0) * (t.get("height") or 0))
+    return max_thumbnail_url(best["url"])
+
+
+def parse_album(data: dict[str, Any]) -> ReleaseMeta:
+    """ReleaseMeta from a `get_album` result. YT Music has no disc split (Deezer adds it)."""
+    raw_tracks = data.get("tracks") or []
+    album_names = _names(data.get("artists"))
+    tracks: list[TrackMeta] = []
+    for index, raw in enumerate(raw_tracks, start=1):
+        video_id = raw.get("videoId")
+        if not video_id:  # unavailable in this region; still counts in total_tracks
+            continue
+        number = raw.get("trackNumber")
+        tracks.append(
+            TrackMeta(
+                key=video_id,
+                video_id=video_id,
+                chapter_index=None,
+                title=raw.get("title") or "",
+                artist=", ".join(_names(raw.get("artists")) or album_names),
+                duration_s=_duration(raw.get("duration_seconds")),
+                track_number=number if isinstance(number, int) and number > 0 else index,
+                disc_number=None,
+                origin=AudioOrigin.OFFICIAL,
+            )
+        )
+    compilation = bool(album_names) and normalize(album_names[0]) in _VARIOUS_NAMES
+    if not album_names:
+        distinct = {primary_artist(t.artist) for t in tracks if t.artist}
+        compilation = len(distinct) > 1
+        album_names = [VARIOUS_ARTISTS] if compilation else sorted(distinct)[:1]
+    count = data.get("trackCount")
+    return ReleaseMeta(
+        album=data.get("title") or "",
+        album_artist=VARIOUS_ARTISTS if compilation else (album_names[0] if album_names else ""),
+        release_year=_year(data.get("year")),
+        total_tracks=max(len(raw_tracks), count if isinstance(count, int) else 0),
+        total_discs=1,
+        compilation=compilation,
+        mb_release_id=None,
+        mb_release_group_id=None,
+        tracks=tracks,
+        cover_url=_cover(data.get("thumbnails")),
+    )
+
+
+# ------------------------------------------------------------------ album
 
 
 async def album(link: ParsedLink) -> ReleaseMeta:
     """Album from a YT Music album link (browse id or OLAK5uy playlist id).
 
     Tracks have origin OFFICIAL, track_number, duration_s; cover_url in the largest size.
+    Raises YTMusicError.
     """
-    raise NotImplementedError
+    browse_id = link.browse_id
+    if not browse_id and link.playlist_id and link.playlist_id.startswith(ALBUM_PLAYLIST_PREFIX):
+        browse_id = await _call("get_album_browse_id", "metadata", link.playlist_id)
+    if not browse_id:
+        raise YTMusicError("Nie znaleziono tego albumu w YouTube Music.")
+    data = await _call("get_album", "metadata", browse_id)
+    if not isinstance(data, dict) or not data.get("tracks"):
+        raise YTMusicError("Album w YouTube Music nie ma żadnych utworów.")
+    return parse_album(data)
+
+
+async def _album_by_id(browse_id: str) -> ReleaseMeta | None:
+    try:
+        data = await _call("get_album", "metadata", browse_id)
+    except YTMusicError:
+        return None
+    return parse_album(data) if isinstance(data, dict) else None
+
+
+def _find_in_album(
+    release: ReleaseMeta, video_ids: list[str], title: str, duration_s: float | None
+) -> TrackMeta | None:
+    for track in release.tracks:
+        if track.video_id in video_ids:
+            return track
+    core = title_core(title)
+    for track in release.tracks:
+        if title_core(track.title) == core and _close(track.duration_s, duration_s):
+            return track
+    return None
+
+
+def _close(a: float | None, b: float | None) -> bool:
+    return a is None or b is None or abs(a - b) <= DURATION_TOLERANCE_S
+
+
+# ------------------------------------------------------------------ search and matching
+
+
+@dataclass
+class _Candidate:
+    raw: dict[str, Any]
+    title_exact: bool
+    title_ratio: float
+    duration_diff: float | None
+    order: int
+    reasons: list[str] = field(default_factory=list)
+
+    @property
+    def confident(self) -> bool:
+        return (
+            self.title_exact
+            and self.duration_diff is not None
+            and self.duration_diff <= DURATION_TOLERANCE_S
+        )
+
+    def rank(self) -> tuple[bool, float, int]:
+        diff = self.duration_diff if self.duration_diff is not None else float("inf")
+        return (not self.title_exact, diff, self.order)
+
+
+def _artist_matches(wanted: str, result_names: list[str]) -> bool:
+    whole, parts = artist_names(wanted)
+    names = [_CHANNEL_SUFFIX.sub("", normalize(n)) for n in result_names]
+    if not names:
+        return False
+    joined = normalize(", ".join(result_names))
+    return whole in names or whole == joined or (bool(parts) and parts[0] == names[0])
+
+
+@dataclass
+class _SearchOutcome:
+    best: _Candidate | None
+    skipped: dict[str, int]
+    error: str | None = None
+
+
+async def _search(
+    artist: str, title: str, duration_s: float | None, original_title: str | None
+) -> _SearchOutcome:
+    query = f"{primary_artist(artist)} {_BRACKETS.sub(' ', _FEAT.sub('', title)).strip()}"
+    try:
+        results = await _call(
+            "search", "search", " ".join(query.split()), filter="songs", limit=SEARCH_LIMIT
+        )
+    except YTMusicError as exc:
+        return _SearchOutcome(None, {}, error=exc.message_pl)
+    original = f"{title} {original_title or ''}"
+    wanted_variants = _variants(original, _VARIANTS)
+    wanted_core = title_core(title)
+    skipped: dict[str, int] = {}
+    candidates: list[_Candidate] = []
+    for order, raw in enumerate(results or []):
+        if not isinstance(raw, dict) or raw.get("resultType", "song") != "song":
+            continue
+        if not raw.get("videoId") or not _artist_matches(artist, _names(raw.get("artists"))):
+            continue
+        res_title = raw.get("title") or ""
+        variants = _variants(res_title, _VARIANTS) | _variants(res_title, _REJECT_ONLY)
+        album_name = (raw.get("album") or {}).get("name") or ""
+        if _ALBUM_LIVE.search(normalize(album_name)):
+            variants.add("live")
+        unwanted = variants - wanted_variants
+        if unwanted or (wanted_variants - variants):
+            for name in unwanted or {"oryginał"}:
+                skipped[name] = skipped.get(name, 0) + 1
+            continue
+        res_core = title_core(res_title)
+        ratio = difflib.SequenceMatcher(None, wanted_core, res_core).ratio()
+        exact = res_core == wanted_core
+        if not exact and ratio < TITLE_CLOSE_RATIO:
+            continue
+        res_duration = _duration(raw.get("duration_seconds"))
+        diff = abs(res_duration - duration_s) if res_duration and duration_s else None
+        candidates.append(_Candidate(raw, exact, ratio, diff, order))
+    best = min(candidates, key=_Candidate.rank, default=None)
+    return _SearchOutcome(best, skipped)
+
+
+def _skipped_reason(skipped: dict[str, int]) -> str | None:
+    names = sorted(k for k in skipped if k != "oryginał")
+    if not names:
+        return None
+    return f"Pominięto inne wersje ({', '.join(names)})."
+
+
+def _track_from_result(raw: dict[str, Any]) -> TrackMeta:
+    return TrackMeta(
+        key=raw["videoId"],
+        video_id=raw["videoId"],
+        chapter_index=None,
+        title=raw.get("title") or "",
+        artist=", ".join(_names(raw.get("artists"))),
+        duration_s=_duration(raw.get("duration_seconds")),
+        track_number=None,
+        disc_number=None,
+        origin=AudioOrigin.OFFICIAL,
+    )
+
+
+def _result(
+    status: Literal["confident", "uncertain", "not_found"], reasons: list[str]
+) -> MatchResult:
+    return MatchResult(status=status, chosen=Source.YTMUSIC, candidates=[], reasons=reasons)
 
 
 async def find_official(
@@ -25,15 +403,90 @@ async def find_official(
 
     Skips live/remix/sped up/cover/lyric video unless present in the original title.
     Returns the matched track (origin OFFICIAL), its album (if known) and the match result.
+    `original_video_id` of the track is left for the caller to set.
     """
-    raise NotImplementedError
+    outcome = await _search(artist, title, duration_s, original_title)
+    label = f"„{artist} – {title}”"
+    if outcome.error:
+        return None, None, _result("not_found", [outcome.error])
+    best = outcome.best
+    skipped = _skipped_reason(outcome.skipped)
+    if best is None:
+        reasons = [f"Nie znaleziono w YouTube Music oficjalnego audio dla {label}."]
+        return None, None, _result("not_found", reasons + ([skipped] if skipped else []))
+
+    track = _track_from_result(best.raw)
+    reasons = [f"Wybrano oficjalne audio z YouTube Music: „{track.artist} – {track.title}”."]
+    if not best.title_exact:
+        reasons.append("Tytuł różni się nieco od tytułu filmu.")
+    if best.duration_diff is None:
+        reasons.append("Brak długości do porównania.")
+    elif best.duration_diff <= DURATION_TOLERANCE_S:
+        reasons.append(f"Długość zgodna (różnica {best.duration_diff:.0f} s).")
+    else:
+        reasons.append(f"Długość różni się o {best.duration_diff:.0f} s.")
+    if skipped:
+        reasons.append(skipped)
+
+    release: ReleaseMeta | None = None
+    album_id = (best.raw.get("album") or {}).get("id")
+    if album_id:
+        release = await _album_by_id(album_id)
+        if release is not None:
+            in_album = _find_in_album(release, [track.video_id], track.title, track.duration_s)
+            if in_album is not None:
+                track.track_number = in_album.track_number
+    return track, release, _result("confident" if best.confident else "uncertain", reasons)
+
+
+# ------------------------------------------------------------------ track release
 
 
 async def track_release(video_id: str) -> ReleaseMeta | None:
-    """The real album of a track (basic fields only), None when unknown."""
-    raise NotImplementedError
+    """The real album of a track (basic fields only), None when unknown.
+
+    `tracks` holds only this track (with its track_number), not the whole album, so
+    a playlist preview stays small. Music videos (no album in the watch data) fall back
+    to a song search that must match artist and title.
+    """
+    try:
+        watch = await _call("get_watch_playlist", "metadata", videoId=video_id, limit=1)
+    except YTMusicError:
+        return None
+    tracks = (watch or {}).get("tracks") or []
+    raw = next((t for t in tracks if t.get("videoId") == video_id), tracks[0] if tracks else None)
+    if not raw:
+        return None
+    counterpart = raw.get("counterpart") or {}
+    video_ids = [video_id] + ([counterpart["videoId"]] if counterpart.get("videoId") else [])
+    album_id = (raw.get("album") or {}).get("id") or (counterpart.get("album") or {}).get("id")
+    title = raw.get("title") or ""
+    duration = _parse_length(raw.get("length"))
+    if not album_id:
+        artist = ", ".join(_names(raw.get("artists")))
+        if not artist or not title:
+            return None
+        outcome = await _search(artist, title, duration, None)
+        if outcome.best is None or not outcome.best.title_exact:
+            return None
+        album_id = (outcome.best.raw.get("album") or {}).get("id")
+        video_ids.append(outcome.best.raw["videoId"])
+        duration = _duration(outcome.best.raw.get("duration_seconds")) or duration
+    if not album_id:
+        return None
+    release = await _album_by_id(album_id)
+    if release is None:
+        return None
+    found = _find_in_album(release, video_ids, title, duration)
+    release.tracks = [found] if found is not None else []
+    return release
 
 
-def max_thumbnail_url(url: str) -> str:
-    """Rewrite a googleusercontent thumbnail URL to the largest size."""
-    raise NotImplementedError
+def _parse_length(value: Any) -> float | None:
+    parts = str(value or "").split(":")
+    if not all(p.isdigit() for p in parts) or not parts[0]:
+        return None
+    seconds = 0
+    for p in parts:
+        seconds = seconds * 60 + int(p)
+    return float(seconds) or None

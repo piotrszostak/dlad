@@ -1,0 +1,312 @@
+"""YouTube Music metadata (T10). No network: a fake client reads tests/fixtures/ytmusic."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app import config
+from app.links import classify
+from app.metadata import ytmusic
+from app.models import AudioOrigin, LinkKind
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "ytmusic"
+
+OK_COMPUTER = "MPREb_yXhSI4FCUo6"
+OK_COMPUTER_OLAK = "OLAK5uy_nc6afxSnmK8OFML8dF9q_0D1MBMXsGnL4"
+REVIVAL = "MPREb_4pL8gzRtw1p"
+COMPILATION = "MPREb_vpcKDWEsVjw"
+
+
+def _fixture_name(method: str, arg: str) -> str:
+    # Same naming as tests/record/ytmusic.py.
+    return f"{method}__{re.sub(r'[^A-Za-z0-9_-]+', '_', arg).strip('_')}.json"
+
+
+class FakeYTMusic:
+    """Stands in for ytmusicapi.YTMusic; missing fixtures behave like network errors.
+
+    Fixture lookup ignores case, like YouTube Music search does.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def _load(self, method: str, arg: str) -> Any:
+        self.calls.append((method, arg))
+        name = _fixture_name(method, arg).lower()
+        path = next((p for p in FIXTURES.iterdir() if p.name.lower() == name), None)
+        if path is None:
+            raise ConnectionError(f"no fixture {name}")
+        return json.loads(path.read_text("utf-8"))
+
+    def get_album(self, browseId: str) -> dict[str, Any]:  # noqa: N803 (ytmusicapi name)
+        return self._load("get_album", browseId)
+
+    def get_album_browse_id(self, audioPlaylistId: str) -> str | None:  # noqa: N803
+        return self._load("get_album_browse_id", audioPlaylistId)
+
+    def search(self, query: str, filter: str | None = None, limit: int = 20) -> list[dict]:
+        try:
+            return self._load(f"search_{filter}", query)
+        except ConnectionError:
+            return []
+
+    def get_watch_playlist(self, videoId: str, limit: int = 25) -> dict[str, Any]:  # noqa: N803
+        try:
+            return self._load("get_watch_playlist", videoId)
+        except ConnectionError:
+            return {"tracks": [], "playlistId": None}
+
+
+@pytest.fixture
+def fake(database: config.Config) -> Iterator[FakeYTMusic]:
+    client = FakeYTMusic()
+    ytmusic.set_client(client)
+    yield client
+    ytmusic.set_client(None)
+
+
+def run(coro: Any) -> Any:
+    return asyncio.run(coro)
+
+
+# ------------------------------------------------------------------ album
+
+
+def test_single_disc_album_from_browse_link(fake: FakeYTMusic) -> None:
+    rel = run(ytmusic.album(classify(f"https://music.youtube.com/browse/{OK_COMPUTER}")))
+    assert rel.album == "OK Computer"
+    assert rel.album_artist == "Radiohead"
+    assert rel.release_year == 1997
+    assert (rel.total_tracks, rel.total_discs, rel.compilation) == (12, 1, False)
+    assert [t.track_number for t in rel.tracks] == list(range(1, 13))
+    first = rel.tracks[0]
+    assert (first.key, first.video_id, first.title, first.artist) == (
+        "jNY_wLukVW0",
+        "jNY_wLukVW0",
+        "Airbag",
+        "Radiohead",
+    )
+    assert first.duration_s == 288
+    assert first.disc_number is None
+    assert all(t.origin is AudioOrigin.OFFICIAL for t in rel.tracks)
+    assert rel.cover_url is not None
+    assert rel.cover_url.startswith("https://yt3.googleusercontent.com/")
+    assert rel.cover_url.endswith("=w3000-h3000-l90-rj")
+
+
+def test_album_from_olak_playlist_link(fake: FakeYTMusic) -> None:
+    link = classify(f"https://music.youtube.com/playlist?list={OK_COMPUTER_OLAK}&si=x")
+    assert link.kind is LinkKind.YTM_ALBUM
+    rel = run(ytmusic.album(link))
+    assert rel.album == "OK Computer"
+    assert fake.calls[0] == ("get_album_browse_id", OK_COMPUTER_OLAK)
+
+
+def test_album_with_guests_keeps_album_artist(fake: FakeYTMusic) -> None:
+    rel = run(ytmusic.album(classify(f"https://music.youtube.com/browse/{REVIVAL}")))
+    assert rel.album_artist == "Eminem"
+    assert rel.compilation is False
+    assert rel.tracks[0].title == "Walk On Water (feat. Beyoncé)"
+    assert rel.total_tracks == 19
+
+
+def test_compilation_gets_various_artists(fake: FakeYTMusic) -> None:
+    rel = run(ytmusic.album(classify(f"https://music.youtube.com/browse/{COMPILATION}")))
+    assert rel.album_artist == "Various Artists"
+    assert rel.compilation is True
+    assert rel.tracks[0].artist == "Destiny's Child"
+    assert rel.total_tracks == len(rel.tracks) == 84
+
+
+def test_album_first_of_several_artists_and_missing_tracks() -> None:
+    data = json.loads((FIXTURES / _fixture_name("get_album", OK_COMPUTER)).read_text("utf-8"))
+    data["artists"] = [{"name": "A", "id": None}, {"name": "B", "id": None}]
+    data["tracks"][1]["videoId"] = None  # unavailable in the region
+    data["tracks"][1]["trackNumber"] = None
+    rel = ytmusic.parse_album(data)
+    assert rel.album_artist == "A"
+    assert rel.total_tracks == 12
+    assert len(rel.tracks) == 11
+    assert rel.tracks[1].track_number == 3
+
+
+def test_album_without_artists_detects_compilation() -> None:
+    data = json.loads((FIXTURES / _fixture_name("get_album", COMPILATION)).read_text("utf-8"))
+    data["artists"] = None
+    assert ytmusic.parse_album(data).compilation is True
+
+
+def test_album_error_is_polish(fake: FakeYTMusic) -> None:
+    with pytest.raises(ytmusic.YTMusicError) as err:
+        run(ytmusic.album(classify("https://music.youtube.com/browse/MPREb_missing")))
+    assert "YouTube Music" in err.value.message_pl
+
+
+def test_album_results_are_cached(fake: FakeYTMusic) -> None:
+    link = classify(f"https://music.youtube.com/browse/{OK_COMPUTER}")
+    run(ytmusic.album(link))
+    run(ytmusic.album(link))
+    assert fake.calls.count(("get_album", OK_COMPUTER)) == 1
+
+
+# ------------------------------------------------------------------ thumbnails
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (
+            "https://lh3.googleusercontent.com/abc=w544-h544-l90-rj",
+            "https://lh3.googleusercontent.com/abc=w3000-h3000-l90-rj",
+        ),
+        (
+            "https://lh3.googleusercontent.com/abc=w60-h60-l90-rj",
+            "https://lh3.googleusercontent.com/abc=w3000-h3000-l90-rj",
+        ),
+        ("https://yt3.ggpht.com/xyz=s88-c-k", "https://yt3.ggpht.com/xyz=w3000-h3000-c-k"),
+        ("https://i.ytimg.com/vi/abc/hqdefault.jpg", "https://i.ytimg.com/vi/abc/hqdefault.jpg"),
+        ("https://lh3.googleusercontent.com/abc", "https://lh3.googleusercontent.com/abc"),
+    ],
+)
+def test_max_thumbnail_url(url: str, expected: str) -> None:
+    assert ytmusic.max_thumbnail_url(url) == expected
+
+
+# ------------------------------------------------------------------ text helpers
+
+
+def test_normalize_and_title_core() -> None:
+    assert ytmusic.normalize("Beyoncé & Łódź") == "beyonce and lodz"
+    assert ytmusic.title_core("Walk On Water (feat. Beyoncé)") == "walk on water"
+    assert ytmusic.title_core("Lucky - 2017 Remastered") == "lucky"
+    assert ytmusic.title_core("Song feat. Guest") == "song"
+    assert ytmusic.primary_artist("Eminem feat. Beyoncé") == "Eminem"
+    assert ytmusic.primary_artist("A, B & C") == "A"
+
+
+# ------------------------------------------------------------------ find_official
+
+
+def test_find_official_studio_version(fake: FakeYTMusic) -> None:
+    track, rel, match = run(
+        ytmusic.find_official(
+            "Nirvana",
+            "Come As You Are",
+            225,
+            original_title="Nirvana - Come As You Are (Official Music Video)",
+        )
+    )
+    # The music video is 225 s, the album track 219 s: outside ±3 s, so not confident.
+    assert match.status == "uncertain"
+    assert track is not None and track.video_id == "ZEMBDKMtHqM"
+    assert any("różni się o 6 s" in r for r in match.reasons)
+    assert rel is None  # album "Nevermind" not in fixtures -> unknown, track still returned
+
+
+def test_find_official_confident_with_guest(fake: FakeYTMusic) -> None:
+    track, rel, match = run(ytmusic.find_official("Eminem feat. Beyoncé", "Walk On Water", 303))
+    assert match.status == "confident"
+    assert match.chosen.value == "ytmusic"
+    assert track is not None
+    assert (track.video_id, track.key) == ("ryr75N0nki0", "ryr75N0nki0")
+    assert track.artist == "Eminem, Beyoncé"
+    assert track.origin is AudioOrigin.OFFICIAL
+    assert track.track_number == 1
+    assert rel is not None and rel.album == "Revival" and rel.album_artist == "Eminem"
+    assert any("Pominięto" in r and "live" in r for r in match.reasons)
+
+
+def test_find_official_guest_in_title(fake: FakeYTMusic) -> None:
+    track, _, match = run(ytmusic.find_official("EMINEM", "Walk on Water (feat. Beyonce)", 305))
+    assert match.status == "confident"
+    assert track is not None and track.video_id == "ryr75N0nki0"
+
+
+def test_find_official_keeps_live_when_original_is_live(fake: FakeYTMusic) -> None:
+    track, _, match = run(
+        ytmusic.find_official(
+            "Eminem",
+            "Walk On Water",
+            297,
+            original_title="Eminem - Walk On Water (Live at the Grammys)",
+        )
+    )
+    assert match.status == "confident"
+    assert track is not None and track.video_id == "LiveWOW0001"
+
+
+def test_find_official_rejects_other_artists(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Search results without any song by the wanted artist (only Eminem and a cover band).
+    results = fake._load("search_songs", "Eminem Walk On Water")
+    monkeypatch.setattr(fake, "search", lambda *a, **k: results)
+    track, rel, match = run(ytmusic.find_official("Kult", "Walk On Water", 301))
+    assert track is None and rel is None
+    assert match.status == "not_found"
+    assert match.reasons[0].startswith("Nie znaleziono")
+
+
+def test_find_official_sped_up_requested(fake: FakeYTMusic) -> None:
+    track, _, match = run(ytmusic.find_official("Eminem", "Walk On Water (Sped Up)", 250))
+    assert match.status == "confident"
+    assert track is not None and track.video_id == "SpedWOW0001"
+
+
+def test_find_official_no_duration_is_uncertain(fake: FakeYTMusic) -> None:
+    track, _, match = run(ytmusic.find_official("Eminem", "Walk On Water", None))
+    assert match.status == "uncertain"
+    assert track is not None and track.video_id == "ryr75N0nki0"
+    assert "Brak długości do porównania." in match.reasons
+
+
+def test_find_official_nothing_found(fake: FakeYTMusic) -> None:
+    track, rel, match = run(ytmusic.find_official("Nobody", "Unknown Song", 200))
+    assert (track, rel, match.status) == (None, None, "not_found")
+
+
+def test_find_official_lyric_video_original_still_wants_song(fake: FakeYTMusic) -> None:
+    track, _, match = run(
+        ytmusic.find_official(
+            "Eminem", "Walk On Water", 304, original_title="Eminem - Walk On Water (Lyrics)"
+        )
+    )
+    assert match.status == "confident"
+    assert track is not None and track.video_id == "ryr75N0nki0"
+
+
+def test_search_is_cached(fake: FakeYTMusic) -> None:
+    run(ytmusic.find_official("Eminem", "Walk On Water", 304))
+    run(ytmusic.find_official("Eminem", "Walk On Water", 304))
+    assert fake.calls.count(("search_songs", "Eminem Walk On Water")) == 1
+
+
+# ------------------------------------------------------------------ track_release
+
+
+def test_track_release_from_watch_album(fake: FakeYTMusic) -> None:
+    rel = run(ytmusic.track_release("JrIoKNaM-8w"))
+    assert rel is not None
+    assert (rel.album, rel.album_artist, rel.release_year) == ("Revival", "Eminem", 2017)
+    assert [(t.video_id, t.track_number) for t in rel.tracks] == [("JrIoKNaM-8w", 2)]
+    assert rel.total_tracks == 19
+
+
+def test_track_release_music_video_without_album(fake: FakeYTMusic) -> None:
+    # Real data: an official music video has no album in the watch playlist; the
+    # fallback song search finds "Nevermind", which is not in the fixtures -> None.
+    assert run(ytmusic.track_release("vabnZ9-ex7o")) is None
+    assert ("search_songs", "Nirvana Come As You Are") in fake.calls
+    assert ("get_album", "MPREb_jPOYfjGgApr") in fake.calls
+
+
+def test_track_release_unknown(fake: FakeYTMusic) -> None:
+    assert run(ytmusic.track_release("xxxxxxxxxxx")) is None

@@ -1,0 +1,152 @@
+[
+ {
+  "category": "Songs",
+  "resultType": "song",
+  "videoId": "LiveWOW0001",
+  "title": "Walk On Water (Live From The 2018 Grammys)",
+  "artists": [
+   {
+    "name": "Eminem",
+    "id": null
+   },
+   {
+    "name": "Beyoncé",
+    "id": null
+   }
+  ],
+  "album": {
+   "name": "Walk On Water (Live)",
+   "id": "MPREb_LiveWalkOn01"
+  },
+  "duration": "4:58",
+  "duration_seconds": 298,
+  "isAvailable": true,
+  "isExplicit": true,
+  "inLibrary": false,
+  "pinnedToListenAgain": false,
+  "videoType": "MUSIC_VIDEO_TYPE_ATV",
+  "views": null,
+  "year": null,
+  "thumbnails": []
+ },
+ {
+  "category": "Songs",
+  "resultType": "song",
+  "videoId": "ryr75N0nki0",
+  "title": "Walk On Water (feat. Beyoncé)",
+  "artists": [
+   {
+    "name": "Eminem",
+    "id": null
+   },
+   {
+    "name": "Beyoncé",
+    "id": null
+   }
+  ],
+  "album": {
+   "name": "Revival",
+   "id": "MPREb_4pL8gzRtw1p"
+  },
+  "duration": "5:04",
+  "duration_seconds": 304,
+  "isAvailable": true,
+  "isExplicit": true,
+  "inLibrary": false,
+  "pinnedToListenAgain": false,
+  "videoType": "MUSIC_VIDEO_TYPE_ATV",
+  "views": null,
+  "year": null,
+  "thumbnails": []
+ },
+ {
+  "category": "Songs",
+  "resultType": "song",
+  "videoId": "SpedWOW0001",
+  "title": "Walk On Water (Sped Up)",
+  "artists": [
+   {
+    "name": "Eminem",
+    "id": null
+   },
+   {
+    "name": "Beyoncé",
+    "id": null
+   }
+  ],
+  "album": {
+   "name": "Walk On Water (Sped Up)",
+   "id": "MPREb_SpedWalkOn1"
+  },
+  "duration": "4:10",
+  "duration_seconds": 250,
+  "isAvailable": true,
+  "isExplicit": true,
+  "inLibrary": false,
+  "pinnedToListenAgain": false,
+  "videoType": "MUSIC_VIDEO_TYPE_ATV",
+  "views": null,
+  "year": null,
+  "thumbnails": []
+ },
+ {
+  "category": "Songs",
+  "resultType": "song",
+  "videoId": "CoverWOW001",
+  "title": "Walk On Water",
+  "artists": [
+   {
+    "name": "Piano Dreamers",
+    "id": null
+   }
+  ],
+  "album": {
+   "name": "Piano Covers of Eminem",
+   "id": "MPREb_CoverWalkOn"
+  },
+  "duration": "5:01",
+  "duration_seconds": 301,
+  "isAvailable": true,
+  "isExplicit": true,
+  "inLibrary": false,
+  "pinnedToListenAgain": false,
+  "videoType": "MUSIC_VIDEO_TYPE_ATV",
+  "views": null,
+  "year": null,
+  "thumbnails": []
+ },
+ {
+  "category": "Songs",
+  "resultType": "song",
+  "videoId": "RemixWOW001",
+  "title": "Walk On Water (Remix)",
+  "artists": [
+   {
+    "name": "Eminem",
+    "id": null
+   },
+   {
+    "name": "Beyoncé",
+    "id": null
+   },
+   {
+    "name": "DJ Someone",
+    "id": null
+   }
+  ],
+  "album": {
+   "name": "Walk On Water (Remixes)",
+   "id": "MPREb_RemixWalkOn"
+  },
+  "duration": "5:30",
+  "duration_seconds": 330,
+  "isAvailable": true,
+  "isExplicit": true,
+  "inLibrary": false,
+  "pinnedToListenAgain": false,
+  "videoType": "MUSIC_VIDEO_TYPE_ATV",
+  "views": null,
+  "year": null,
+  "thumbnails": []
+ }
+]
