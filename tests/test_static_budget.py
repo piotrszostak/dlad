@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import re
 from pathlib import Path
 
@@ -21,8 +22,19 @@ def _files(*suffixes: str) -> list[Path]:
 def test_js_and_css_within_budget() -> None:
     files = _files(".js", ".css")
     assert files, "no frontend files found"
-    total = sum(p.stat().st_size for p in files)
-    assert total < BUDGET_BYTES, f"JS + CSS = {total} B (limit {BUDGET_BYTES} B)"
+    # Budget counts bytes sent to the browser: the server gzips static files (user decision
+    # 2026-12-09, docs/decyzje.md).
+    total = sum(len(gzip.compress(p.read_bytes(), 9)) for p in files)
+    assert total < BUDGET_BYTES, f"JS + CSS gzip = {total} B (limit {BUDGET_BYTES} B)"
+
+
+def test_static_files_are_served_gzipped(database) -> None:
+    from tests.api_client import api_client
+
+    with api_client() as client:
+        r = client.get("/static/js/ui.js", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200
+    assert r.headers.get("content-encoding") == "gzip"
 
 
 def test_no_html_injection_in_js() -> None:

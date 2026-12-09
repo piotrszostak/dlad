@@ -16,6 +16,7 @@ from pathlib import Path
 from types import ModuleType
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -88,6 +89,8 @@ def create_app() -> FastAPI:
     for module in app.state.api_modules:
         app.include_router(module.router, prefix="/api")
 
+    # Gzip static files and JSON; SSE (text/event-stream) is excluded by Starlette.
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     security.install(app)
 
     @app.get("/", include_in_schema=False)
