@@ -1,0 +1,26 @@
+{
+ "tracks": [
+  {
+   "videoId": "JrIoKNaM-8w",
+   "title": "Believe",
+   "length": "5:16",
+   "thumbnail": [],
+   "likeStatus": null,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": {
+    "name": "Revival",
+    "id": "MPREb_4pL8gzRtw1p"
+   },
+   "year": "2017"
+  }
+ ],
+ "playlistId": "RDAMVMJrIoKNaM-8w"
+}

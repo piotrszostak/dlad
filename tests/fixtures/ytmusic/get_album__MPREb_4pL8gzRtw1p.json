@@ -1,0 +1,497 @@
+{
+ "title": "Revival",
+ "type": "Album",
+ "thumbnails": [
+  {
+   "url": "https://yt3.googleusercontent.com/b-euORTq-_MSzc3SyI0QOjLqnCBJbWuMmH1YlyJKAVvJfOpPqv3bFH-KSDoQwV9e8Xey1X2NRo9xZ2U=w60-h60-l90-rj",
+   "width": 60,
+   "height": 60
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/b-euORTq-_MSzc3SyI0QOjLqnCBJbWuMmH1YlyJKAVvJfOpPqv3bFH-KSDoQwV9e8Xey1X2NRo9xZ2U=w120-h120-l90-rj",
+   "width": 120,
+   "height": 120
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/b-euORTq-_MSzc3SyI0QOjLqnCBJbWuMmH1YlyJKAVvJfOpPqv3bFH-KSDoQwV9e8Xey1X2NRo9xZ2U=w226-h226-l90-rj",
+   "width": 226,
+   "height": 226
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/b-euORTq-_MSzc3SyI0QOjLqnCBJbWuMmH1YlyJKAVvJfOpPqv3bFH-KSDoQwV9e8Xey1X2NRo9xZ2U=w544-h544-l90-rj",
+   "width": 544,
+   "height": 544
+  }
+ ],
+ "isExplicit": false,
+ "year": "2017",
+ "artists": [
+  {
+   "name": "Eminem",
+   "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+  }
+ ],
+ "trackCount": 19,
+ "duration": "1 hour, 17 minutes",
+ "audioPlaylistId": "OLAK5uy_nMr9h2VlS-2PULNz3M3XVXQj_P3C2bqaY",
+ "likeStatus": "INDIFFERENT",
+ "tracks": [
+  {
+   "videoId": "ryr75N0nki0",
+   "title": "Walk On Water (feat. Beyoncé)",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_OMV",
+   "views": "161M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 1,
+   "duration": "5:04",
+   "duration_seconds": 304,
+   "creditsBrowseId": "MPTCiKLU7z_xdYQ"
+  },
+  {
+   "videoId": "JrIoKNaM-8w",
+   "title": "Believe",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "18M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 2,
+   "duration": "5:16",
+   "duration_seconds": 316,
+   "creditsBrowseId": "MPTCJrIoKNaM-8w"
+  },
+  {
+   "videoId": "zk0NRvuOVMg",
+   "title": "Chloraseptic (feat. Phresher)",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "3.8M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 3,
+   "duration": "5:02",
+   "duration_seconds": 302,
+   "creditsBrowseId": "MPTCzk0NRvuOVMg"
+  },
+  {
+   "videoId": "IJvjj6Fiwvw",
+   "title": "Untouchable",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_OMV",
+   "views": "29M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 4,
+   "duration": "6:11",
+   "duration_seconds": 371,
+   "creditsBrowseId": "MPTCIcYzMStW5Xo"
+  },
+  {
+   "videoId": "wfWIs2gFTAM",
+   "title": "River (feat. Ed Sheeran)",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_OMV",
+   "views": "598M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 5,
+   "duration": "3:42",
+   "duration_seconds": 222,
+   "creditsBrowseId": "MPTC3QQt55D4J_Y"
+  },
+  {
+   "videoId": "WYfy-pWDP_Q",
+   "title": "Remind Me (Intro)",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "1.4M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 6,
+   "duration": "0:27",
+   "duration_seconds": 27,
+   "creditsBrowseId": "MPTCWYfy-pWDP_Q"
+  },
+  {
+   "videoId": "CXOuig0TwOY",
+   "title": "Remind Me",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "4.3M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 7,
+   "duration": "3:46",
+   "duration_seconds": 226,
+   "creditsBrowseId": "MPTCCXOuig0TwOY"
+  },
+  {
+   "videoId": "8HHxyeqpCdM",
+   "title": "Revival (Interlude)",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": false,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "1.6M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 8,
+   "duration": "0:52",
+   "duration_seconds": 52,
+   "creditsBrowseId": "MPTC8HHxyeqpCdM"
+  },
+  {
+   "videoId": "lZQ3kisKMBk",
+   "title": "Like Home (feat. Alicia Keys)",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "7.9M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 9,
+   "duration": "4:06",
+   "duration_seconds": 246,
+   "creditsBrowseId": "MPTClZQ3kisKMBk"
+  },
+  {
+   "videoId": "73Sfh_qGsDo",
+   "title": "Bad Husband (feat. X Ambassadors)",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "8.4M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 10,
+   "duration": "4:48",
+   "duration_seconds": 288,
+   "creditsBrowseId": "MPTC73Sfh_qGsDo"
+  },
+  {
+   "videoId": "WEnbNTFditA",
+   "title": "Tragic Endings (feat. Skylar Grey)",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "12M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 11,
+   "duration": "4:13",
+   "duration_seconds": 253,
+   "creditsBrowseId": "MPTCWEnbNTFditA"
+  },
+  {
+   "videoId": "PVbQrvlB_gw",
+   "title": "Framed",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_OMV",
+   "views": "35M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 12,
+   "duration": "4:13",
+   "duration_seconds": 253,
+   "creditsBrowseId": "MPTCPjTjdtgog3M"
+  },
+  {
+   "videoId": "S1fG1WjTAQw",
+   "title": "Nowhere Fast (feat. Kehlani)",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_OMV",
+   "views": "22M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 13,
+   "duration": "4:25",
+   "duration_seconds": 265,
+   "creditsBrowseId": "MPTCosLrd8eLaZY"
+  },
+  {
+   "videoId": "yckPsPvNyuU",
+   "title": "Heat",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "2.7M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 14,
+   "duration": "4:10",
+   "duration_seconds": 250,
+   "creditsBrowseId": "MPTCyckPsPvNyuU"
+  },
+  {
+   "videoId": "iHDELzlo_Dc",
+   "title": "Offended",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "9.1M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 15,
+   "duration": "5:21",
+   "duration_seconds": 321,
+   "creditsBrowseId": "MPTCiHDELzlo_Dc"
+  },
+  {
+   "videoId": "03VD0dut42s",
+   "title": "Need Me (feat. P!nk)",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "6.8M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 16,
+   "duration": "4:26",
+   "duration_seconds": 266,
+   "creditsBrowseId": "MPTC03VD0dut42s"
+  },
+  {
+   "videoId": "6gj6ib3FW0g",
+   "title": "In Your Head",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "12M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 17,
+   "duration": "3:03",
+   "duration_seconds": 183,
+   "creditsBrowseId": "MPTC6gj6ib3FW0g"
+  },
+  {
+   "videoId": "gsn36Xynmbk",
+   "title": "Castle",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "4.7M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 18,
+   "duration": "4:15",
+   "duration_seconds": 255,
+   "creditsBrowseId": "MPTCgsn36Xynmbk"
+  },
+  {
+   "videoId": "635PLB6sHf8",
+   "title": "Arose",
+   "artists": [
+    {
+     "name": "Eminem",
+     "id": "UCedvOgsKFzcK3hA5taf3KoQ"
+    }
+   ],
+   "album": "Revival",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "7.2M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 19,
+   "duration": "4:35",
+   "duration_seconds": 275,
+   "creditsBrowseId": "MPTC635PLB6sHf8"
+  }
+ ],
+ "duration_seconds": 4675
+}
