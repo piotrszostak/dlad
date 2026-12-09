@@ -1,0 +1,677 @@
+// Screen "Pobierz": links, incremental previews, "Do sprawdzenia", options, start (owner: T15).
+// Data: Preview = models.to_dict (app/preview.py), job = app/jobs.py, SSE envelope (api.js).
+import * as api from './api.js';
+import * as ui from './ui.js';
+
+const { el, icon, button } = ui;
+
+const AUTO_KEY = 'dlad.downloadImmediately';
+const FORMATS = [
+  { value: 'opus', label: 'opus', hint: 'Bez ponownej konwersji: YouTube trzyma dźwięk w opusie.' },
+  { value: 'm4a', label: 'm4a', hint: 'Bez ponownej konwersji, gdy źródłem jest AAC.' },
+  { value: 'mp3', label: 'mp3', hint: 'Najbardziej zgodny ze sprzętem; jedyny format kodowany od nowa (V0).' },
+];
+const FORMAT_HINT = 'YouTube trzyma dźwięk w opusie lub AAC, więc opus i m4a omijają drugą stratną '
+  + 'konwersję, a mp3 jest najbardziej zgodny ze sprzętem.';
+const SOURCE_LABELS = {
+  ytmusic: 'YouTube Music', deezer: 'Deezer', musicbrainz: 'MusicBrainz', itunes: 'iTunes',
+  youtube: 'YouTube', user: 'Ręcznie', coverartarchive: 'Cover Art Archive',
+};
+const STATUS_LABELS = { pending: 'trwa', ok: 'gotowe', empty: 'brak wyników', error: 'błąd' };
+const KIND_LABELS = { ytm_album: 'Album', playlist: 'Playlista', video: 'Film', channel: 'Kanał' };
+const COMPARE_FIELDS = [
+  ['album', 'Album'], ['album_artist', 'Wykonawca albumu'], ['release_year', 'Rok'],
+  ['total_tracks', 'Utwory'], ['total_discs', 'Płyty'],
+];
+
+const state = {
+  entries: new Map(), // preview id -> entry
+  active: null,
+  presets: [],
+  settings: null,
+  roots: [], // [{path, role}]
+  auto: false,
+  folderHints: true, // false after 501 from /library/folders
+  notifyAsked: false,
+};
+let listEl;
+let optionsEl;
+let linkArea;
+
+// ---------------------------------------------------------------- helpers
+const unresolved = (p) => (p && p.issues ? p.issues.filter((i) => !i.resolved) : []);
+const baseName = (path) => String(path || '').split('/').pop();
+const dirName = (path) => String(path || '').split('/').slice(0, -1).join('/');
+const stripExt = (name) => name.replace(/\.[^./]+$/, '');
+
+function duration(s) {
+  if (s === null || s === undefined) return '';
+  const t = Math.round(s);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
+function trackNo(t) {
+  if (!t.track_number) return '';
+  const n = String(t.track_number).padStart(2, '0');
+  return t.disc_number ? `${t.disc_number}-${n}` : n;
+}
+
+function coverOf(p) {
+  if (!p || !p.covers || !p.covers.length) return null;
+  return p.covers.find((c) => c.id === p.chosen_cover) || p.covers[0];
+}
+
+function libraryRoot() {
+  const lib = state.roots.find((r) => r.role === 'library') || state.roots[0];
+  return lib ? lib.path : null;
+}
+
+function presetById(id) {
+  return state.presets.find((p) => p.id === id) || null;
+}
+
+function defaultOptions() {
+  const presetId = (state.settings && state.settings.default_preset) || (state.presets[0] && state.presets[0].id) || null;
+  const preset = presetById(presetId);
+  const data = (preset && preset.data) || {};
+  return {
+    preset: presetId,
+    format: data.format || (state.settings && state.settings.default_format) || 'opus',
+    target_root: data.target_root || libraryRoot(),
+  };
+}
+
+async function patchPreview(entry, body) {
+  try {
+    const p = await api.patch(`/preview/${encodeURIComponent(entry.id)}`, body);
+    if (p && p.id) setPreview(entry, p);
+    return p;
+  } catch (err) {
+    ui.toast(api.errorMessage(err, 'Nie udało się zapisać zmiany.'), { kind: 'error' });
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------- links
+function parseLinks(text) {
+  return [...new Set(text.split(/\s+/).map((s) => s.trim()).filter(Boolean))];
+}
+
+async function submitLinks(textarea) {
+  const links = parseLinks(textarea.value);
+  textarea.value = '';
+  for (const url of links) {
+    const existing = [...state.entries.values()].find((e) => e.url === url);
+    if (existing) {
+      setActive(existing);
+      ui.toast('Ten link jest już na liście.');
+      continue;
+    }
+    try {
+      const res = await api.post('/preview', { url });
+      addEntry(res.id, url);
+    } catch (err) {
+      if (api.errorCode(err) === 'is_channel') showChannel(url);
+      else ui.toast(api.errorMessage(err, 'Nie udało się otworzyć linku.'), { kind: 'error' });
+    }
+  }
+}
+
+function showChannel(url) {
+  ui.clear(linkArea);
+  if (ui.hasSlot('download.link')) {
+    ui.renderSlots('download.link', linkArea, { url, api, ui });
+    return;
+  }
+  linkArea.append(el('div', { class: 'notice' }, icon('alert'),
+    el('span', { text: 'To link do kanału. Pobieranie całych kanałów pojawi się w jednej z kolejnych wersji.' }),
+    button('', () => ui.clear(linkArea), { kind: 'ghost icon-only', iconName: 'x', title: 'Zamknij' })));
+}
+
+// ---------------------------------------------------------------- entries
+function addEntry(id, url) {
+  const entry = {
+    id, url, preview: null, card: el('article', { class: 'pcard' }), opts: defaultOptions(),
+    jobId: null, submitting: false, lastIndex: null, detailsOpen: false, pendingRender: false,
+  };
+  entry.card.addEventListener('focusout', () => setTimeout(() => {
+    if (entry.pendingRender && !entry.card.contains(document.activeElement)) renderCard(entry);
+  }, 0));
+  entry.card.addEventListener('click', () => setActive(entry));
+  state.entries.set(id, entry);
+  listEl.prepend(entry.card);
+  setActive(entry);
+  renderCard(entry);
+  api.get(`/preview/${encodeURIComponent(id)}`).then((p) => {
+    if (p && p.id && !entry.preview) setPreview(entry, p);
+  }).catch(() => { /* data arrives via SSE */ });
+  updateEmpty();
+}
+
+function removeEntry(entry) {
+  state.entries.delete(entry.id);
+  entry.card.remove();
+  if (state.active === entry) state.active = [...state.entries.values()].pop() || null;
+  if (state.active) setActive(state.active);
+  else renderOptions();
+  updateEmpty();
+}
+
+function setActive(entry) {
+  if (state.active === entry && optionsEl.childElementCount) return;
+  state.active = entry;
+  for (const e of state.entries.values()) e.card.classList.toggle('active', e === entry);
+  renderOptions();
+}
+
+function setPreview(entry, p) {
+  entry.preview = p;
+  renderCard(entry);
+  if (state.active === entry) renderOptions();
+  maybeAutoStart(entry);
+}
+
+function maybeAutoStart(entry) {
+  const p = entry.preview;
+  if (!state.auto || entry.jobId || entry.submitting || !p) return;
+  if (p.auto_ready && unresolved(p).length === 0) startJob(entry);
+}
+
+function onPreviewEvent(type, data) {
+  if (type !== 'preview.updated' || !data) return;
+  const entry = state.entries.get(data.id);
+  if (entry) setPreview(entry, data);
+}
+
+// ---------------------------------------------------------------- card
+function renderCard(entry) {
+  if (entry.card.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]), textarea')) {
+    entry.pendingRender = true;
+    return;
+  }
+  entry.pendingRender = false;
+  const p = entry.preview;
+  const card = ui.clear(entry.card);
+  card.classList.toggle('sent', !!entry.jobId);
+  if (!p) {
+    card.append(el('div', { class: 'pcard-loading' }, icon('loader', 'icon spin'),
+      el('span', { text: 'Wczytywanie podglądu…' }), el('span', { class: 'faint small', text: entry.url }),
+      closeButton(entry)));
+    return;
+  }
+  card.append(renderHeader(entry));
+  const issues = unresolved(p);
+  if (issues.length) card.append(renderIssues(entry, issues));
+  card.append(renderTracks(entry));
+  const slot = el('div', { class: 'slot' });
+  ui.renderSlots('download.preview', slot, slotCtx(entry));
+  if (slot.childElementCount) card.append(slot);
+  card.append(ui.collapsible('Szczegóły', () => renderDetails(entry), {
+    open: entry.detailsOpen,
+    onToggle: (open) => { entry.detailsOpen = open; },
+  }));
+}
+
+function slotCtx(entry) {
+  return { preview: entry.preview, patch: (body) => patchPreview(entry, body), api, ui };
+}
+
+function closeButton(entry) {
+  return button('', (e) => { e.stopPropagation(); removeEntry(entry); },
+    { kind: 'ghost icon-only pcard-close', iconName: 'x', title: 'Usuń z listy' });
+}
+
+function renderHeader(entry) {
+  const p = entry.preview;
+  const cover = coverOf(p);
+  const coverBox = el('button', {
+    class: 'pcard-cover',
+    attrs: { type: 'button', title: cover ? `Okładka ${cover.width}×${cover.height}` : 'Brak okładki' },
+    on: { click: () => cover && openCover(cover) },
+  }, cover ? ui.img(cover.thumb_url, 'Okładka') : icon('music', 'icon big'));
+
+  const info = el('div', { class: 'pcard-info' });
+  const r = p.release;
+  if (r && p.layout !== 'playlist') {
+    const save = (field, conv = (v) => v) => (value) => patchPreview(entry, {
+      release: { album: r.album, album_artist: r.album_artist, release_year: r.release_year, [field]: conv(value) },
+    });
+    info.append(
+      el('h2', {}, ui.inlineEdit(r.album, save('album'), { label: 'album', placeholder: 'Album' })),
+      el('div', { class: 'pcard-artist' },
+        ui.inlineEdit(r.album_artist, save('album_artist'), { label: 'wykonawca', placeholder: 'Wykonawca' })),
+      el('div', { class: 'muted' }, ui.inlineEdit(r.release_year, save('release_year', (v) => {
+        if (v === '') return null;
+        const n = Number.parseInt(v, 10);
+        if (!Number.isInteger(n) || n < 1000 || n > 9999) {
+          ui.toast('Rok musi być liczbą czterocyfrową.', { kind: 'error' });
+          throw new Error('bad year');
+        }
+        return n;
+      }), { label: 'rok', placeholder: 'Rok', cls: 'year' })),
+    );
+  } else {
+    info.append(el('h2', { text: p.playlist_name || 'Playlista' }));
+  }
+  const selected = p.tracks.filter((t) => t.selected).length;
+  const meta = el('div', { class: 'chips' },
+    el('span', { class: 'chip', text: KIND_LABELS[p.kind] || p.kind }),
+    el('span', { class: 'chip', text: `${selected} z ${p.tracks.length} utworów` }));
+  for (const [src, st] of Object.entries(p.source_status || {})) {
+    const chip = el('span', { class: `chip src ${st}`, text: SOURCE_LABELS[src] || src,
+      attrs: { title: `${SOURCE_LABELS[src] || src}: ${STATUS_LABELS[st] || st}` } });
+    if (st === 'pending') chip.prepend(icon('loader', 'icon spin'));
+    meta.append(chip);
+  }
+  info.append(meta);
+  if (entry.jobId) {
+    info.append(el('p', { class: 'sent-note' }, icon('check'), el('span', { text: 'Dodano do kolejki. ' }),
+      el('a', { attrs: { href: '#/queue' }, text: 'Pokaż kolejkę' })));
+  }
+  return el('header', { class: 'pcard-head' }, coverBox, info, closeButton(entry));
+}
+
+function openCover(cover) {
+  ui.modal({
+    title: `Okładka · ${SOURCE_LABELS[cover.source] || cover.source} · ${cover.width}×${cover.height}`,
+    content: ui.img(cover.full_url, 'Okładka', 'full'),
+    wide: true,
+  });
+}
+
+// "Do sprawdzenia"
+function renderIssues(entry, issues) {
+  const p = entry.preview;
+  const box = el('section', { class: 'issues' },
+    el('h3', {}, icon('alert'), el('span', { text: `Do sprawdzenia (${issues.length})` })));
+  for (const issue of issues) {
+    const track = issue.track_key ? p.tracks.find((t) => t.key === issue.track_key) : null;
+    const actions = el('div', { class: 'issue-actions' });
+    for (const action of issue.actions || []) {
+      actions.append(button(action.label, () => resolveIssue(entry, issue, action), { kind: 'small' }));
+    }
+    box.append(el('div', { class: 'issue' },
+      el('div', {}, track ? el('span', { class: 'issue-track', text: `${trackNo(track)} ${track.title}` }) : null,
+        el('p', { text: issue.message })),
+      actions));
+  }
+  return box;
+}
+
+const MANUAL_ACTION = /manual|choose|pick|select/i;
+
+function resolveIssue(entry, issue, action) {
+  const p = entry.preview;
+  const send = (value) => patchPreview(entry, { issue: { id: issue.id, action: action.id, value } });
+  if (MANUAL_ACTION.test(action.id)) {
+    if (issue.kind === 'cover_low_res' && p.covers.length) return pickCover(entry, (id) => send(id));
+    const candidates = (p.match && p.match.candidates) || [];
+    if (candidates.length) return pickCandidate(candidates, (ref) => send(ref));
+  }
+  return send(null).catch(() => {});
+}
+
+function pickCandidate(candidates, onPick) {
+  const list = el('div', { class: 'cand-list' });
+  const m = ui.modal({ title: 'Wybierz wydanie', content: list });
+  for (const c of candidates) {
+    list.append(el('button', {
+      class: 'cand',
+      attrs: { type: 'button' },
+      on: { click: () => { m.close(); onPick(c.ref).catch(() => {}); } },
+    }, el('strong', { text: `${c.album_artist} — ${c.album}` }),
+    el('span', { class: 'muted small', text: [SOURCE_LABELS[c.source] || c.source, c.release_year,
+      `${c.total_tracks} utw.`, c.total_discs > 1 ? `${c.total_discs} płyty` : null].filter(Boolean).join(' · ') }),
+    c.differences && c.differences.length ? el('span', { class: 'faint small', text: c.differences.join(', ') }) : null));
+  }
+}
+
+function pickCover(entry, onPick) {
+  const p = entry.preview;
+  const grid = el('div', { class: 'tiles' });
+  const m = ui.modal({ title: 'Wybierz okładkę', content: grid, wide: true });
+  for (const c of p.covers) {
+    grid.append(ui.tile({
+      src: c.thumb_url,
+      title: SOURCE_LABELS[c.source] || c.source,
+      subtitle: `${c.width}×${c.height}`,
+      selected: c.id === p.chosen_cover,
+      onClick: () => { m.close(); Promise.resolve(onPick(c.id)).catch(() => {}); },
+    }));
+  }
+}
+
+// Track list with selection (all, Shift range, single) and chosen audio version.
+function renderTracks(entry) {
+  const p = entry.preview;
+  const tracks = p.tracks;
+  const all = el('input', { attrs: { type: 'checkbox', 'aria-label': 'Zaznacz wszystkie' } });
+  const count = tracks.filter((t) => t.selected).length;
+  all.checked = count === tracks.length && count > 0;
+  all.indeterminate = count > 0 && count < tracks.length;
+  all.addEventListener('change', () => setSelected(entry, tracks.map((t) => t.key), all.checked));
+  const list = el('ol', { class: 'tracks' });
+  tracks.forEach((t, index) => {
+    const box = el('input', { attrs: { type: 'checkbox', 'aria-label': `Pobierz: ${t.title}` } });
+    box.checked = !!t.selected;
+    box.addEventListener('click', (e) => {
+      if (e.shiftKey && entry.lastIndex !== null && entry.lastIndex !== index) {
+        const [a, b] = [Math.min(entry.lastIndex, index), Math.max(entry.lastIndex, index)];
+        setSelected(entry, tracks.slice(a, b + 1).map((x) => x.key), box.checked);
+      } else {
+        setSelected(entry, [t.key], box.checked);
+      }
+      entry.lastIndex = index;
+    });
+    const path = p.paths && p.paths[t.key];
+    const name = el('div', { class: 'track-path faint small' });
+    if (path) {
+      name.textContent = baseName(path.rel_path);
+      name.setAttribute('title', path.rel_path);
+      if (path.collision) name.append(el('span', { class: 'tag warn', text: 'plik istnieje' }));
+      if (path.problems && path.problems.length) {
+        name.append(el('span', { class: 'tag', text: path.problems.join(', ') }));
+      }
+    }
+    list.append(el('li', { class: `track${t.selected ? '' : ' off'}` },
+      el('label', { class: 'track-check' }, box),
+      el('span', { class: 'track-no faint', text: trackNo(t) }),
+      el('div', { class: 'track-main' },
+        el('div', { class: 'track-title' }, el('span', { text: t.title }),
+          t.artist && p.release && t.artist !== p.release.album_artist
+            ? el('span', { class: 'muted', text: ` · ${t.artist}` }) : null),
+        name),
+      renderVersion(entry, t),
+      el('span', { class: 'track-dur faint small', text: duration(t.duration_s) })));
+  });
+  return el('section', { class: 'track-list' },
+    el('label', { class: 'track-all muted small' }, all, el('span', { text: 'Zaznacz wszystkie' })),
+    list);
+}
+
+function renderVersion(entry, t) {
+  const box = el('div', { class: 'track-version' });
+  const label = t.origin === 'official' ? 'Oficjalne audio' : t.origin === 'chapter' ? 'Rozdział' : 'Film';
+  box.append(el('span', { class: 'version small' }, icon(t.origin === 'official' ? 'music' : 'film'),
+    el('span', { text: label })));
+  if (t.original_video_id) {
+    const toOriginal = t.origin === 'official';
+    box.append(button(toOriginal ? 'Użyj filmu' : 'Użyj oficjalnego', (e) => {
+      e.stopPropagation();
+      patchPreview(entry, { track_version: { [t.key]: toOriginal ? 'original' : 'official' } }).catch(() => {});
+    }, { kind: 'ghost small', title: toOriginal ? 'Wróć do wklejonego filmu' : 'Użyj oficjalnego audio' }));
+  }
+  return box;
+}
+
+function setSelected(entry, keys, value) {
+  const selected = {};
+  for (const t of entry.preview.tracks) {
+    if (keys.includes(t.key)) {
+      t.selected = value;
+      selected[t.key] = value;
+    }
+  }
+  renderCard(entry);
+  if (state.active === entry) renderOptions();
+  patchPreview(entry, { selected }).catch(() => {});
+}
+
+// "Szczegóły": paths and names, source comparison, slots for covers and SponsorBlock.
+function renderDetails(entry) {
+  const p = entry.preview;
+  const root = el('div', { class: 'details' });
+  root.append(renderFolderEdit(entry), renderNamesEdit(entry));
+  const sources = renderSources(p);
+  if (sources) root.append(sources);
+  const slot = el('div', { class: 'slot' });
+  ui.renderSlots('download.details', slot, slotCtx(entry));
+  if (slot.childElementCount) root.append(slot);
+  return root;
+}
+
+function autoFolder(p) {
+  const first = p.tracks.find((t) => p.paths && p.paths[t.key]);
+  return first ? dirName(p.paths[first.key].rel_path) : '';
+}
+
+function renderFolderEdit(entry) {
+  const p = entry.preview;
+  const input = el('input', { class: 'input', attrs: { type: 'text', 'aria-label': 'Folder albumu', spellcheck: 'false' } });
+  input.value = p.folder_override || autoFolder(p);
+  const hints = el('div', { class: 'hints' });
+  const save = () => {
+    hints.replaceChildren();
+    const v = input.value.trim();
+    if (v === (p.folder_override || autoFolder(p))) return;
+    patchPreview(entry, { folder: v || null }).catch(() => {});
+  };
+  let timer = null;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => loadHints(input, hints), 250);
+  });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+  input.addEventListener('change', save);
+  const restore = button('Przywróć automatyczną', () => patchPreview(entry, { folder: null }).catch(() => {}),
+    { kind: 'ghost small', iconName: 'rotate-ccw' });
+  restore.disabled = !p.folder_override;
+  return el('div', { class: 'field' },
+    el('div', { class: 'field-head' }, el('h3', {}, icon('folder'), el('span', { text: 'Folder albumu' })), restore),
+    input, hints);
+}
+
+async function loadHints(input, hints) {
+  if (!state.folderHints) return;
+  const q = input.value.trim();
+  if (q.length < 2) { hints.replaceChildren(); return; }
+  let data;
+  try {
+    data = await api.get(`/library/folders?q=${encodeURIComponent(q)}`);
+  } catch (err) {
+    if (err.status === 501 || err.status === 404) state.folderHints = false;
+    return;
+  }
+  const items = (Array.isArray(data) ? data : (data && data.items) || [])
+    .map((x) => (typeof x === 'string' ? x : x && (x.path || x.name))).filter(Boolean).slice(0, 8);
+  hints.replaceChildren(...items.map((h) => el('button', {
+    class: 'hint', text: h, attrs: { type: 'button' },
+    on: { mousedown: (e) => e.preventDefault(), click: () => { input.value = h; input.dispatchEvent(new Event('change')); } },
+  })));
+}
+
+function renderNamesEdit(entry) {
+  const p = entry.preview;
+  const list = el('div', { class: 'names' });
+  for (const t of p.tracks) {
+    const path = p.paths && p.paths[t.key];
+    const auto = path ? stripExt(baseName(path.rel_path)) : '';
+    const input = el('input', { class: 'input', attrs: { type: 'text', 'aria-label': `Nazwa pliku: ${t.title}`, spellcheck: 'false' } });
+    input.value = t.name_override || auto;
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+    input.addEventListener('change', () => {
+      const v = input.value.trim();
+      if (v === (t.name_override || auto)) return;
+      patchPreview(entry, { names: { [t.key]: v || null } }).catch(() => {});
+    });
+    const restore = button('', () => patchPreview(entry, { names: { [t.key]: null } }).catch(() => {}),
+      { kind: 'ghost icon-only', iconName: 'rotate-ccw', title: 'Przywróć automatyczną' });
+    restore.disabled = !t.name_override;
+    list.append(el('div', { class: 'name-row' }, el('span', { class: 'track-no faint', text: trackNo(t) }), input, restore));
+  }
+  return el('div', { class: 'field' }, el('h3', { text: 'Nazwy plików' }), list);
+}
+
+function renderSources(p) {
+  const sources = Object.entries(p.sources || {}).filter(([, v]) => v && typeof v === 'object');
+  if (!sources.length) return null;
+  const head = el('tr', {}, el('th', {}), sources.map(([src]) => el('th', { text: SOURCE_LABELS[src] || src })));
+  const rows = COMPARE_FIELDS.map(([key, label]) => {
+    const values = sources.map(([, v]) => (v[key] === undefined || v[key] === null ? '' : String(v[key])));
+    const differs = new Set(values.filter(Boolean)).size > 1;
+    return el('tr', { class: differs ? 'differs' : '' }, el('th', { text: label }),
+      values.map((v) => el('td', { text: v || '—' })));
+  });
+  return el('div', { class: 'field' }, el('h3', { text: 'Porównanie źródeł' }),
+    el('div', { class: 'table-wrap' }, el('table', { class: 'compare' }, el('thead', {}, head), el('tbody', {}, rows))));
+}
+
+// ---------------------------------------------------------------- options panel
+function renderOptions() {
+  const entry = state.active;
+  const opts = entry ? entry.opts : defaultOptions();
+  const panel = ui.clear(optionsEl);
+  const body = el('div', { class: 'options-body' });
+  if (state.presets.length) {
+    body.append(el('h3', { text: 'Zestaw' }), ui.buttonRow(
+      state.presets.map((pr) => ({ value: pr.id, label: pr.name })), opts.preset,
+      (id) => choosePreset(entry, id), { label: 'Zestaw' }).el);
+  }
+  body.append(el('h3', { text: 'Format' }),
+    ui.buttonRow(FORMATS, opts.format, (f) => setOption(entry, { format: f }, { format: f }), { label: 'Format' }).el,
+    el('p', { class: 'faint small', text: FORMAT_HINT }));
+  const roots = state.roots;
+  if (roots.length > 1) {
+    body.append(el('h3', { text: 'Folder docelowy' }), ui.buttonRow(
+      roots.map((r) => ({ value: r.path, label: r.role === 'library' ? 'Biblioteka' : baseName(r.path) || r.path, hint: r.path })),
+      opts.target_root, (root) => setOption(entry, { target_root: root }, { target_root: root }), { label: 'Folder docelowy' }).el);
+  }
+  const p = entry && entry.preview;
+  const selected = p ? p.tracks.filter((t) => t.selected).length : 0;
+  const go = button(entry && entry.jobId ? 'W kolejce' : 'Pobierz', () => entry && startJob(entry),
+    { kind: 'primary wide', iconName: entry && entry.jobId ? 'check' : 'download' });
+  go.disabled = !entry || !!entry.jobId || entry.submitting || (p && selected === 0);
+  const summary = !entry ? 'Wklej link, aby zobaczyć podgląd.'
+    : !p ? 'Pobieranie może ruszyć od razu; nazwy i tagi ustalą się później.'
+      : `${selected} z ${p.tracks.length} utworów`;
+  panel.append(body, el('div', { class: 'options-foot' }, el('p', { class: 'muted small', text: summary }), go));
+}
+
+function choosePreset(entry, id) {
+  const preset = presetById(id);
+  const data = (preset && preset.data) || {};
+  const change = { preset: id, format: data.format || 'opus', target_root: data.target_root || libraryRoot() };
+  const body = { format: change.format };
+  const template = data.template || (state.settings && state.settings.template);
+  if (template) body.template = template;
+  if (change.target_root) body.target_root = change.target_root;
+  setOption(entry, change, body);
+}
+
+function setOption(entry, change, body) {
+  if (!entry) return;
+  Object.assign(entry.opts, change);
+  renderOptions();
+  if (entry.preview && !entry.jobId) patchPreview(entry, body).catch(() => {});
+}
+
+async function startJob(entry) {
+  if (entry.jobId || entry.submitting) return;
+  entry.submitting = true;
+  askNotifications();
+  renderOptions();
+  try {
+    const res = await api.post('/jobs', {
+      preview_id: entry.id, preset_id: entry.opts.preset, format: entry.opts.format,
+      target_root: entry.opts.target_root, overrides: {},
+    });
+    entry.jobId = res.id;
+    watchJob(entry, res.id);
+    ui.toast('Dodano do kolejki.', { kind: 'ok', action: { label: 'Kolejka', onClick: () => { location.hash = '#/queue'; } } });
+  } catch (err) {
+    ui.toast(api.errorMessage(err, 'Nie udało się dodać do kolejki.'), { kind: 'error' });
+  } finally {
+    entry.submitting = false;
+    renderCard(entry);
+    if (state.active === entry) renderOptions();
+  }
+}
+
+// ---------------------------------------------------------------- notifications
+function askNotifications() {
+  if (state.notifyAsked || !('Notification' in window)) return;
+  state.notifyAsked = true;
+  if (Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+}
+
+function watchJob(entry, jobId) {
+  const stop = api.subscribe(`job:${jobId}`, (type, job) => {
+    if (type !== 'job.state' || !job) return;
+    const title = [job.artist, job.title].filter(Boolean).join(' — ') || 'Album';
+    if (job.state === 'done') {
+      stop();
+      notify('Pobrano album', title);
+    } else if (job.state === 'error' || job.state === 'cancelled') {
+      stop();
+      if (job.state === 'error') {
+        ui.toast(`Błąd pobierania: ${title}. ${(job.error && job.error.message_pl) || ''}`.trim(), { kind: 'error', timeout: 0 });
+      }
+    }
+  });
+}
+
+function notify(title, body) {
+  if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+    try { new Notification(title, { body, icon: '/static/icons.svg' }); return; } catch { /* fall back to toast */ }
+  }
+  ui.toast(`${title}: ${body}`, { kind: 'ok' });
+}
+
+// ---------------------------------------------------------------- screen
+function updateEmpty() {
+  listEl.classList.toggle('empty', state.entries.size === 0);
+}
+
+async function loadOptions() {
+  const [presets, settings, status] = await Promise.allSettled([
+    api.get('/presets'), api.get('/settings'), api.get('/system/status')]);
+  if (presets.status === 'fulfilled' && Array.isArray(presets.value)) state.presets = presets.value;
+  if (settings.status === 'fulfilled' && settings.value) state.settings = settings.value;
+  if (status.status === 'fulfilled' && status.value && Array.isArray(status.value.folders)) {
+    state.roots = status.value.folders.filter((f) => f && f.path && f.exists !== false && f.writable !== false);
+  }
+  const stored = localStorage.getItem(AUTO_KEY);
+  if (stored === null && state.settings) state.auto = !!state.settings.download_immediately;
+  for (const entry of state.entries.values()) {
+    if (!entry.opts.preset) entry.opts = defaultOptions();
+  }
+  return stored === null;
+}
+
+function render(container) {
+  ui.loadCss('download');
+  state.auto = localStorage.getItem(AUTO_KEY) === '1';
+  const textarea = el('textarea', {
+    class: 'input links',
+    attrs: { rows: 2, placeholder: 'Wklej link do albumu, playlisty albo filmu z YouTube (kilka linków: jeden w linii)', 'aria-label': 'Linki', spellcheck: 'false' },
+  });
+  textarea.addEventListener('paste', () => setTimeout(() => submitLinks(textarea), 0));
+  textarea.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitLinks(textarea); }
+  });
+  const autoToggle = ui.toggle('Pobieraj od razu', state.auto, (v) => {
+    state.auto = v;
+    localStorage.setItem(AUTO_KEY, v ? '1' : '0');
+    if (v) for (const entry of state.entries.values()) maybeAutoStart(entry);
+  });
+  autoToggle.el.setAttribute('title', 'Pobieranie rusza samo, gdy podgląd jest gotowy i nic nie czeka na decyzję.');
+  linkArea = el('div', { class: 'link-slot' });
+  listEl = el('div', { class: 'previews empty' },
+    el('div', { class: 'empty-note faint' }, icon('download', 'icon big'),
+      el('p', { text: 'Wklej link, a podgląd pojawi się tutaj.' })));
+  optionsEl = el('aside', { class: 'options', attrs: { 'aria-label': 'Opcje pobierania' } });
+  container.append(
+    el('div', { class: 'dl-layout' },
+      el('div', { class: 'dl-main' },
+        el('div', { class: 'link-bar' }, textarea, autoToggle.el), linkArea, listEl),
+      optionsEl));
+  renderOptions();
+  api.subscribe('preview:*', onPreviewEvent);
+  loadOptions().then((useSettings) => {
+    if (useSettings) autoToggle.set(state.auto);
+    renderOptions();
+  });
+  textarea.focus();
+}
+
+ui.registerScreen('download', { render });

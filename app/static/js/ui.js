@@ -1,4 +1,7 @@
-// Shared UI components and extension slots (owner: T15, contract ZADANIA.md 4.8).
+// Shared UI components, screens and extension slots (owner: T15, contract ZADANIA.md 4.8).
+// Rule: external data only via textContent / setAttribute; dynamic styles via el.style or classes.
+
+// ---------------------------------------------------------------- slots and CSS
 const slots = new Map();
 
 export function registerSlot(slot, render) {
@@ -24,4 +27,282 @@ export function loadCss(name) {
   link.rel = 'stylesheet';
   link.href = `/static/css/${name}.css`;
   document.head.append(link);
+}
+
+// ---------------------------------------------------------------- screens
+// A screen module calls registerScreen(id, {render(container, ctx), onShow?(container), title?}).
+// render runs once, on the first visit; the screen element is then kept and only hidden,
+// so screen state (and its SSE subscriptions) survives navigation.
+export const screens = new Map();
+const screenListeners = new Set();
+
+export function registerScreen(id, def) {
+  screens.set(id, def);
+  for (const fn of screenListeners) fn(id);
+}
+
+export function onScreenRegistered(fn) {
+  screenListeners.add(fn);
+}
+
+// ---------------------------------------------------------------- DOM helpers
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// el('div', {class: 'a b', text: 'x', attrs: {title: 't'}, on: {click: fn}}, child, ...)
+export function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  if (props.class) node.className = props.class;
+  if (props.text !== undefined && props.text !== null) node.textContent = String(props.text);
+  for (const [k, v] of Object.entries(props.attrs || {})) {
+    if (v === false || v === null || v === undefined) continue;
+    if (k === 'style') throw new Error('use element.style');
+    node.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const [k, v] of Object.entries(props.on || {})) node.addEventListener(k, v);
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+export function icon(name, cls = 'icon') {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', cls);
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NS, 'use');
+  use.setAttribute('href', `/static/icons.svg#${name}`);
+  svg.append(use);
+  return svg;
+}
+
+export function clear(node) {
+  node.replaceChildren();
+  return node;
+}
+
+export function button(label, onClick, { kind = '', iconName = null, title = null } = {}) {
+  return el('button', {
+    class: `btn ${kind}`.trim(),
+    attrs: { type: 'button', title },
+    on: { click: onClick },
+  }, iconName ? icon(iconName) : null, label ? el('span', { text: label }) : null);
+}
+
+// Only same-origin URLs reach <img src> (CoverCandidate URLs are app URLs).
+export function safeUrl(url) {
+  return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') ? url : null;
+}
+
+export function img(src, alt = '', cls = '') {
+  const node = el('img', { class: cls, attrs: { alt, loading: 'lazy', decoding: 'async' } });
+  const url = safeUrl(src);
+  if (url) node.src = url;
+  return node;
+}
+
+// ---------------------------------------------------------------- components
+
+// Row of buttons instead of <select>. options: [{value, label, hint?}].
+export function buttonRow(options, value, onChange, { label = null } = {}) {
+  const row = el('div', { class: 'btn-row', attrs: { role: 'radiogroup', 'aria-label': label } });
+  let current = value;
+  const buttons = options.map((opt) => {
+    const b = el('button', {
+      class: 'btn-seg',
+      text: opt.label,
+      attrs: { type: 'button', role: 'radio', title: opt.hint || null },
+      on: {
+        click: () => {
+          if (current === opt.value) return;
+          set(opt.value);
+          onChange(opt.value);
+        },
+      },
+    });
+    b.dataset.value = String(opt.value);
+    return b;
+  });
+  function set(v) {
+    current = v;
+    for (const b of buttons) {
+      const on = b.dataset.value === String(v);
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+  }
+  row.append(...buttons);
+  set(value);
+  return { el: row, set, get: () => current };
+}
+
+export function toggle(label, checked, onChange) {
+  const input = el('input', { attrs: { type: 'checkbox', role: 'switch' } });
+  input.checked = !!checked;
+  input.addEventListener('change', () => onChange(input.checked));
+  const node = el('label', { class: 'toggle' }, input, el('span', { class: 'toggle-track' }),
+    el('span', { text: label }));
+  return { el: node, set: (v) => { input.checked = !!v; }, get: () => input.checked };
+}
+
+export function tile({ src = null, title = '', subtitle = '', selected = false, onClick = null }) {
+  const node = el('button', {
+    class: `tile${selected ? ' selected' : ''}`,
+    attrs: { type: 'button' },
+    on: onClick ? { click: onClick } : {},
+  }, src ? img(src, title, 'tile-img') : el('div', { class: 'tile-img placeholder' }, icon('music')),
+  el('span', { class: 'tile-title', text: title }),
+  subtitle ? el('span', { class: 'tile-sub', text: subtitle }) : null);
+  return node;
+}
+
+// Collapsible panel built on <details>. content: Node or () => Node (built on first open).
+export function collapsible(title, content, { open = false, onToggle = null } = {}) {
+  const body = el('div', { class: 'collapsible-body' });
+  const node = el('details', { class: 'collapsible' },
+    el('summary', {}, el('span', { text: title }), icon('chevron-down', 'icon chevron')), body);
+  let built = false;
+  const build = () => {
+    if (built) return;
+    built = true;
+    body.append(typeof content === 'function' ? content() : content);
+  };
+  node.addEventListener('toggle', () => {
+    if (node.open) build();
+    if (onToggle) onToggle(node.open);
+  });
+  if (open) {
+    node.open = true;
+    build();
+  }
+  return node;
+}
+
+// Modal window (<dialog>). Returns {close}.
+export function modal({ title = '', content = null, actions = [], wide = false } = {}) {
+  const dialog = el('dialog', { class: `modal${wide ? ' wide' : ''}` });
+  const close = () => {
+    dialog.close();
+    dialog.remove();
+  };
+  dialog.replaceChildren(...[
+    el('header', { class: 'modal-head' }, el('h2', { text: title }),
+      button('', close, { kind: 'ghost icon-only', iconName: 'x', title: 'Zamknij' })),
+    el('div', { class: 'modal-body' }, content),
+    actions.length ? el('footer', { class: 'modal-foot' }, actions.map((a) =>
+      button(a.label, () => { if (a.onClick() !== false) close(); }, { kind: a.kind || '' }))) : null,
+  ].filter(Boolean));
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
+  dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  document.body.append(dialog);
+  dialog.showModal();
+  return { close, el: dialog };
+}
+
+// List loaded page by page when its end scrolls into view.
+// fetchPage(cursor) -> {items, next_cursor}; renderItem(item) -> Node.
+export function lazyList({ fetchPage, renderItem, empty = 'Brak pozycji.', cls = '' }) {
+  const list = el('div', { class: `lazy-list ${cls}`.trim() });
+  const sentinel = el('div', { class: 'lazy-sentinel' });
+  const root = el('div', {}, list, sentinel);
+  let cursor = null;
+  let done = false;
+  let loading = false;
+  let observer = null;
+  async function more() {
+    if (loading || done) return;
+    loading = true;
+    sentinel.textContent = 'Wczytywanie…';
+    try {
+      const page = await fetchPage(cursor);
+      for (const item of page.items || []) list.append(renderItem(item));
+      cursor = page.next_cursor || null;
+      done = !cursor;
+      sentinel.textContent = done && !list.childElementCount ? empty : '';
+    } catch (err) {
+      sentinel.textContent = 'Nie udało się wczytać listy.';
+      done = true;
+      console.error(err);
+    } finally {
+      loading = false;
+    }
+    if (done && observer) observer.disconnect();
+  }
+  observer = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting)) more();
+  }, { rootMargin: '400px' });
+  observer.observe(sentinel);
+  const reset = () => {
+    list.replaceChildren();
+    cursor = null;
+    done = false;
+    observer.observe(sentinel);
+    more();
+  };
+  return { el: root, reset, more };
+}
+
+// Text editable in place: click shows an input; Enter/blur saves, Escape cancels.
+// onSave(value) may return a promise; a rejection restores the old value.
+export function inlineEdit(value, onSave, { placeholder = '', type = 'text', cls = '', label = '' } = {}) {
+  let current = value === null || value === undefined ? '' : String(value);
+  const view = el('button', {
+    class: `inline-edit ${cls}`.trim(),
+    attrs: { type: 'button', title: label ? `Zmień: ${label}` : 'Kliknij, aby zmienić' },
+  });
+  const show = () => {
+    view.textContent = current || placeholder;
+    view.classList.toggle('empty', !current);
+  };
+  show();
+  view.addEventListener('click', () => {
+    const input = el('input', {
+      class: `inline-input ${cls}`.trim(),
+      attrs: { type, placeholder, 'aria-label': label || placeholder },
+    });
+    input.value = current;
+    let finished = false;
+    const finish = async (save) => {
+      if (finished) return;
+      finished = true;
+      const next = input.value.trim();
+      input.replaceWith(view);
+      if (!save || next === current) return;
+      const old = current;
+      current = next;
+      show();
+      try {
+        await onSave(next);
+      } catch (err) {
+        current = old;
+        show();
+        console.error(err);
+      }
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+    view.replaceWith(input);
+    input.focus();
+    input.select();
+  });
+  return view;
+}
+
+// Toast notification. kind: '', 'error', 'ok'.
+export function toast(message, { kind = '', timeout = 5000, action = null } = {}) {
+  let box = document.getElementById('toasts');
+  if (!box) {
+    box = el('div', { attrs: { id: 'toasts', role: 'status', 'aria-live': 'polite' } });
+    document.body.append(box);
+  }
+  const node = el('div', { class: `toast ${kind}`.trim() }, el('span', { text: message }));
+  const close = () => node.remove();
+  if (action) node.append(button(action.label, () => { action.onClick(); close(); }, { kind: 'ghost' }));
+  node.append(button('', close, { kind: 'ghost icon-only', iconName: 'x', title: 'Zamknij' }));
+  box.append(node);
+  if (timeout) setTimeout(close, timeout);
+  return close;
 }
