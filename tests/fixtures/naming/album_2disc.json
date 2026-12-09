@@ -1,0 +1,52 @@
+{
+  "album": "The Wall",
+  "album_artist": "Pink Floyd",
+  "release_year": 1979,
+  "total_tracks": 4,
+  "total_discs": 2,
+  "compilation": false,
+  "mb_release_id": null,
+  "mb_release_group_id": null,
+  "tracks": [
+    {
+      "key": "vid00000011",
+      "video_id": "vid00000011",
+      "chapter_index": null,
+      "title": "In the Flesh?",
+      "artist": "Pink Floyd",
+      "duration_s": 200.0,
+      "track_number": 1,
+      "disc_number": 1
+    },
+    {
+      "key": "vid00000012",
+      "video_id": "vid00000012",
+      "chapter_index": null,
+      "title": "The Thin Ice",
+      "artist": "Pink Floyd",
+      "duration_s": 200.0,
+      "track_number": 2,
+      "disc_number": 1
+    },
+    {
+      "key": "vid00000021",
+      "video_id": "vid00000021",
+      "chapter_index": null,
+      "title": "Hey You",
+      "artist": "Pink Floyd",
+      "duration_s": 200.0,
+      "track_number": 1,
+      "disc_number": 2
+    },
+    {
+      "key": "vid00000022",
+      "video_id": "vid00000022",
+      "chapter_index": null,
+      "title": "Is There Anybody Out There?",
+      "artist": "Pink Floyd",
+      "duration_s": 200.0,
+      "track_number": 2,
+      "disc_number": 2
+    }
+  ]
+}
