@@ -380,7 +380,13 @@ def test_system_status(database, app_env, fake_pool) -> None:
     system_api.reset_cache()
 
 
-def test_system_status_versions_unavailable(database) -> None:
+def test_system_status_versions_unavailable(database, monkeypatch) -> None:
+    from app import pool
+
+    async def broken(self):
+        raise RuntimeError("pool down")
+
+    monkeypatch.setattr(pool.WorkerPool, "versions", broken)
     system_api.reset_cache()
     with api_client() as client:
         r = client.get("/api/system/status")
