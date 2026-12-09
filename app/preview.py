@@ -16,16 +16,116 @@ API shapes (contract, coordinator):
      "cover": str,                          # CoverCandidate.id
      "track_version": {track_key: "official"|"original"}, # chosen audio vs pasted video
      "format": "opus"|"m4a"|"mp3", "template": str, "target_root": str}  # recompute paths
+
+How a preview is built (T14):
+- YT Music album: ytmusic.album -> first preview (layout ALBUM), then in the background
+  covers (YT Music, Deezer cover_xl), Deezer (find_best) and MusicBrainz (match_release),
+  each followed by a merge (app/metadata/merge.py) and a new "preview.updated".
+- Playlist: one flat extraction -> layout PLAYLIST; then ytmusic.track_release for every
+  track (at most TRACK_RELEASE_PARALLEL at once) sets track.release. No Deezer/MusicBrainz.
+- Single video: one full extraction -> first preview (layout SINGLE, audio from the video),
+  then ytmusic.find_official. A confident match with a known album switches to layout ALBUM
+  with that one track (Deezer and MusicBrainz then run like for an album); a confident match
+  without an album stays SINGLE with the official audio; an uncertain match keeps the video
+  and opens an "audio_match" issue; nothing found keeps the video (SINGLE).
+  The track key always stays the pasted video id, `video_id` is the audio to download and
+  `original_video_id` the pasted video when another audio was chosen.
+
+Preview.sources holds per source the basic fields with the track list (album, album_artist,
+release_year, total_tracks, total_discs, compilation, mb ids, "ref", "tracks"), or
+{"error": message_pl}. Source.YOUTUBE describes the pasted video/playlist and Source.USER
+the user's own corrections ({"release": {...}, "cover": id}). The data needed to continue
+after a restart is rebuilt from these summaries and from resolved issues.
+A preview that failed as a whole (album not found, extraction error) has no tracks, its
+source marked "error" and the Polish reason in match.reasons.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import copy
+import logging
+import re
 import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
-from app import db
-from app.models import Preview, from_dict, to_dict
+from app import covers, db, events, fetch, links, paths, pool
+from app import settings as settings_mod
+from app.config import get_config
+from app.metadata import deezer, merge, musicbrainz, ytmusic
+from app.models import (
+    AudioOrigin,
+    CoverCandidate,
+    Format,
+    Issue,
+    IssueAction,
+    LayoutMode,
+    LinkKind,
+    MatchResult,
+    PathResult,
+    Preview,
+    ReleaseMeta,
+    Source,
+    TrackMeta,
+    from_dict,
+    to_dict,
+)
+
+log = logging.getLogger("dlad.preview")
 
 AUTO_READY_TIMEOUT_S = 30.0
+TRACK_RELEASE_PARALLEL = 4
+COVER_MIN_PX = 600
+MAX_IN_MEMORY = 200
+MAX_EXISTING_FILES = 5000
+MAX_NAME_LEN = 200
+MAX_FOLDER_LEN = 400
+MAX_ALBUM_FIELD_LEN = 300
+
+_MBID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_DEEZER_ID_RE = re.compile(r"^\d{1,20}$")
+_DASH_TITLE_RE = re.compile(r"^\s*(.+?)\s+[-–—]\s+(.+?)\s*$")
+_CHANNEL_SUFFIX_RE = re.compile(r"(?:\s*-\s*topic|vevo)$", re.IGNORECASE)
+_THUMB_HOST_RE = re.compile(r"^(?:i\d?\.ytimg\.com|img\.youtube\.com)$")
+
+SOURCE_LABELS_FROM = {
+    Source.YTMUSIC: "Zostaw z YouTube Music",
+    Source.DEEZER: "Zostaw z Deezera",
+    Source.MUSICBRAINZ: "Użyj MusicBrainz",
+}
+FIELD_LABELS = {
+    "album": "album",
+    "album_artist": "wykonawca albumu",
+    "release_year": "rok wydania",
+    "total_tracks": "liczba utworów",
+}
+SOURCE_NAMES = {
+    Source.YTMUSIC: "YouTube Music",
+    Source.DEEZER: "Deezer",
+    Source.MUSICBRAINZ: "MusicBrainz",
+    Source.YOUTUBE: "YouTube",
+}
+
+
+class PreviewError(Exception):
+    """Invalid PATCH data or a failed user action; `message_pl` goes to the UI (400)."""
+
+    def __init__(self, message_pl: str) -> None:
+        super().__init__(message_pl)
+        self.message_pl = message_pl
+
+
+class PreviewNotFound(LookupError):
+    pass
+
+
+class ChannelLink(Exception):
+    """The link points to a channel: the UI goes to POST /channels instead."""
 
 
 def store_preview(p: Preview) -> None:
@@ -45,26 +145,1220 @@ def load_preview(preview_id: str) -> Preview | None:
     return from_dict(Preview, db.loads(row["data"]))
 
 
+# --------------------------------------------------------------------------- state
+
+
+@dataclass
+class _Ctx:
+    preview: Preview
+    link: links.ParsedLink
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    settled: asyncio.Event = field(default_factory=asyncio.Event)
+    tasks: set[asyncio.Task] = field(default_factory=set)
+    # sources
+    yt: ReleaseMeta | None = None  # whole YT Music album
+    deezer: ReleaseMeta | None = None
+    deezer_ref: str | None = None
+    mb: ReleaseMeta | None = None  # confident match, best or chosen candidate
+    mismatches: list[dict] = field(default_factory=list)
+    enrich_started: bool = False
+    covers_pending: int = 0
+    duplicate: dict | None = None
+    # single video
+    video_track: TrackMeta | None = None
+    official_track: TrackMeta | None = None
+    official_release: ReleaseMeta | None = None
+    audio_reasons: list[str] | None = None  # uncertain official audio
+    version: Literal["official", "original"] = "original"
+    # playlist
+    playlist_tracks: list[TrackMeta] = field(default_factory=list)
+    # user choices
+    options: dict = field(default_factory=dict)  # format, template, target_root
+    collision_policy: str = "skip"
+    field_choices: dict[str, Source] = field(default_factory=dict)
+    release_patch: dict = field(default_factory=dict)
+    selected: dict[str, bool] = field(default_factory=dict)
+    names: dict[str, str] = field(default_factory=dict)
+    user_cover: bool = False
+
+
+_ctxs: dict[str, _Ctx] = {}
+
+
+def _default_options() -> dict:
+    try:
+        opts = settings_mod.resolve_job_options(None)
+    except Exception:  # broken settings must not break the preview
+        log.exception("Resolving default job options failed")
+        s = settings_mod.DEFAULT_SETTINGS
+        opts = {
+            "format": s["default_format"],
+            "template": s["template"],
+            "target_root": str(get_config().library),
+            "collision_policy": s["collision_policy"],
+        }
+    return {
+        "format": opts["format"],
+        "template": opts["template"],
+        "target_root": opts["target_root"],
+        "collision_policy": opts["collision_policy"],
+    }
+
+
+def _remember(ctx: _Ctx) -> None:
+    _ctxs[ctx.preview.id] = ctx
+    if len(_ctxs) <= MAX_IN_MEMORY:
+        return
+    for pid, old in sorted(_ctxs.items(), key=lambda kv: kv[1].preview.created_at):
+        if len(_ctxs) <= MAX_IN_MEMORY:
+            break
+        if old.settled.is_set() and pid != ctx.preview.id:
+            del _ctxs[pid]
+
+
+def _spawn(ctx: _Ctx, coro: Any) -> None:
+    task = asyncio.create_task(coro)
+    ctx.tasks.add(task)
+    task.add_done_callback(ctx.tasks.discard)
+
+
+# --------------------------------------------------------------------------- summaries
+
+
+def _track_summary(t: TrackMeta) -> dict:
+    return {
+        "key": t.key,
+        "video_id": t.video_id,
+        "title": t.title,
+        "artist": t.artist,
+        "track_number": t.track_number,
+        "disc_number": t.disc_number,
+        "duration_s": t.duration_s,
+        "mb_recording_id": t.mb_recording_id,
+    }
+
+
+def _summary(rel: ReleaseMeta, ref: str | None = None) -> dict:
+    return {
+        "ref": ref,
+        "album": rel.album,
+        "album_artist": rel.album_artist,
+        "release_year": rel.release_year,
+        "total_tracks": rel.total_tracks,
+        "total_discs": rel.total_discs,
+        "compilation": rel.compilation,
+        "mb_release_id": rel.mb_release_id,
+        "mb_release_group_id": rel.mb_release_group_id,
+        "tracks": [_track_summary(t) for t in rel.tracks],
+    }
+
+
+def _track_from_summary(d: dict) -> TrackMeta:
+    return TrackMeta(
+        key=d.get("key") or "",
+        video_id=d.get("video_id") or "",
+        chapter_index=None,
+        title=d.get("title") or "",
+        artist=d.get("artist") or "",
+        duration_s=d.get("duration_s"),
+        track_number=d.get("track_number"),
+        disc_number=d.get("disc_number"),
+        mb_recording_id=d.get("mb_recording_id"),
+    )
+
+
+def _release_from_summary(d: dict | None) -> ReleaseMeta | None:
+    if not d or "album" not in d:
+        return None
+    return ReleaseMeta(
+        album=d.get("album") or "",
+        album_artist=d.get("album_artist") or "",
+        release_year=d.get("release_year"),
+        total_tracks=d.get("total_tracks") or 0,
+        total_discs=d.get("total_discs") or 1,
+        compilation=bool(d.get("compilation")),
+        mb_release_id=d.get("mb_release_id"),
+        mb_release_group_id=d.get("mb_release_group_id"),
+        tracks=[_track_from_summary(t) for t in d.get("tracks") or []],
+    )
+
+
+def _user_summary(ctx: _Ctx) -> dict:
+    out: dict[str, Any] = {}
+    if ctx.release_patch:
+        out["release"] = dict(ctx.release_patch)
+    if ctx.user_cover and ctx.preview.chosen_cover:
+        out["cover"] = ctx.preview.chosen_cover
+    return out
+
+
+# --------------------------------------------------------------------------- public API
+
+
 async def create_preview(url: str) -> str:
-    """Create a preview, return its id at once; data arrives via SSE (preview:<id>)."""
-    raise NotImplementedError
+    """Create a preview, return its id at once; data arrives via SSE (preview:<id>).
+
+    Raises links.LinkError (bad link) and ChannelLink.
+    """
+    link = links.classify(url)
+    if link.kind is LinkKind.CHANNEL:
+        raise ChannelLink(link.url)
+    status: dict[Source, Literal["pending", "ok", "empty", "error"]]
+    if link.kind is LinkKind.YTM_ALBUM:
+        layout = LayoutMode.ALBUM
+        status = {
+            Source.YTMUSIC: "pending",
+            Source.DEEZER: "pending",
+            Source.MUSICBRAINZ: "pending",
+        }
+    elif link.kind is LinkKind.PLAYLIST:
+        layout = LayoutMode.PLAYLIST
+        status = {Source.YOUTUBE: "pending", Source.YTMUSIC: "pending"}
+    else:
+        layout = LayoutMode.SINGLE
+        status = {Source.YOUTUBE: "pending", Source.YTMUSIC: "pending"}
+    preview = Preview(
+        id=uuid.uuid4().hex,
+        url=link.url,
+        kind=link.kind,
+        layout=layout,
+        release=None,
+        playlist_name=None,
+        tracks=[],
+        match=MatchResult(status="pending", chosen=Source.YTMUSIC, candidates=[], reasons=[]),
+        sources={},
+        source_status=status,
+        covers=[],
+        chosen_cover=None,
+        issues=[],
+        auto_ready=False,
+        paths={},
+        folder_override=None,
+        full_info_path=None,
+        full_info_fetched_at=None,
+        created_at=time.time(),
+    )
+    options = _default_options()
+    ctx = _Ctx(preview=preview, link=link, options=options)
+    ctx.collision_policy = options["collision_policy"]
+    _remember(ctx)
+    await asyncio.to_thread(store_preview, preview)
+    _spawn(ctx, _run(ctx))
+    return preview.id
 
 
 def get_preview(preview_id: str) -> Preview | None:
     """Current preview (memory first, then database)."""
-    raise NotImplementedError
-
-
-async def patch_preview(preview_id: str, patch: dict) -> Preview:
-    """Apply user corrections (album fields, selection, names, folder, issue action, cover)."""
-    raise NotImplementedError
+    ctx = _ctxs.get(preview_id)
+    if ctx is not None:
+        return ctx.preview
+    return load_preview(preview_id)
 
 
 async def wait_settled(preview_id: str, timeout: float) -> Preview | None:
     """Wait until all metadata sources finished (or timeout); returns the latest preview."""
-    raise NotImplementedError
+    ctx = _ctxs.get(preview_id)
+    if ctx is not None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(ctx.settled.wait(), timeout)
+        return ctx.preview
+    return await asyncio.to_thread(load_preview, preview_id)
+
+
+async def patch_preview(preview_id: str, patch: dict) -> Preview:
+    """Apply user corrections (album fields, selection, names, folder, issue action, cover).
+
+    Raises PreviewNotFound (unknown id) and PreviewError (invalid data, Polish message).
+    """
+    if not isinstance(patch, dict):
+        raise PreviewError("Nieprawidłowe dane poprawki.")
+    unknown = sorted(set(patch) - _PATCH_KEYS)
+    if unknown:
+        raise PreviewError(f"Nieznane pola poprawki: {', '.join(unknown)}.")
+    ctx = await _ctx_for(preview_id)
+    async with ctx.lock:
+        p = ctx.preview
+        keys = {t.key for t in p.tracks}
+        # Validate everything first, so an invalid patch changes nothing.
+        release = _check_release(ctx, patch["release"]) if "release" in patch else None
+        selected = (
+            _check_track_map(patch.get("selected"), keys, bool) if "selected" in patch else None
+        )
+        names = _check_names(patch["names"], keys) if "names" in patch else None
+        folder = _check_folder(patch["folder"]) if "folder" in patch else None
+        cover = _check_cover(p, patch["cover"]) if "cover" in patch else None
+        versions = (
+            _check_versions(ctx, patch["track_version"]) if "track_version" in patch else None
+        )
+        options = _check_options(patch)
+        issue = _check_issue(p, patch["issue"]) if "issue" in patch else None
+
+        if release is not None:
+            ctx.release_patch.update(release)
+        if selected is not None:
+            ctx.selected.update(selected)
+        if names is not None:
+            for key, name in names.items():
+                if name is None:
+                    ctx.names.pop(key, None)
+                else:
+                    ctx.names[key] = name
+        if "folder" in patch:
+            p.folder_override = folder
+        if cover is not None:
+            p.chosen_cover = cover
+            ctx.user_cover = True
+        if versions:
+            _set_version(ctx, versions)
+        ctx.options.update(options)
+        if issue is not None:
+            await _apply_issue(ctx, *issue)
+        await _refresh(ctx)
+        return p
+
+
+# --------------------------------------------------------------------------- pipeline
+
+
+async def _run(ctx: _Ctx) -> None:
+    try:
+        if ctx.link.kind is LinkKind.YTM_ALBUM:
+            await _stage_album(ctx)
+        elif ctx.link.kind is LinkKind.PLAYLIST:
+            await _stage_playlist(ctx)
+        else:
+            await _stage_video(ctx)
+    except Exception:
+        log.exception("Preview %s failed", ctx.preview.id)
+        async with ctx.lock:
+            _fail_pending(ctx, "Nie udało się przygotować podglądu.")
+            await _refresh(ctx)
+
+
+def _fail_pending(ctx: _Ctx, message: str) -> None:
+    p = ctx.preview
+    for source, state in p.source_status.items():
+        if state == "pending":
+            p.source_status[source] = "error"
+    if message not in p.match.reasons:
+        p.match.reasons.append(message)
+
+
+async def _stage_album(ctx: _Ctx) -> None:
+    p = ctx.preview
+    try:
+        release = await ytmusic.album(ctx.link)
+    except ytmusic.YTMusicError as exc:
+        async with ctx.lock:
+            p.sources[Source.YTMUSIC] = {"error": exc.message_pl}
+            _fail_pending(ctx, exc.message_pl)
+            await _refresh(ctx)
+        return
+    async with ctx.lock:
+        ctx.yt = release
+        p.source_status[Source.YTMUSIC] = "ok"
+        p.sources[Source.YTMUSIC] = _summary(release, ctx.link.browse_id or ctx.link.playlist_id)
+        _start_enrich(ctx)
+        await _refresh(ctx)
+
+
+def _cookiefile() -> str | None:
+    path = settings_mod.cookie_file()
+    return str(path) if path is not None else None
+
+
+def _ignore_event(_event: dict) -> None:
+    return None
+
+
+def _artist_title(info: dict) -> tuple[str, str]:
+    """Artist and title of a video: track/artists fields, "A - T" title, else the channel."""
+    artists = info.get("artists")
+    artist = (
+        ", ".join(a for a in artists if isinstance(a, str)) if isinstance(artists, list) else ""
+    )
+    artist = artist or str(info.get("artist") or "")
+    track = str(info.get("track") or "")
+    title = str(info.get("title") or "")
+    if artist and track:
+        return artist, track
+    m = _DASH_TITLE_RE.match(title)
+    if m:
+        return m.group(1), m.group(2)
+    uploader = artist or str(info.get("uploader") or info.get("channel") or "")
+    return _CHANNEL_SUFFIX_RE.sub("", uploader).strip(), track or title
+
+
+def _duration(value: Any) -> float | None:
+    return float(value) if isinstance(value, int | float) and value > 0 else None
+
+
+def _error_message(result: dict) -> str:
+    error = result.get("error") or {}
+    return str(error.get("message_pl") or "Nie udało się odczytać danych z YouTube.")
+
+
+async def _stage_playlist(ctx: _Ctx) -> None:
+    p = ctx.preview
+    result = await pool.get_pool().run(
+        "extract_flat",
+        {"url": ctx.link.url, "cookiefile": _cookiefile()},
+        job_id=f"preview-{p.id}",
+        on_event=_ignore_event,
+    )
+    if "error" in result:
+        async with ctx.lock:
+            p.sources[Source.YOUTUBE] = {"error": _error_message(result)}
+            _fail_pending(ctx, _error_message(result))
+            await _refresh(ctx)
+        return
+    info = result.get("info") or {}
+    tracks: list[TrackMeta] = []
+    for entry in info.get("entries") or []:
+        if not isinstance(entry, dict) or not entry.get("id"):
+            continue
+        artist, title = _artist_title(entry)
+        tracks.append(
+            TrackMeta(
+                key=str(entry["id"]),
+                video_id=str(entry["id"]),
+                chapter_index=None,
+                title=title,
+                artist=artist,
+                duration_s=_duration(entry.get("duration")),
+                track_number=None,
+                disc_number=None,
+                origin=AudioOrigin.VIDEO,
+                playlist_position=len(tracks) + 1,
+            )
+        )
+    async with ctx.lock:
+        ctx.playlist_tracks = tracks
+        p.playlist_name = str(info.get("title") or "") or None
+        p.source_status[Source.YOUTUBE] = "ok" if tracks else "empty"
+        p.sources[Source.YOUTUBE] = {"playlist_name": p.playlist_name, "total_tracks": len(tracks)}
+        if not tracks:
+            p.source_status[Source.YTMUSIC] = "empty"
+        await _refresh(ctx)
+    if not tracks:
+        return
+
+    sem = asyncio.Semaphore(TRACK_RELEASE_PARALLEL)
+    found = 0
+
+    async def one(track: TrackMeta) -> None:
+        nonlocal found
+        async with sem:
+            try:
+                release = await ytmusic.track_release(track.video_id)
+            except Exception:  # one track must not stop the others
+                log.exception("track_release failed for %s", track.video_id)
+                return
+        if release is None:
+            return
+        async with ctx.lock:
+            found += 1
+            track.release = release
+            album_track = release.tracks[0] if release.tracks else None
+            if album_track is not None:
+                track.title = album_track.title or track.title
+                track.artist = album_track.artist or track.artist
+                if album_track.video_id == track.video_id:
+                    track.origin = AudioOrigin.OFFICIAL
+            await _refresh(ctx, with_paths=False)
+
+    await asyncio.gather(*(one(t) for t in tracks))
+    async with ctx.lock:
+        p.source_status[Source.YTMUSIC] = "ok" if found else "empty"
+        p.sources[Source.YTMUSIC] = {"tracks_with_album": found, "total_tracks": len(tracks)}
+        await _refresh(ctx)
+
+
+async def _stage_video(ctx: _Ctx) -> None:
+    p = ctx.preview
+    result = await pool.get_pool().run(
+        "extract_full",
+        {
+            "url": ctx.link.url,
+            "cookiefile": _cookiefile(),
+            "cache_dir": str(get_config().cache_dir),
+        },
+        job_id=f"preview-{p.id}",
+        on_event=_ignore_event,
+    )
+    if "error" in result:
+        async with ctx.lock:
+            p.sources[Source.YOUTUBE] = {"error": _error_message(result)}
+            _fail_pending(ctx, _error_message(result))
+            await _refresh(ctx)
+        return
+    info = result.get("info") or {}
+    video_id = str(info.get("id") or ctx.link.video_id or "")
+    artist, title = _artist_title(info)
+    duration = _duration(info.get("duration"))
+    video_track = TrackMeta(
+        key=video_id,
+        video_id=video_id,
+        chapter_index=None,
+        title=title,
+        artist=artist,
+        duration_s=duration,
+        track_number=None,
+        disc_number=None,
+        origin=AudioOrigin.VIDEO,
+    )
+    async with ctx.lock:
+        ctx.video_track = video_track
+        p.full_info_path = result.get("info_path")
+        p.full_info_fetched_at = result.get("fetched_at")
+        p.source_status[Source.YOUTUBE] = "ok"
+        p.sources[Source.YOUTUBE] = {
+            "title": info.get("title"),
+            "uploader": info.get("uploader"),
+            "track": _track_summary(video_track),
+        }
+        thumb = info.get("thumbnail")
+        if isinstance(thumb, str) and _THUMB_HOST_RE.match(urlsplit(thumb).hostname or ""):
+            _add_cover(ctx, thumb, Source.YOUTUBE)
+        await _refresh(ctx)
+
+    track, release, match = await ytmusic.find_official(
+        artist, title, duration, original_title=str(info.get("title") or "")
+    )
+    async with ctx.lock:
+        p.match = match
+        if track is None:
+            p.source_status[Source.YTMUSIC] = "empty"
+            p.sources[Source.YTMUSIC] = {"reasons": list(match.reasons)}
+        else:
+            if track.video_id != video_id:
+                track.original_video_id = video_id
+            track.key = video_id
+            ctx.official_track = track
+            ctx.official_release = release
+            p.source_status[Source.YTMUSIC] = "ok"
+            summary = _summary(release) if release is not None else {}
+            summary["track"] = _track_summary(track)
+            p.sources[Source.YTMUSIC] = summary
+            if match.status == "confident":
+                _set_version(ctx, {video_id: "official"})
+            else:
+                ctx.audio_reasons = list(match.reasons)
+        await _refresh(ctx)
+
+
+def _set_version(ctx: _Ctx, versions: dict[str, str]) -> None:
+    for version in versions.values():
+        ctx.version = "official" if version == "official" else "original"
+    if ctx.version == "official" and ctx.official_release is not None:
+        ctx.yt = ctx.official_release
+        if not ctx.enrich_started:
+            ctx.preview.match = MatchResult("pending", Source.YTMUSIC, [], [])
+        _start_enrich(ctx)
+
+
+def _start_enrich(ctx: _Ctx) -> None:
+    """Covers, Deezer, then MusicBrainz for an album (once per preview)."""
+    if ctx.enrich_started or ctx.yt is None:
+        return
+    ctx.enrich_started = True
+    p = ctx.preview
+    p.source_status[Source.DEEZER] = "pending"
+    p.source_status[Source.MUSICBRAINZ] = "pending"
+    ctx.settled.clear()
+    if ctx.yt.cover_url:
+        _add_cover(ctx, ctx.yt.cover_url, Source.YTMUSIC)
+    _spawn(ctx, _enrich(ctx))
+
+
+async def _enrich(ctx: _Ctx) -> None:
+    try:
+        await _enrich_deezer(ctx)
+        await _enrich_musicbrainz(ctx)
+    except Exception:
+        log.exception("Metadata sources failed for preview %s", ctx.preview.id)
+        async with ctx.lock:
+            _fail_pending(ctx, "Nie udało się pobrać metadanych z innych źródeł.")
+            await _refresh(ctx)
+
+
+async def _enrich_deezer(ctx: _Ctx) -> None:
+    p = ctx.preview
+    yt = ctx.yt
+    assert yt is not None
+    try:
+        found = await deezer.find_best(yt.album_artist, yt.album, yt.total_tracks)
+    except fetch.FetchError as exc:
+        async with ctx.lock:
+            p.source_status[Source.DEEZER] = "error"
+            p.sources[Source.DEEZER] = {"error": exc.message_pl}
+            await _refresh(ctx)
+        return
+    async with ctx.lock:
+        if found is None:
+            p.source_status[Source.DEEZER] = "empty"
+        else:
+            candidate, release = found
+            ctx.deezer, ctx.deezer_ref = release, candidate.ref
+            p.source_status[Source.DEEZER] = "ok"
+            p.sources[Source.DEEZER] = _summary(release, candidate.ref)
+            if release.cover_url:
+                _add_cover(ctx, release.cover_url, Source.DEEZER)
+        await _refresh(ctx)
+
+
+def _mb_reference(ctx: _Ctx) -> tuple[ReleaseMeta, Source]:
+    """YT Music (lengths of the audio we download) unless only Deezer knows all lengths."""
+    yt = ctx.yt
+    assert yt is not None
+    dz = ctx.deezer
+    yt_complete = all(t.duration_s for t in yt.tracks) and len(yt.tracks) == yt.total_tracks
+    if (
+        dz is not None
+        and not yt_complete
+        and dz.total_tracks == yt.total_tracks
+        and all(t.duration_s for t in dz.tracks)
+    ):
+        return dz, Source.DEEZER
+    return yt, Source.YTMUSIC
+
+
+async def _enrich_musicbrainz(ctx: _Ctx) -> None:
+    p = ctx.preview
+    async with ctx.lock:
+        reference, fallback = _mb_reference(ctx)
+        reference = copy.deepcopy(reference)
+    try:
+        match, release = await musicbrainz.match_release(reference, fallback_source=fallback)
+        state: Literal["ok", "empty", "error"] = "empty" if match.status == "not_found" else "ok"
+    except (fetch.FetchError, musicbrainz.BudgetExceeded, ValueError) as exc:
+        message = getattr(exc, "message_pl", None) or "MusicBrainz nie odpowiedział."
+        match = MatchResult("not_found", fallback, [], [f"MusicBrainz: {message}"])
+        release, state = None, "error"
+    async with ctx.lock:
+        p.match = match
+        ctx.mb = release
+        p.source_status[Source.MUSICBRAINZ] = state
+        if release is not None:
+            ref = release.mb_release_id
+            p.sources[Source.MUSICBRAINZ] = _summary(release, ref)
+        elif state == "error":
+            p.sources[Source.MUSICBRAINZ] = {"error": match.reasons[0]}
+        await _refresh(ctx)
+
+
+# --------------------------------------------------------------------------- covers
+
+
+def _add_cover(ctx: _Ctx, url: str, source: Source) -> None:
+    """Register a cover in the background (call under ctx.lock)."""
+    ctx.covers_pending += 1
+    ctx.settled.clear()
+    _spawn(ctx, _register_cover(ctx, url, source))
+
+
+async def _register_cover(ctx: _Ctx, url: str, source: Source) -> None:
+    candidate: CoverCandidate | None = None
+    try:
+        candidate = await covers.register_remote(url, source)
+    except Exception as exc:  # a missing cover is an issue, not an error
+        log.warning("Cover %s from %s failed: %s", _short_url(url), source, exc)
+    async with ctx.lock:
+        ctx.covers_pending -= 1
+        p = ctx.preview
+        if candidate is not None and all(c.id != candidate.id for c in p.covers):
+            p.covers.append(candidate)
+        if not ctx.user_cover:
+            p.chosen_cover = _pick_cover(p.covers)
+        await _refresh(ctx, with_paths=False)
+
+
+def _short_url(url: str) -> str:
+    return urlsplit(url).hostname or "?"
+
+
+def _big(c: CoverCandidate) -> bool:
+    return min(c.width, c.height) >= COVER_MIN_PX
+
+
+def _pick_cover(cands: list[CoverCandidate]) -> str | None:
+    """Deezer when ≥ 600 px, else the largest ≥ 600 px, else YT Music, else the largest."""
+    if not cands:
+        return None
+    big = [c for c in cands if _big(c)]
+    deezer_big = [c for c in big if c.source is Source.DEEZER]
+    if deezer_big:
+        return deezer_big[0].id
+    if big:
+        return max(big, key=lambda c: c.width * c.height).id
+    ytm = [c for c in cands if c.source is Source.YTMUSIC]
+    if ytm:
+        return ytm[0].id
+    return max(cands, key=lambda c: c.width * c.height).id
 
 
 # == T18: cover sources ==
 
 # == T19: chapters, sponsorblock ==
+
+
+# --------------------------------------------------------------------------- recompute
+
+
+def _rebuild(ctx: _Ctx) -> None:
+    """Layout, release and tracks from the sources and the user's choices."""
+    p = ctx.preview
+    tracks: list[TrackMeta]
+    if ctx.link.kind is LinkKind.PLAYLIST:
+        p.layout, p.release = LayoutMode.PLAYLIST, None
+        tracks = copy.deepcopy(ctx.playlist_tracks)
+    elif ctx.link.kind is LinkKind.VIDEO and not (
+        ctx.version == "official" and ctx.official_release is not None
+    ):
+        p.layout, p.release = LayoutMode.SINGLE, None
+        chosen = ctx.official_track if ctx.version == "official" else ctx.video_track
+        tracks = [copy.deepcopy(chosen)] if chosen is not None else []
+    elif ctx.yt is None:
+        p.layout, p.release = LayoutMode.ALBUM, None
+        tracks = []
+    else:
+        p.layout = LayoutMode.ALBUM
+        sources = {Source.YTMUSIC: ctx.yt, Source.DEEZER: ctx.deezer, Source.MUSICBRAINZ: ctx.mb}
+        merged, ctx.mismatches = merge.merge(sources, p.match)
+        assert merged is not None
+        for name, source in ctx.field_choices.items():
+            rel = sources.get(source)
+            if rel is not None:
+                setattr(merged, name, getattr(rel, name))
+        for name, value in ctx.release_patch.items():
+            setattr(merged, name, value)
+        tracks = merged.tracks
+        if ctx.link.kind is LinkKind.VIDEO and ctx.official_track is not None:
+            tracks = _video_album_track(ctx, merged)
+        merged.tracks = tracks
+        p.release = merged
+    for t in tracks:
+        t.selected = ctx.selected.get(t.key, True)
+        t.name_override = ctx.names.get(t.key)
+    if p.release is not None:
+        p.release.tracks = copy.deepcopy(tracks)
+    p.tracks = tracks
+    p.sources[Source.USER] = _user_summary(ctx)
+
+
+def _video_album_track(ctx: _Ctx, merged: ReleaseMeta) -> list[TrackMeta]:
+    official = ctx.official_track
+    video = ctx.video_track
+    assert official is not None
+    found = next((t for t in merged.tracks if t.video_id == official.video_id), None)
+    track = copy.deepcopy(found or official)
+    track.key = video.key if video is not None else official.key
+    track.origin = AudioOrigin.OFFICIAL
+    track.original_video_id = official.original_video_id
+    return [track]
+
+
+async def _compute_paths(ctx: _Ctx) -> None:
+    p = ctx.preview
+    if not p.tracks:
+        p.paths = {}
+        return
+    payload = {
+        "layout": p.layout.value,
+        "release": to_dict(p.release),
+        "tracks": to_dict(p.tracks),
+        "template": ctx.options["template"],
+        "ext": ctx.options["format"],
+        "playlist_name": p.playlist_name,
+        "folder_override": p.folder_override,
+        "existing": [],
+        "collision_policy": ctx.collision_policy,
+    }
+    helper = pool.get_pool()
+    result = await helper.helper("naming.build_paths", payload)
+    if "error" in result:
+        log.warning("build_paths failed: %s", (result.get("error") or {}).get("detail"))
+        return
+    first = result.get("paths") or {}
+    folders = sorted({str(Path(v["rel_path"]).parent) for v in first.values()})
+    existing = await asyncio.to_thread(_existing_files, ctx.options["target_root"], folders)
+    if existing:
+        payload["existing"] = existing
+        result = await helper.helper("naming.build_paths", payload)
+        if "error" in result:
+            log.warning("build_paths failed: %s", (result.get("error") or {}).get("detail"))
+            return
+    p.paths = {k: from_dict(PathResult, v) for k, v in (result.get("paths") or {}).items()}
+
+
+def _existing_files(target_root: str, folders: list[str]) -> list[str]:
+    """Relative paths of files already present in the target folders of the tracks."""
+    found: list[str] = []
+    for folder in folders:
+        if folder in ("", "."):
+            continue
+        try:
+            directory = paths.safe_join(target_root, folder)
+        except paths.PathError:
+            continue
+        if not directory.is_dir():
+            continue
+        with contextlib.suppress(OSError):
+            for entry in directory.iterdir():
+                if entry.is_file():
+                    found.append(f"{folder}/{entry.name}")
+                if len(found) >= MAX_EXISTING_FILES:
+                    return found
+    return found
+
+
+def _find_duplicate(release: ReleaseMeta) -> dict | None:
+    """Album already in the library: same MusicBrainz release or same artist and title."""
+    artist = release.album_artist.casefold().strip()
+    album = release.album.casefold().strip()
+    rows = db.query(
+        "SELECT id, folder_path, album_artist, album, mb_release_id, formats "
+        "FROM library_albums WHERE layout = 'album' AND "
+        "((? IS NOT NULL AND mb_release_id = ?) OR album_artist = ? COLLATE NOCASE "
+        "OR lower(album_artist) = lower(?))",
+        (release.mb_release_id, release.mb_release_id, release.album_artist, release.album_artist),
+    )
+    for row in rows:
+        same_mb = bool(release.mb_release_id) and row["mb_release_id"] == release.mb_release_id
+        same_name = (row["album_artist"] or "").casefold().strip() == artist and (
+            row["album"] or ""
+        ).casefold().strip() == album
+        if same_mb or same_name:
+            return {
+                "id": row["id"],
+                "folder_path": row["folder_path"],
+                "formats": db.loads(row["formats"], []),
+            }
+    return None
+
+
+def _mb_finished(p: Preview) -> bool:
+    return p.source_status.get(Source.MUSICBRAINZ, "ok") != "pending"
+
+
+def _issues(ctx: _Ctx) -> list[Issue]:
+    p = ctx.preview
+    previous = {i.id: i for i in p.issues}
+    out: list[Issue] = []
+
+    def add(issue: Issue) -> None:
+        old = previous.get(issue.id)
+        if old is not None and old.resolved in {a.id for a in issue.actions}:
+            issue.resolved = old.resolved
+        out.append(issue)
+
+    if ctx.audio_reasons is not None and ctx.official_track is not None:
+        t = ctx.official_track
+        add(
+            Issue(
+                id="audio_match",
+                kind="audio_match",
+                message=(
+                    f"Nie ma pewności, czy „{t.artist} – {t.title}” z YouTube Music to ten sam "
+                    "utwór co film. " + " ".join(ctx.audio_reasons)
+                ).strip(),
+                actions=[
+                    IssueAction("use_official", "Użyj oficjalnego audio"),
+                    IssueAction("keep_video", "Zostaw film"),
+                ],
+                track_key=t.key,
+            )
+        )
+
+    album = p.layout is LayoutMode.ALBUM and p.release is not None
+    if album and p.match.status == "uncertain" and p.match.candidates:
+        fallback = Source.DEEZER if ctx.deezer is not None else Source.YTMUSIC
+        actions = [
+            IssueAction(
+                f"use:{c.ref}",
+                _candidate_label(
+                    c.album_artist, c.album, c.release_year, c.total_tracks, c.differences
+                ),
+            )
+            for c in p.match.candidates
+        ]
+        actions += [
+            IssueAction("keep", SOURCE_LABELS_FROM[fallback]),
+            IssueAction("manual", "Wybierz ręcznie"),
+        ]
+        add(
+            Issue(
+                id="release_match",
+                kind="release_match",
+                message="Niepewne dopasowanie albumu w MusicBrainz. " + " ".join(p.match.reasons),
+                actions=actions,
+            )
+        )
+
+    if album and _mb_finished(p):
+        for m in merge.important(ctx.mismatches):
+            name = m["field"]
+            if name in ctx.release_patch:
+                continue
+            values = {Source(s): v for s, v in m["values"].items()}
+            ordered = sorted(values, key=lambda s: s.value != m["chosen"])
+            shown = ", ".join(f"{SOURCE_NAMES[s]}: „{values[s]}”" for s in ordered)
+            add(
+                Issue(
+                    id=f"mismatch:{name}",
+                    kind="mismatch",
+                    message=f"Źródła podają różne wartości ({FIELD_LABELS[name]}): {shown}.",
+                    actions=[
+                        IssueAction(f"source:{s.value}", SOURCE_LABELS_FROM[s]) for s in ordered
+                    ],
+                )
+            )
+
+    collisions = [k for k, r in p.paths.items() if r.collision]
+    if collisions:
+        add(
+            Issue(
+                id="collision",
+                kind="collision",
+                message=(
+                    f"Pliki już istnieją albo mają tę samą nazwę ({len(collisions)}). "
+                    "Domyślnie zostaną pominięte."
+                ),
+                actions=[
+                    IssueAction("skip", "Pomiń"),
+                    IssueAction("overwrite", "Nadpisz"),
+                    IssueAction("number", "Dodaj numer"),
+                ],
+            )
+        )
+
+    if album and ctx.duplicate is not None:
+        add(
+            Issue(
+                id="duplicate",
+                kind="duplicate",
+                message=f"Ten album jest już w bibliotece: {ctx.duplicate['folder_path']}.",
+                actions=[
+                    IssueAction("download", "Pobierz mimo to"),
+                    IssueAction("cancel", "Anuluj"),
+                ],
+            )
+        )
+
+    covers_done = ctx.covers_pending == 0 and p.source_status.get(Source.DEEZER) != "pending"
+    if p.layout is not LayoutMode.PLAYLIST and p.tracks and covers_done:
+        if not any(_big(c) for c in p.covers):
+            if p.covers:
+                largest = max(p.covers, key=lambda c: c.width * c.height)
+                message = (
+                    f"Brak okładki o rozdzielczości co najmniej {COVER_MIN_PX}×{COVER_MIN_PX} "
+                    f"(największa: {largest.width}×{largest.height})."
+                )
+                actions = [
+                    IssueAction("keep", "Zostaw tę okładkę"),
+                    IssueAction("choose", "Wybierz inną okładkę"),
+                ]
+            else:
+                message = "Nie znaleziono okładki."
+                actions = [IssueAction("keep", "Pobierz bez okładki")]
+            add(Issue(id="cover_low_res", kind="cover_low_res", message=message, actions=actions))
+
+    ids = {i.id for i in out}
+    out += [i for i in p.issues if i.resolved is not None and i.id not in ids]
+    return out
+
+
+def _candidate_label(
+    artist: str, album: str, year: int | None, total: int, differences: list[str]
+) -> str:
+    label = f"Użyj: {artist} – {album}"
+    details = [str(year)] if year else []
+    details.append(f"{total} utw.")
+    details += differences
+    return f"{label} ({', '.join(details)})"
+
+
+async def _refresh(ctx: _Ctx, *, with_paths: bool = True) -> None:
+    """Recompute everything derived, store and publish (call under ctx.lock)."""
+    p = ctx.preview
+    _rebuild(ctx)
+    if with_paths or not p.paths:
+        await _compute_paths(ctx)
+    if p.layout is LayoutMode.ALBUM and p.release is not None:
+        ctx.duplicate = await asyncio.to_thread(_find_duplicate, p.release)
+    else:
+        ctx.duplicate = None
+    p.issues = _issues(ctx)
+    pending = [s for s, st in p.source_status.items() if st == "pending"]
+    blocking = [s for s in pending if not (p.layout is LayoutMode.PLAYLIST and s is Source.YTMUSIC)]
+    p.auto_ready = (
+        bool(p.tracks)
+        and not blocking
+        and ctx.covers_pending == 0
+        and all(i.resolved is not None for i in p.issues)
+        and not any(i.resolved == "cancel" for i in p.issues)
+    )
+    if not pending and ctx.covers_pending == 0:
+        ctx.settled.set()
+    await asyncio.to_thread(store_preview, p)
+    events.publish(f"preview:{p.id}", "preview.updated", to_dict(p))
+
+
+# --------------------------------------------------------------------------- PATCH
+
+
+_PATCH_KEYS = frozenset(
+    {
+        "release",
+        "selected",
+        "names",
+        "folder",
+        "issue",
+        "cover",
+        "track_version",
+        "format",
+        "template",
+        "target_root",
+    }
+)
+
+
+def _check_release(ctx: _Ctx, value: Any) -> dict:
+    if ctx.preview.layout is not LayoutMode.ALBUM or ctx.preview.release is None:
+        raise PreviewError("Ten podgląd nie jest albumem, więc nie ma pól albumu do poprawienia.")
+    if not isinstance(value, dict):
+        raise PreviewError("Nieprawidłowe dane albumu.")
+    unknown = set(value) - {"album", "album_artist", "release_year"}
+    if unknown:
+        raise PreviewError(f"Nieznane pola albumu: {', '.join(sorted(unknown))}.")
+    out: dict[str, Any] = {}
+    for name in ("album", "album_artist"):
+        if name in value:
+            text = value[name]
+            if not isinstance(text, str) or not text.strip() or len(text) > MAX_ALBUM_FIELD_LEN:
+                raise PreviewError(
+                    "Tytuł albumu nie może być pusty."
+                    if name == "album"
+                    else "Wykonawca albumu nie może być pusty."
+                )
+            out[name] = text.strip()
+    if "release_year" in value:
+        year = value["release_year"]
+        if year is not None and (
+            isinstance(year, bool) or not isinstance(year, int) or not 1000 <= year <= 2999
+        ):
+            raise PreviewError("Rok wydania musi być liczbą czterocyfrową.")
+        out["release_year"] = year
+    return out
+
+
+def _check_track_map(value: Any, keys: set[str], kind: type) -> dict:
+    if not isinstance(value, dict):
+        raise PreviewError("Nieprawidłowa lista utworów.")
+    for key, item in value.items():
+        if key not in keys:
+            raise PreviewError("Nie ma takiego utworu w podglądzie.")
+        if not isinstance(item, kind):
+            raise PreviewError("Nieprawidłowa wartość dla utworu.")
+    return dict(value)
+
+
+def _check_names(value: Any, keys: set[str]) -> dict[str, str | None]:
+    if not isinstance(value, dict):
+        raise PreviewError("Nieprawidłowe nazwy plików.")
+    out: dict[str, str | None] = {}
+    for key, name in value.items():
+        if key not in keys:
+            raise PreviewError("Nie ma takiego utworu w podglądzie.")
+        if name is None or (isinstance(name, str) and not name.strip()):
+            out[key] = None
+        elif isinstance(name, str) and len(name) <= MAX_NAME_LEN and "\x00" not in name:
+            out[key] = name.strip()
+        else:
+            raise PreviewError(f"Nazwa pliku może mieć najwyżej {MAX_NAME_LEN} znaków.")
+    return out
+
+
+def _check_folder(value: Any) -> str | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if not isinstance(value, str) or len(value) > MAX_FOLDER_LEN or "\x00" in value:
+        raise PreviewError("Nieprawidłowa nazwa folderu.")
+    text = value.strip()
+    if text.startswith(("/", "\\", "~")) or re.match(r"^[A-Za-z]:", text):
+        raise PreviewError("Folder albumu musi być ścieżką względną (bez / na początku).")
+    if any(part.strip() == ".." for part in re.split(r"[\\/]", text)):
+        raise PreviewError("Folder albumu nie może zawierać „..”.")
+    return text
+
+
+def _check_cover(p: Preview, value: Any) -> str:
+    if not isinstance(value, str) or all(c.id != value for c in p.covers):
+        raise PreviewError("Nie ma takiej okładki w podglądzie.")
+    return value
+
+
+def _check_versions(ctx: _Ctx, value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        raise PreviewError("Nieprawidłowy wybór wersji utworu.")
+    video = ctx.video_track
+    for key, version in value.items():
+        if video is None or key != video.key:
+            raise PreviewError("Nie ma takiego utworu w podglądzie.")
+        if version not in ("official", "original"):
+            raise PreviewError("Wersja utworu to „official” albo „original”.")
+        if version == "official" and ctx.official_track is None:
+            raise PreviewError("Nie znaleziono oficjalnego audio dla tego filmu.")
+    return dict(value)
+
+
+def _check_options(patch: dict) -> dict:
+    out: dict[str, Any] = {}
+    if "format" in patch:
+        try:
+            out["format"] = Format(patch["format"]).value
+        except ValueError:
+            raise PreviewError("Format to opus, m4a albo mp3.") from None
+    try:
+        if "template" in patch:
+            out["template"] = settings_mod.validate_template(patch["template"])
+        if "target_root" in patch:
+            out["target_root"] = settings_mod.check_target_root(patch["target_root"])
+    except ValueError as exc:
+        raise PreviewError(str(exc)) from None
+    return out
+
+
+def _check_issue(p: Preview, value: Any) -> tuple[Issue, str, Any]:
+    if not isinstance(value, dict) or not isinstance(value.get("id"), str):
+        raise PreviewError("Nieprawidłowe rozstrzygnięcie sprawy.")
+    issue = next((i for i in p.issues if i.id == value["id"]), None)
+    if issue is None:
+        raise PreviewError("Nie ma takiej sprawy do sprawdzenia.")
+    action = value.get("action")
+    if action not in {a.id for a in issue.actions}:
+        raise PreviewError("Nieznane rozwiązanie tej sprawy.")
+    return issue, action, value.get("value")
+
+
+async def _apply_issue(ctx: _Ctx, issue: Issue, action: str, value: Any) -> None:
+    p = ctx.preview
+    if issue.kind == "audio_match":
+        _set_version(
+            ctx, {issue.track_key or "": "official" if action == "use_official" else "original"}
+        )
+    elif issue.kind == "release_match":
+        if action.startswith("use:"):
+            await _use_ref(ctx, action[4:])
+        elif action == "manual" and isinstance(value, str):
+            await _use_ref(ctx, value)
+        elif action == "manual" and isinstance(value, dict):
+            ctx.release_patch.update(_check_release(ctx, value))
+        elif action == "manual" and value is not None:
+            raise PreviewError("Nieprawidłowy wybór wydania.")
+    elif issue.kind == "mismatch":
+        ctx.field_choices[issue.id.split(":", 1)[1]] = Source(action.split(":", 1)[1])
+    elif issue.kind == "collision":
+        ctx.collision_policy = action
+    elif issue.kind == "cover_low_res" and action == "choose":
+        if value is not None:
+            p.chosen_cover = _check_cover(p, value)
+            ctx.user_cover = True
+    issue.resolved = action
+
+
+async def _use_ref(ctx: _Ctx, ref: str) -> None:
+    """Use a release chosen by the user: a MusicBrainz MBID or a Deezer album id."""
+    p = ctx.preview
+    try:
+        if _MBID_RE.match(ref):
+            release = await musicbrainz.fetch_release(ref)
+            ctx.mb = release
+            p.sources[Source.MUSICBRAINZ] = _summary(release, ref)
+            p.match = MatchResult(
+                status=p.match.status if p.match.status != "pending" else "uncertain",
+                chosen=Source.MUSICBRAINZ,
+                candidates=p.match.candidates,
+                reasons=[*p.match.reasons, "Wydanie z MusicBrainz wybrane ręcznie."],
+            )
+        elif _DEEZER_ID_RE.match(ref):
+            release = await deezer.get_album(ref)
+            ctx.deezer, ctx.deezer_ref = release, ref
+            p.sources[Source.DEEZER] = _summary(release, ref)
+            p.source_status[Source.DEEZER] = "ok"
+        else:
+            raise PreviewError("Nieprawidłowy identyfikator wydania.")
+    except fetch.FetchError as exc:
+        raise PreviewError(exc.message_pl) from None
+
+
+# --------------------------------------------------------------------------- restore
+
+
+async def _ctx_for(preview_id: str) -> _Ctx:
+    ctx = _ctxs.get(preview_id)
+    if ctx is not None:
+        return ctx
+    p = await asyncio.to_thread(load_preview, preview_id)
+    if p is None:
+        raise PreviewNotFound(preview_id)
+    ctx = _restore(p)
+    _remember(ctx)
+    return ctx
+
+
+def _restore(p: Preview) -> _Ctx:
+    """Rebuild the working state of a stored preview (after a restart)."""
+    link = links.classify(p.url)
+    options = _default_options()
+    ext = next((Path(r.rel_path).suffix.lstrip(".") for r in p.paths.values()), "")
+    if ext in {f.value for f in Format}:
+        options["format"] = ext
+    ctx = _Ctx(preview=p, link=link, options=options, enrich_started=True)
+    ctx.collision_policy = options["collision_policy"]
+    for source, state in p.source_status.items():
+        if state == "pending":  # the work died with the old server process
+            p.source_status[source] = "error"
+    ytm = p.sources.get(Source.YTMUSIC) or {}
+    if link.kind is LinkKind.PLAYLIST:
+        ctx.playlist_tracks = copy.deepcopy(p.tracks)
+    elif link.kind is LinkKind.VIDEO:
+        video = (p.sources.get(Source.YOUTUBE) or {}).get("track")
+        ctx.video_track = _track_from_summary(video) if video else None
+        if ctx.video_track is not None:
+            ctx.video_track.origin = AudioOrigin.VIDEO
+        if ytm.get("track"):
+            official = _track_from_summary(ytm["track"])
+            official.key = ctx.video_track.key if ctx.video_track else official.key
+            if ctx.video_track and official.video_id != ctx.video_track.video_id:
+                official.original_video_id = ctx.video_track.video_id
+            ctx.official_track = official
+            ctx.official_release = _release_from_summary(ytm)
+        if p.tracks and p.tracks[0].origin is AudioOrigin.OFFICIAL:
+            ctx.version = "official"
+        if ctx.version == "official" and ctx.official_release is not None:
+            ctx.yt = ctx.official_release
+    else:
+        ctx.yt = _release_from_summary(ytm)
+    if ctx.yt is not None:
+        ctx.deezer = _release_from_summary(p.sources.get(Source.DEEZER))
+        ctx.mb = _release_from_summary(p.sources.get(Source.MUSICBRAINZ))
+        ctx.deezer_ref = (p.sources.get(Source.DEEZER) or {}).get("ref")
+    user = p.sources.get(Source.USER) or {}
+    ctx.release_patch = dict(user.get("release") or {})
+    ctx.user_cover = bool(user.get("cover"))
+    for t in p.tracks:
+        ctx.selected[t.key] = t.selected
+        if t.name_override:
+            ctx.names[t.key] = t.name_override
+    for issue in p.issues:
+        if issue.kind == "audio_match":
+            ctx.audio_reasons = []
+        if issue.resolved is None:
+            continue
+        if issue.kind == "mismatch":
+            ctx.field_choices[issue.id.split(":", 1)[1]] = Source(issue.resolved.split(":", 1)[1])
+        elif issue.kind == "collision":
+            ctx.collision_policy = issue.resolved
+    ctx.settled.set()
+    return ctx
