@@ -1,0 +1,152 @@
+"""Deezer client on recorded responses (tests/fixtures/deezer, see tests/record/deezer.py)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app import db, fetch
+from app.metadata import deezer
+from app.models import Source
+
+FIXTURES = Path(__file__).parent / "fixtures" / "deezer"
+SEARCHES = {
+    ("Pink Floyd", "The Wall"): "search_the_wall",
+    ("Radiohead", "OK Computer"): "search_ok_computer",
+    ("Various Artists", "Shrek 2"): "search_shrek_2",
+    ("Nobody", "Nothing"): "search_empty",
+}
+
+
+def _load(name: str) -> Any:
+    return json.loads((FIXTURES / f"{name}.json").read_text("utf-8"))
+
+
+class FakeDeezer:
+    """Stands in for fetch.get_json: answers from fixtures and counts requests."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict | None]] = []
+        self.overrides: dict[str, Any] = {}
+
+    async def get_json(self, url: str, *, params=None, kind="metadata", headers=None) -> Any:
+        self.calls.append((url, params))
+        if url in self.overrides:
+            return self.overrides[url]
+        if url == deezer.SEARCH_URL:
+            for (artist, album), name in SEARCHES.items():
+                if params == deezer.search_params(artist, album):
+                    return _load(name)
+            return _load("search_empty")
+        prefix = f"{deezer.API}/album/"
+        assert url.startswith(prefix), url
+        rest = url[len(prefix) :]
+        if rest.endswith("/tracks"):
+            assert params == deezer.TRACKS_PARAMS
+            return _load(f"album_{rest.removesuffix('/tracks')}_tracks")
+        return _load(f"album_{rest}")
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch) -> FakeDeezer:
+    fake = FakeDeezer()
+    monkeypatch.setattr(fetch, "get_json", fake.get_json)
+    return fake
+
+
+def test_two_disc_album(fake: FakeDeezer) -> None:
+    release = asyncio.run(deezer.find_album("Pink Floyd", "The Wall", 26))
+    assert release is not None
+    assert release.album == "The Wall"
+    assert release.album_artist == "Pink Floyd"
+    assert release.release_year == 1979
+    assert release.total_tracks == 26
+    assert release.total_discs == 2
+    assert not release.compilation
+    assert release.cover_url and "1000x1000" in release.cover_url
+    assert len(release.tracks) == 26
+    first, last = release.tracks[0], release.tracks[-1]
+    assert (first.disc_number, first.track_number) == (1, 1)
+    assert first.title.startswith("In the Flesh")
+    assert first.duration_s == 198.0
+    assert first.video_id == "" and first.key.startswith("deezer:")
+    assert last.disc_number == 2
+    discs = [t.disc_number for t in release.tracks]
+    assert discs == sorted(discs) and discs.count(2) == 13
+    assert len(fake.calls) <= 3
+
+
+def test_single_disc_album_has_no_disc_numbers(fake: FakeDeezer) -> None:
+    release = asyncio.run(deezer.find_album("Radiohead", "OK Computer"))
+    assert release is not None
+    assert release.album == "OK Computer"
+    assert release.release_year == 1997
+    assert release.total_discs == 1
+    assert [t.track_number for t in release.tracks] == list(range(1, 13))
+    assert all(t.disc_number is None for t in release.tracks)
+    assert len(fake.calls) == 3
+
+
+def test_various_artists_is_compilation(fake: FakeDeezer) -> None:
+    found = asyncio.run(deezer.find_best("Various Artists", "Shrek 2", 14))
+    assert found is not None
+    candidate, release = found
+    assert candidate.ref == "15801622"
+    assert release.album_artist == "Various Artists"  # Deezer localises it ("Różni wykonawcy")
+    assert release.compilation
+    assert len({t.artist for t in release.tracks}) > 1
+    # Only the "(Original Motion Picture Soundtrack)" suffix differs from what we looked for.
+    assert candidate.differences == [
+        "inny tytuł albumu: „Shrek 2 (Original Motion Picture Soundtrack)”"
+    ]
+
+
+def test_search_ranks_exact_title_over_first_hit(fake: FakeDeezer) -> None:
+    candidates = asyncio.run(deezer.search_albums("Pink Floyd", "The Wall"))
+    assert candidates[0].album == "The Dark Side of the Moon"  # Deezer's own order
+    assert all(c.source is Source.DEEZER for c in candidates)
+    found = asyncio.run(deezer.find_best("Pink Floyd", "The Wall"))
+    assert found is not None and found[0].ref == "12114248"
+
+
+def test_no_results(fake: FakeDeezer) -> None:
+    assert asyncio.run(deezer.search_albums("Nobody", "Nothing")) == []
+    assert asyncio.run(deezer.find_album("Nobody", "Nothing")) is None
+    assert len(fake.calls) == 2  # one search each, no album requests
+
+
+def test_differences_in_polish(fake: FakeDeezer) -> None:
+    found = asyncio.run(deezer.find_best("Pink Floyd", "The Wall", 24))
+    assert found is not None
+    assert found[0].differences == ["2 utwory więcej"]
+    found = asyncio.run(deezer.find_best("Radiohead", "OK Computer", 17))
+    assert found is not None
+    assert found[0].differences == ["5 utworów mniej"]
+    assert found[0].total_discs == 1 and found[0].release_year == 1997
+
+
+def test_error_answer_raises_and_is_not_cached(
+    fake: FakeDeezer, database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = deezer.album_url("999")
+    fake.overrides[url] = {"error": {"type": "DataException", "message": "no data", "code": 800}}
+    key = fetch.cache_key("GET", url, None)
+    db.execute(
+        "INSERT INTO http_cache (key, kind, url, body, fetched_at, expires_at)"
+        " VALUES (?, 'metadata', ?, '{}', 0, 9e18)",
+        (key, url),
+    )
+    with pytest.raises(deezer.DeezerError) as info:
+        asyncio.run(deezer.get_album("999"))
+    assert info.value.status == 404
+    assert db.query_one("SELECT 1 FROM http_cache WHERE key = ?", (key,)) is None
+
+
+def test_bad_album_id_is_rejected(fake: FakeDeezer) -> None:
+    with pytest.raises(deezer.DeezerError):
+        asyncio.run(deezer.get_album("../user/me"))
+    assert fake.calls == []
