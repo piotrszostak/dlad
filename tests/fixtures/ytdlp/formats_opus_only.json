@@ -1,0 +1,14 @@
+{
+  "_note": "Hand-made on the pattern of a yt-dlp 2026.12.06 YouTube Music info JSON: opus audio only (no m4a).",
+  "id": "opusOnly001",
+  "title": "Example track with opus audio only",
+  "extractor_key": "Youtube",
+  "duration": 241,
+  "_format_sort_fields": ["quality", "res", "fps", "hdr:12", "source", "vcodec", "channels", "acodec", "lang", "proto"],
+  "formats": [
+    {"format_id": "249", "format_note": "low", "ext": "webm", "acodec": "opus", "vcodec": "none", "abr": 50.9, "asr": 48000, "audio_channels": 2, "audio_ext": "webm", "video_ext": "none", "protocol": "https", "quality": 1, "url": "https://rr3---sn-example.googlevideo.com/videoplayback?id=o-CCC&itag=249"},
+    {"format_id": "250", "format_note": "low", "ext": "webm", "acodec": "opus", "vcodec": "none", "abr": 66.3, "asr": 48000, "audio_channels": 2, "audio_ext": "webm", "video_ext": "none", "protocol": "https", "quality": 2, "url": "https://rr3---sn-example.googlevideo.com/videoplayback?id=o-CCC&itag=250"},
+    {"format_id": "251", "format_note": "medium", "ext": "webm", "acodec": "opus", "vcodec": "none", "abr": 131.0, "asr": 48000, "audio_channels": 2, "audio_ext": "webm", "video_ext": "none", "protocol": "https", "quality": 3, "url": "https://rr3---sn-example.googlevideo.com/videoplayback?id=o-CCC&itag=251"},
+    {"format_id": "247", "format_note": "720p", "ext": "webm", "acodec": "none", "vcodec": "vp9", "width": 1280, "height": 720, "fps": 30, "audio_ext": "none", "video_ext": "webm", "protocol": "https", "quality": 9, "url": "https://rr3---sn-example.googlevideo.com/videoplayback?id=o-CCC&itag=247"}
+  ]
+}

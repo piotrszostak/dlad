@@ -1,0 +1,20 @@
+{
+  "_note": "Hand-made on the pattern of a yt-dlp 2026.12.06 YouTube info JSON (format list only, URLs shortened).",
+  "id": "dQw4w9WgXcQ",
+  "title": "Example song (Official Audio)",
+  "extractor_key": "Youtube",
+  "duration": 213,
+  "_format_sort_fields": ["quality", "res", "fps", "hdr:12", "source", "vcodec", "channels", "acodec", "lang", "proto"],
+  "formats": [
+    {"format_id": "249", "format_note": "low", "ext": "webm", "acodec": "opus", "vcodec": "none", "abr": 52.4, "asr": 48000, "audio_channels": 2, "audio_ext": "webm", "video_ext": "none", "protocol": "https", "quality": 1, "filesize": 1392011, "url": "https://rr1---sn-example.googlevideo.com/videoplayback?expire=1765300000&id=o-AAA&itag=249&sig=SECRET"},
+    {"format_id": "250", "format_note": "low", "ext": "webm", "acodec": "opus", "vcodec": "none", "abr": 68.1, "asr": 48000, "audio_channels": 2, "audio_ext": "webm", "video_ext": "none", "protocol": "https", "quality": 2, "filesize": 1810220, "url": "https://rr1---sn-example.googlevideo.com/videoplayback?expire=1765300000&id=o-AAA&itag=250&sig=SECRET"},
+    {"format_id": "139", "format_note": "low", "ext": "m4a", "acodec": "mp4a.40.5", "vcodec": "none", "abr": 48.8, "asr": 22050, "audio_channels": 2, "audio_ext": "m4a", "video_ext": "none", "protocol": "https", "quality": 1, "container": "m4a_dash", "filesize": 1301200, "url": "https://rr1---sn-example.googlevideo.com/videoplayback?expire=1765300000&id=o-AAA&itag=139&sig=SECRET"},
+    {"format_id": "140", "format_note": "medium", "ext": "m4a", "acodec": "mp4a.40.2", "vcodec": "none", "abr": 129.5, "asr": 44100, "audio_channels": 2, "audio_ext": "m4a", "video_ext": "none", "protocol": "https", "quality": 3, "container": "m4a_dash", "filesize": 3450810, "url": "https://rr1---sn-example.googlevideo.com/videoplayback?expire=1765300000&id=o-AAA&itag=140&sig=SECRET"},
+    {"format_id": "251", "format_note": "medium", "ext": "webm", "acodec": "opus", "vcodec": "none", "abr": 134.2, "asr": 48000, "audio_channels": 2, "audio_ext": "webm", "video_ext": "none", "protocol": "https", "quality": 3, "filesize": 3571204, "url": "https://rr1---sn-example.googlevideo.com/videoplayback?expire=1765300000&id=o-AAA&itag=251&sig=SECRET"},
+    {"format_id": "160", "format_note": "144p", "ext": "mp4", "acodec": "none", "vcodec": "avc1.4d400c", "width": 256, "height": 144, "fps": 25, "audio_ext": "none", "video_ext": "mp4", "protocol": "https", "quality": 5, "url": "https://rr1---sn-example.googlevideo.com/videoplayback?id=o-AAA&itag=160"},
+    {"format_id": "18", "format_note": "360p", "ext": "mp4", "acodec": "mp4a.40.2", "vcodec": "avc1.42001E", "width": 640, "height": 360, "fps": 25, "asr": 44100, "audio_channels": 2, "audio_ext": "none", "video_ext": "mp4", "protocol": "https", "quality": 7, "url": "https://rr1---sn-example.googlevideo.com/videoplayback?id=o-AAA&itag=18"},
+    {"format_id": "243", "format_note": "360p", "ext": "webm", "acodec": "none", "vcodec": "vp9", "width": 640, "height": 360, "fps": 25, "audio_ext": "none", "video_ext": "webm", "protocol": "https", "quality": 7, "url": "https://rr1---sn-example.googlevideo.com/videoplayback?id=o-AAA&itag=243"},
+    {"format_id": "137", "format_note": "1080p", "ext": "mp4", "acodec": "none", "vcodec": "avc1.640028", "width": 1920, "height": 1080, "fps": 25, "audio_ext": "none", "video_ext": "mp4", "protocol": "https", "quality": 10, "url": "https://rr1---sn-example.googlevideo.com/videoplayback?id=o-AAA&itag=137"},
+    {"format_id": "248", "format_note": "1080p", "ext": "webm", "acodec": "none", "vcodec": "vp9", "width": 1920, "height": 1080, "fps": 25, "audio_ext": "none", "video_ext": "webm", "protocol": "https", "quality": 10, "url": "https://rr1---sn-example.googlevideo.com/videoplayback?id=o-AAA&itag=248"}
+  ]
+}
