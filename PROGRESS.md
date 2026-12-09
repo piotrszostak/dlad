@@ -19,6 +19,7 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
 | T11 Deezer i okładki | gotowe (scalone) |
 | T12 MusicBrainz | gotowe (scalone) |
 | T09 Pobieranie yt-dlp | gotowe (scalone) |
+| T10 YouTube Music i linki | gotowe (scalone) |
 
 ## T00 Szkielet i kontrakty — gotowe
 - Zrobione: struktura z `PROMPT.md`, `pyproject.toml`, `models.py` (kontrakty 4.1 + serializacja `to_dict`/`from_dict`), `config.py` (XDG, TOML), `db.py` (WAL, migracje, `PRAGMA user_version`), `001_core.sql`, atrapy modułów z sygnaturami, atrapy routerów (501), `main.py` z automatyczną rejestracją routerów i hookami `startup`/`shutdown`, szkielet `static/` z mechanizmem z 4.8, `conftest.py` (izolowane XDG, `database`, `sine_files`), `test_isolation.py`.
@@ -181,3 +182,25 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
 - Odchylenia od specyfikacji i dlaczego: `classify_error` ma dodatkowy opcjonalny argument `warnings` (brak Deno to w yt-dlp tylko ostrzeżenie, a błąd, który po nim przychodzi, to „Requested format is not available”); sygnatura z kontraktu działa bez zmian. `reencoded` jest `true` także dla mp3 (kodek źródła nigdy nie jest mp3), ale zdarzenie `log` o kodowaniu wysyłane jest tylko dla opus i m4a, bo dla mp3 kodowanie jest oczekiwane. Błąd ścieżki `tmp_dir`/`cache_dir` poza dozwolonymi folderami → kod `folder_denied`. Fixtures list formatów przygotowane ręcznie na wzór danych yt-dlp (bez sieci); skrypt `tests/record/ytdlp.py` pozwala je nagrać.
 - Otwarte sprawy / potrzeby od innych zadań: Świeżość `info_path` liczona z czasu modyfikacji pliku (kilka sekund po `fetched_at`). `ydl_extra` jest dodatkowo filtrowane w procesie roboczym (zakazane klucze odrzucane), ale białą listę z kontrolą typów musi i tak zapewnić strona serwera (ustawienia). T19: SponsorBlock dopisuje postprocesory w oznaczonej sekcji przed `FFmpegExtractAudio`.
 - Jak sprawdzić ręcznie: w procesie roboczym `pool.run("download_track", {...format: "opus"...})` dla linku YouTube Music → w `tmp_dir` jeden plik `.opus`, `reencoded: false`; z `format: "mp3"` → `.mp3` V0; bez ffmpeg w PATH → błąd `no_ffmpeg` z polskim komunikatem.
+
+## T10 YouTube Music: rozpoznawanie linków, podgląd albumu, oficjalne audio — gotowe
+- Zrobione:
+  - `app/links.py`: `classify` dla `youtube.com`, `www.`, `m.`, `music.youtube.com`, `youtu.be`; odrzuca obce domeny, inne porty, `user@host`, schematy inne niż http(s) (polski komunikat w `LinkError.message_pl`). Typy: album YT Music (`browse/MPREb_…`, `list=OLAK5uy_…` także na youtube.com), playlista (`list=PL…/RD…/…`, `watch?list=` bez `v=`, `browse/VL…`), film (`watch?v=`, `youtu.be/`, `shorts/`, `live/`, `embed/`, music watch), kanał (`/channel/UC…`, `/@handle`, `/c/…`, `/user/…`, `music.youtube.com/channel/…`, `browse/UC…`, z opcjonalną zakładką typu `/videos`). Znormalizowany URL bez `si=`, `t=`, `index=` itd. Identyfikatory sprawdzane wyrażeniami regularnymi.
+  - `app/metadata/ytmusic.py`: `album()` (browse id albo OLAK → `get_album_browse_id`) → `ReleaseMeta` z utworami OFFICIAL, numerami, długościami, rokiem, okładką w największym rozmiarze; wykonawca albumu = pierwszy z listy, „Various Artists” + `compilation` dla składanek (także gdy album nie ma wykonawcy, a utwory mają różnych). `find_official()`: wyszukiwanie `filter="songs"`, dopasowanie wykonawcy (wielkość liter, diakrytyki, „feat.”, „, ”, „&”, przyrostki „- Topic”/„VEVO”), tytułu (bez nawiasów, „feat.”, „- Remastered”) i długości ±3 s; odrzuca live/unplugged, remix, sped up/slowed/nightcore, cover/tribute, karaoke, instrumental, acoustic, demo i lyric video, chyba że są w oryginalnym tytule. `track_release()`: `get_watch_playlist` → album (też z `counterpart`) → `get_album`; dla teledysków bez albumu zapasowe wyszukanie utworu (wykonawca i tytuł muszą się zgadzać). `max_thumbnail_url()`. Wywołania ytmusicapi w `asyncio.to_thread`, wyniki w tabeli `http_cache` (metadane 30 dni, wyszukiwanie 1 dzień). Błędy ytmusicapi → `YTMusicError(message_pl)`.
+  - Fixtures nagrane raz skryptem `tests/record/ytmusic.py` (OK Computer, Revival z gośćmi, składanka „90s Hits / Top 100 Songs”, wyszukiwanie „Nirvana Come As You Are”, watch playlist teledysku); dwa ręczne na wzór prawdziwych: wyszukiwanie „Eminem Walk On Water” (wersje live, sped up, remix, cover) i watch playlist utworu z albumem.
+- Odchylenia od specyfikacji i dlaczego:
+  - `watch?v=X&list=PL…` → film (obecność `v=` decyduje); `playlist_id` zostaje w `ParsedLink` jako informacja.
+  - Kanały `/c/<nazwa>` i `/user/<nazwa>` mają `channel_id` = `"c/<nazwa>"` / `"user/<nazwa>"` (kontrakt przewiduje tylko UC… i @handle).
+  - Okładka: parametr rozmiaru przepisywany na `=w3000-h3000` (reszta parametrów bez zmian). Sprawdzone 2026-12-09: serwer zwraca oryginał (1400×1400), nie powiększa; `w1200` dałoby mniej niż oryginał.
+  - Zasada wersji jest symetryczna: oryginał z „(Live)” wymaga wyniku live (studyjny jest pomijany). Wyjątek: „lyrics” w oryginale nie wymaga lyric video.
+  - YouTube Music nie podaje podziału na płyty: `total_discs = 1`, `disc_number = None` (podział dokłada Deezer/MusicBrainz).
+  - `track_release()` zwraca `ReleaseMeta` z `tracks` zawierającym tylko ten jeden utwór (z jego numerem), żeby podgląd długiej playlisty nie niósł całych albumów.
+  - `find_official()` nie zna ID wklejonego filmu, więc `original_video_id` ustawia wywołujący (T14). Brak długości wejściowej daje `uncertain`. Błąd sieci → `not_found` z powodem „YouTube Music nie odpowiedział poprawnie.”.
+- Otwarte sprawy / potrzeby od innych zadań:
+  - Pamięć podręczna: `ytmusic.py` używa `fetch.cache_key`, `fetch._cache_get` i `fetch._cache_put` (prywatne funkcje T02) z kluczem `ytmusicapi:<metoda>`. Przydałoby się publiczne API pamięci podręcznej w `app/fetch.py` (np. `cache_get_json`/`cache_put_json`) — decyzja koordynatora.
+  - Wyjątek `YTMusicError` (z `message_pl`) nie jest w kontrakcie; T14 powinien go łapać przy `album()`.
+  - Testy w `tests/test_ytmusic.py` podmieniają klienta przez `ytmusic.set_client(...)`.
+- Jak sprawdzić ręcznie:
+  - `python -c "from app.links import classify; print(classify('https://youtu.be/dQw4w9WgXcQ?si=x'))"`
+  - Z siecią: `python -c "import asyncio; from app import db; db.init(); from app.links import classify; from app.metadata import ytmusic; print(asyncio.run(ytmusic.album(classify('https://music.youtube.com/browse/MPREb_yXhSI4FCUo6'))).album)"`
+  - Ponowne nagranie fixtures: `python tests/record/ytmusic.py` (nadpisuje tylko pliki nagrywane, ręczne zostają).
