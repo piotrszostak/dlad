@@ -320,14 +320,14 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
   - `library.find_duplicate` to wciąż atrapa; T14 używa własnego zapytania SQL.
 - Jak sprawdzić ręcznie: wkleić link albumu YT Music i obserwować SSE `preview:<id>`; prawdziwe pomiary (świeża pamięć podręczna): OK Computer — pierwszy podgląd 0,95 s, Deezer 1,4 s, MusicBrainz 6,4 s; film „Don't You (Forget About Me)” — pierwszy podgląd 3,7 s (pełna ekstrakcja), oficjalne audio 5,1 s, MB 7,9 s.
 
-## T17 Integracja M2 — częściowo (ścieżka M2 działa, czeka na pokaz)
+## T17 Integracja M2 — gotowe
 - Zrobione: CLI przez `preview.create_preview` + `wait_settled` (album, playlista, film; kanał i duplikat → kod 2); tolerancja długości MB i łączenia: max(3 s, 2%) (karta użytkownika); teledyski w albumach YT Music (videoType ≠ ATV) zastępowane oficjalnym audio, niepewne → sprawa `audio_match:<klucz>`; Deezer: zwykłe wyszukiwanie, gdy filtr `artist:` nic nie zwraca (Eminem – Revival); nagłówek karty pojedynczego filmu; `TESTY_RECZNE.md` (M1, M2).
 - Sprawdzone na prawdziwej sieci: OK Computer (CLI i UI, MB pewne, 3 teledyski → oficjalne audio, równa głośność), Revival (UI, 19/19, Deezer ok), teledysk Paranoid Android („Do sprawdzenia” → oficjalne audio → automatyczne pobranie), „Pobieraj od razu” bez spraw, tagi tylko podstawowe.
-- Odchylenia: `PROMPT.md` jest tylko do odczytu, nowa tolerancja zapisana w `docs/decyzje.md`.
+- Pokaz M2 (2026-12-10): uwagi użytkownika do wyglądu wprowadzone (zestawy ukryte, „Pobieraj bez klikania”, ikony i dymki „i”, układ na telefonie); kroki M2 1–5 przechodzą na prawdziwej sieci w świeżej bibliotece próbnej. Poprawki z pokazu: licznik w Kolejce liczy pobrane utwory (podczas tagowania „19 / 19”, nie „0 / 19”); utwór z archiwum z innego folderu (singiel pobrany przed albumem) kopiowany do albumu zamiast pomijany; krótsza podpowiedź w polu linków.
+- Odchylenia: `PROMPT.md` jest tylko do odczytu; zmiany reguł (tolerancja, zestawy, „Start automatyczny”, kopia z archiwum) zapisane w `docs/decyzje.md`.
 - Otwarte sprawy:
   - Oficjalne audio z teledysku bierze album z `track_release`; dla Paranoid Android wyszedł singiel (6 utw.) zamiast OK Computer — preferować album.
   - Pliki statyczne bez `Cache-Control`: po aktualizacji przeglądarka trzyma stary JS (T24/T08).
   - ReplayGain mierzy każdy plik 3 razy, po kolei (~50 s na 19 utworów); szczyt albumu można wziąć z pomiarów utworów (T06).
-  - Licznik w Kolejce pokazuje „0 / 19” w trakcie tagowania, choć wszystko pobrane.
   - Próg ±3 s dla teledysk → oficjalne audio (`ytmusic.py`) zostaje; Paranoid Android różni się o 5 s, więc pyta.
 - Jak sprawdzić ręcznie: `TESTY_RECZNE.md`.

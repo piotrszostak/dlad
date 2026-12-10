@@ -642,7 +642,7 @@ function render(container) {
   state.auto = localStorage.getItem(AUTO_KEY) === '1';
   const textarea = el('textarea', {
     class: 'input links',
-    attrs: { rows: 2, placeholder: 'Wklej link do albumu, playlisty albo filmu z YouTube (kilka linków: jeden w linii)', 'aria-label': 'Linki', spellcheck: 'false' },
+    attrs: { rows: 2, placeholder: 'Wklej link z YouTube albo YouTube Music', 'aria-label': 'Linki', spellcheck: 'false' },
   });
   textarea.addEventListener('paste', () => setTimeout(() => submitLinks(textarea), 0));
   textarea.addEventListener('keydown', (e) => {
@@ -656,7 +656,8 @@ function render(container) {
   linkArea = el('div', { class: 'link-slot' });
   listEl = el('div', { class: 'previews empty' },
     el('div', { class: 'empty-note faint' }, icon('download', 'icon big'),
-      el('p', { text: 'Wklej link, a podgląd pojawi się tutaj.' })));
+      el('p', { text: 'Wklej link, a podgląd pojawi się tutaj.' }),
+      el('p', { class: 'small', text: 'Album, playlista albo film. Kilka linków naraz: każdy w osobnej linii.' })));
   optionsEl = el('aside', { class: 'options', attrs: { 'aria-label': 'Opcje pobierania' } });
   container.append(
     el('div', { class: 'dl-layout' },
