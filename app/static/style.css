@@ -200,6 +200,57 @@ input, textarea, button { font: inherit; color: inherit; }
 
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* Phone: sidebar as a drawer behind the top bar's menu button */
+.topbar, .nav-backdrop { display: none; }
+@media (max-width: 640px) {
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    padding: 6px 12px;
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .menu-btn { min-width: 44px; min-height: 44px; }
+  .topbar-title { font-weight: 600; }
+  #sidebar {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: 0;
+    z-index: 40;
+    width: min(240px, 80vw);
+    height: 100dvh;
+    align-items: stretch;
+    padding: 16px 12px;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.22s ease-out, visibility 0s linear 0.22s;
+  }
+  .nav-open #sidebar { transform: none; visibility: visible; transition: transform 0.22s ease-out; }
+  #sidebar .brand { padding-inline-start: 12px; }
+  #sidebar .nav-link {
+    flex-direction: row;
+    gap: 14px;
+    width: auto;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 0.95rem;
+  }
+  .nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: rgb(0 0 0 / 0.5);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s;
+  }
+  .nav-open .nav-backdrop { opacity: 1; pointer-events: auto; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* ui.info(): "i" button with an explanation unfolding below. */

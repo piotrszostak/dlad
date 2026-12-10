@@ -21,6 +21,39 @@ const banner = document.getElementById('banner');
 const navLinks = new Map();
 const screenEls = new Map();
 let queueBadge = null;
+let menuBadge = null;
+let menuBtn = null;
+
+// == Phone: the sidebar becomes a drawer opened from the top bar (docs/decyzje.md 2026-12-10) ==
+const phone = window.matchMedia('(max-width: 640px)');
+
+function setDrawer(open, { focus = false } = {}) {
+  const isOpen = open && phone.matches;
+  document.body.classList.toggle('nav-open', isOpen);
+  menuBtn.setAttribute('aria-expanded', String(isOpen));
+  sidebar.inert = phone.matches && !isOpen;
+  if (isOpen && focus) (sidebar.querySelector('.nav-link.active') || sidebar.querySelector('.nav-link'))?.focus();
+  if (!isOpen && focus) menuBtn.focus();
+}
+
+function buildTopbar() {
+  menuBadge = ui.el('span', { class: 'badge hidden' });
+  menuBtn = ui.el('button', {
+    class: 'btn ghost icon-only menu-btn',
+    attrs: { type: 'button', 'aria-label': 'Menu', title: 'Menu', 'aria-controls': 'sidebar', 'aria-expanded': 'false' },
+  }, ui.el('span', { class: 'nav-icon' }, ui.icon('menu'), menuBadge));
+  menuBtn.addEventListener('click', () => setDrawer(!document.body.classList.contains('nav-open'), { focus: true }));
+  document.getElementById('main').prepend(ui.el('header', { class: 'topbar' }, menuBtn, ui.el('span', { class: 'topbar-title', text: 'dlad' })));
+  const backdrop = ui.el('div', { class: 'nav-backdrop' });
+  backdrop.addEventListener('click', () => setDrawer(false));
+  document.body.append(backdrop);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.body.classList.contains('nav-open')) setDrawer(false, { focus: true });
+  });
+  sidebar.addEventListener('click', (e) => { if (e.target.closest('.nav-link')) setDrawer(false); });
+  phone.addEventListener('change', () => setDrawer(false));
+  setDrawer(false);
+}
 
 function buildSidebar() {
   const list = ui.el('ul', { class: 'nav' });
@@ -81,6 +114,8 @@ function setQueueCount(status) {
   const n = (Number(status.active) || 0) + (Number(status.queued) || 0);
   queueBadge.textContent = n > 99 ? '99+' : String(n);
   queueBadge.classList.toggle('hidden', n === 0);
+  menuBadge.textContent = queueBadge.textContent;
+  menuBadge.classList.toggle('hidden', n === 0);
   navLinks.get('queue').setAttribute('title', n ? `Zadania w toku: ${n}` : 'Kolejka');
 }
 
@@ -100,6 +135,7 @@ function isMissingModule(err) {
 }
 
 buildSidebar();
+buildTopbar();
 await Promise.all(MODULES.map(async (name) => {
   try {
     loaded[name] = await import(`./${name}.js`);
