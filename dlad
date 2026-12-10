@@ -2,10 +2,10 @@
 # dlad: the single entry point for installing and running the dlad web app.
 #
 # Native mode: Python venv in the data folder, systemd user service.
-# Container mode: implemented in T23 (only the dispatch skeleton exists here).
+# Container mode: Docker or Podman with packaging/compose.yaml (section "container").
 #
-# External programs (systemctl, journalctl, xdg-open, python3, ffmpeg, deno)
-# are looked up through PATH so tests can replace them with stubs.
+# External programs (systemctl, journalctl, xdg-open, python3, ffmpeg, deno,
+# docker, podman) are looked up through PATH so tests can replace them with stubs.
 
 set -euo pipefail
 shopt -u patsub_replacement 2>/dev/null || true
@@ -408,7 +408,7 @@ require_installed() {
 
 restart_app() {
 	if [[ $cfg_mode == container ]]; then
-		warn "Restart kontenera: jeszcze niedostępne. Zmiana zadziała po ponownym uruchomieniu aplikacji."
+		ctr_restart
 		return 0
 	fi
 	if service_active; then
@@ -428,19 +428,399 @@ link_command() {
 	fi
 }
 
+# ---------------------------------------------------------------- container (T23)
+#
+# Docker or Podman with one compose.yaml. The engine is stored in config.toml
+# (container_engine), autostart as container_restart; both are extra keys the
+# app ignores. The generated compose.override.yaml (in the config folder) adds
+# the folders from `dlad folder add` and the restart policy.
+#
+# Sources checked 2026-12-10:
+# - rootless Docker shows "rootless" in Security Options of `docker info`:
+#   https://docs.docker.com/engine/security/rootless/ ; the field is printed
+#   with --format '{{json .SecurityOptions}}' (Go template,
+#   https://docs.docker.com/reference/cli/docker/system/info/).
+# - rootless Podman: `podman info -f '{{.Host.Security.Rootless}}'` prints true
+#   (https://docs.podman.io/en/latest/markdown/podman-info.1.html).
+# - `podman compose` passes options and arguments to docker-compose or
+#   podman-compose (https://docs.podman.io/en/latest/markdown/podman-compose.1.html);
+#   only options both providers accept are used: -p, -f, build --no-cache,
+#   up -d, up --force-recreate, down, logs -f --tail.
+
+readonly COMPOSE_FILE="$PROJECT_DIR/packaging/compose.yaml"
+readonly OVERRIDE_FILE="$CONFIG_DIR/compose.override.yaml"
+readonly CONTAINER_NAME="dlad"
+readonly IMAGE_NAME="dlad:local"
+
+engine=""
+PUID="" PGID=""
+ctr_rootless=0
+
+# Extra config keys (kept in cfg_other as `key = "value"` lines).
+cfg_extra_get() {
+	local line
+	for line in "${cfg_other[@]}"; do
+		if [[ $line =~ ^[[:space:]]*$1[[:space:]]*=(.*)$ ]]; then
+			toml_parse_strings "${BASH_REMATCH[1]}"
+			((${#toml_values[@]})) && printf '%s' "${toml_values[0]}"
+			return 0
+		fi
+	done
+}
+
+cfg_extra_set() {
+	# The new line goes before the first [table], so it stays a top-level key.
+	local -a kept=()
+	local line added=0 entry
+	entry="$1 = $(toml_quote "$2")"
+	for line in "${cfg_other[@]}"; do
+		[[ $line =~ ^[[:space:]]*$1[[:space:]]*= ]] && continue
+		if ((!added)) && [[ $line =~ ^[[:space:]]*\[ ]]; then
+			kept+=("$entry")
+			added=1
+		fi
+		kept+=("$line")
+	done
+	((added)) || kept+=("$entry")
+	cfg_other=("${kept[@]}")
+}
+
+# podman-docker installs a `docker` command that is really Podman.
+docker_is_podman() { [[ $(docker --version 2>/dev/null || true) == *[Pp]odman* ]]; }
+
+engine_detect() {
+	local stored
+	stored=$(cfg_extra_get container_engine)
+	if [[ -n ${DLAD_ENGINE-} ]]; then
+		engine=$DLAD_ENGINE
+	elif [[ -n $stored ]] && has "$stored"; then
+		engine=$stored
+	elif has docker && ! docker_is_podman; then
+		engine=docker
+	elif has podman; then
+		engine=podman
+	else
+		die "Nie znaleziono Dockera ani Podmana. Zainstaluj jeden z nich (np. sudo pacman -S --needed podman podman-compose) albo użyj: dlad install native"
+	fi
+	case $engine in
+	docker | podman) has "$engine" || die "Nie znaleziono polecenia $engine." ;;
+	*) die "Nieznany silnik kontenerów: $engine (dozwolone: docker, podman)." ;;
+	esac
+}
+
+# Sets PUID/PGID: rootful Docker = your ids; rootless Docker and Podman = 0:0
+# (root in such a container is your own user on the host).
+engine_ids() {
+	local out
+	if ((EUID == 0)); then
+		[[ $engine == podman ]] && die "Podman uruchamiany przez sudo (jako root) nie jest obsługiwany. Uruchom dlad jako zwykły użytkownik."
+		die "Nie uruchamiaj dlad przez sudo. Uruchom go jako zwykły użytkownik (w grupie docker albo z Dockerem bez roota)."
+	fi
+	if [[ $engine == docker ]]; then
+		out=$(docker info --format '{{json .SecurityOptions}}' 2>/dev/null) ||
+			die "Docker nie odpowiada. Sprawdź, czy działa usługa docker.service i czy należysz do grupy docker (albo używasz Dockera bez roota)."
+		if [[ $out == *rootless* ]]; then
+			ctr_rootless=1 PUID=0 PGID=0
+		else
+			ctr_rootless=0 PUID=$(id -u) PGID=$(id -g)
+		fi
+	else
+		out=$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null) ||
+			die "Podman nie odpowiada (podman info zakończone błędem)."
+		[[ $out == true ]] || die "Podman z uprawnieniami roota nie jest obsługiwany. Uruchom dlad jako zwykły użytkownik (Podman bez roota)."
+		ctr_rootless=1 PUID=0 PGID=0
+	fi
+}
+
+ctr_setup() {
+	engine_detect
+	engine_ids
+}
+
+# Folders that exist now (an unplugged USB stick must not stop the container).
+ctr_present_folders() {
+	local folder
+	for folder in "${cfg_folders[@]}"; do
+		if [[ -d $folder ]]; then
+			printf '%s\n' "$folder"
+		else
+			warn "Folder $folder nie istnieje (odłączony?); kontener go nie zobaczy."
+		fi
+	done
+}
+
+# Double-quoted YAML string; "$" doubled because compose interpolates it.
+yaml_quote() {
+	local s=$1
+	s=${s//\\/\\\\}
+	s=${s//\"/\\\"}
+	s=${s//\$/\$\$}
+	printf '"%s"' "$s"
+}
+
+render_override() {
+	local restart folder
+	local -a present=()
+	restart=$(cfg_extra_get container_restart)
+	[[ $restart == always ]] || restart="no"
+	mapfile -t present < <(ctr_present_folders)
+	printf '# dlad: plik generowany przez skrypt dlad (folder add/remove, autostart). Nie edytuj.\n'
+	printf 'services:\n'
+	printf '  dlad:\n'
+	printf '    restart: "%s"\n' "$restart"
+	if ((${#present[@]})); then
+		printf '    volumes:\n'
+		for folder in "${present[@]}"; do
+			printf '      - type: bind\n'
+			printf '        source: %s\n' "$(yaml_quote "$folder")"
+			printf '        target: %s\n' "$(yaml_quote "$folder")"
+		done
+	fi
+}
+
+write_override() {
+	mkdir -p -- "$CONFIG_DIR"
+	local tmp
+	tmp=$(mktemp -- "$CONFIG_DIR/.compose.override.yaml.XXXXXX")
+	render_override >"$tmp"
+	mv -f -- "$tmp" "$OVERRIDE_FILE"
+}
+
+compose() {
+	local -a files=(-f "$COMPOSE_FILE")
+	[[ -f $OVERRIDE_FILE ]] && files+=(-f "$OVERRIDE_FILE")
+	PUID=$PUID PGID=$PGID DLAD_PORT=$cfg_port \
+		DLAD_DATA_HOME=$DATA_HOME DLAD_CONFIG_HOME=$CONFIG_HOME \
+		DLAD_DATA_DIR=$DATA_DIR DLAD_CONFIG_DIR=$CONFIG_DIR DLAD_LIBRARY=$cfg_library \
+		"$engine" compose -p dlad "${files[@]}" "$@"
+}
+
+ctr_running() {
+	[[ $("$engine" container inspect --format '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null || true) == true ]]
+}
+
+# Bind mount sources must exist, or the engine creates them owned by root.
+ctr_prepare_dirs() {
+	mkdir -p -- "$DATA_DIR" "$CONFIG_DIR"
+	[[ -d $cfg_library ]] || die "Folder biblioteki nie istnieje: $cfg_library"
+}
+
+ctr_require() {
+	require_config
+	[[ -f $OVERRIDE_FILE ]] || die "dlad nie jest zainstalowany w kontenerze. Uruchom: dlad install container"
+	ctr_setup
+}
+
+ctr_restart() {
+	ctr_setup
+	write_override
+	if ctr_running; then
+		info "Uruchamiam kontener ponownie, żeby wczytać nową listę folderów…"
+		compose up -d --force-recreate || die "Nie udało się uruchomić kontenera ponownie."
+	fi
+}
+
+ctr_stop_native() {
+	[[ -f $UNIT_FILE ]] || return 0
+	info "Wyłączam usługę trybu natywnego ($SERVICE), żeby nie zajmowała portu…"
+	user_systemctl disable --now "$SERVICE" >/dev/null 2>&1 || warn "Nie udało się wyłączyć $SERVICE."
+}
+
+ctr_install() {
+	ctr_setup
+	"$engine" compose version >/dev/null 2>&1 ||
+		die "Brak polecenia \"$engine compose\". Zainstaluj docker-compose albo podman-compose."
+	config_load
+	ask_install_settings
+	cfg_mode="container"
+	cfg_extra_set container_engine "$engine"
+	config_save
+	info "Zapisano konfigurację: $CONFIG_FILE (silnik: $engine$( ((ctr_rootless)) && printf ', bez roota'))"
+	ctr_prepare_dirs
+	write_override
+	ctr_stop_native
+	info "Buduję obraz kontenera (to potrwa kilka minut)…"
+	compose build || die "Budowanie obrazu nie powiodło się."
+	link_command
+	printf '\n%sGotowe.%s Uruchom aplikację: dlad up\n' "$C_OK" "$C_OFF"
+	info "Start razem z sesją: dlad autostart on"
+}
+
+ctr_up() {
+	ctr_require
+	ctr_prepare_dirs
+	write_override
+	compose up -d || die "Nie udało się uruchomić kontenera. Zobacz: dlad logs"
+	open_app
+}
+
+ctr_down() {
+	ctr_require
+	compose down || die "Nie udało się zatrzymać kontenera."
+	info "dlad zatrzymany."
+}
+
+ctr_logs() {
+	ctr_require
+	if (($#)); then
+		compose logs "$@"
+	else
+		compose logs -f --tail 200
+	fi
+}
+
+ctr_update() {
+	ctr_require
+	ctr_prepare_dirs
+	write_override
+	info "Przebudowuję obraz z najnowszym yt-dlp…"
+	compose build --no-cache || die "Budowanie obrazu nie powiodło się."
+	if ctr_running; then
+		compose up -d --force-recreate || die "Nie udało się uruchomić kontenera z nowym obrazem."
+	fi
+	printf '%sZaktualizowano.%s\n' "$C_OK" "$C_OFF"
+}
+
+# Run a command in the running container, or in a throwaway one from the image.
+ctr_exec() {
+	if ctr_running; then
+		"$engine" exec "$CONTAINER_NAME" "$@"
+	else
+		"$engine" run --rm "$IMAGE_NAME" "$@"
+	fi
+}
+
+ctr_doctor() {
+	local failures=0 v name folder
+	info "dlad doctor (tryb: container)"
+	engine_detect
+	engine_ids
+	if ((ctr_rootless)); then
+		status_ok "$engine bez roota (PUID=0: root w kontenerze to Twój użytkownik)"
+	else
+		status_ok "$engine z rootem (PUID=$PUID, PGID=$PGID)"
+	fi
+	if "$engine" compose version >/dev/null 2>&1; then
+		status_ok "$engine compose"
+	else
+		status_bad "$engine compose: brak (zainstaluj docker-compose albo podman-compose)"
+		((failures += 1))
+	fi
+
+	if "$engine" image inspect "$IMAGE_NAME" >/dev/null 2>&1; then
+		for name in yt-dlp yt-dlp-ejs ytmusicapi; do
+			if v=$(ctr_exec python -c 'import importlib.metadata as m, sys; print(m.version(sys.argv[1]))' "$name" 2>/dev/null) && [[ -n $v ]]; then
+				status_ok "$name $v"
+			else
+				status_bad "$name: brak w obrazie (uruchom: dlad update)"
+				((failures += 1))
+			fi
+		done
+		v=$(extract_version "$(ctr_exec ffmpeg -version 2>/dev/null | { IFS= read -r l || true; printf '%s' "${l-}"; })")
+		if [[ -n $v ]]; then
+			status_ok "ffmpeg $v"
+		else
+			status_bad "ffmpeg: brak w obrazie (uruchom: dlad update)"
+			((failures += 1))
+		fi
+		v=$(extract_version "$(ctr_exec deno --version 2>/dev/null | { IFS= read -r l || true; printf '%s' "${l-}"; })")
+		if [[ -n $v ]] && version_ge "$v" "$MIN_DENO"; then
+			status_ok "Deno $v"
+		else
+			status_bad "Deno ${v:-(brak)}: wymagane co najmniej $MIN_DENO (uruchom: dlad update)"
+			((failures += 1))
+		fi
+	else
+		status_bad "obraz $IMAGE_NAME: brak (uruchom: dlad install container)"
+		((failures += 1))
+	fi
+
+	for folder in "$DATA_DIR" "$cfg_library" "${cfg_folders[@]}"; do
+		if [[ -d $folder && -w $folder ]]; then
+			status_ok "zapis: $folder"
+		elif [[ -d $folder ]]; then
+			status_bad "zapis: $folder (brak prawa zapisu)"
+			((failures += 1))
+		else
+			status_bad "zapis: $folder (folder nie istnieje)"
+			((failures += 1))
+		fi
+	done
+
+	if ctr_running; then
+		info "  kontener $CONTAINER_NAME: działa (http://127.0.0.1:$cfg_port/)"
+	else
+		info "  kontener $CONTAINER_NAME: zatrzymany (dlad up)"
+	fi
+
+	if ((failures)); then
+		printf '%sProblemy: %d%s\n' "$C_ERR" "$failures" "$C_OFF"
+		return 1
+	fi
+	printf '%sWszystko w porządku.%s\n' "$C_OK" "$C_OFF"
+}
+
+# Docker restarts "always" containers when its daemon starts, so the daemon
+# itself must start with the system (rootful) or with the session (rootless).
+ctr_check_docker_service() {
+	if ((ctr_rootless)); then
+		user_systemctl is-enabled --quiet docker.service 2>/dev/null && return 0
+		warn "Usługa docker.service (Docker bez roota) nie startuje sama. Włącz ją poleceniem:"
+		printf '\n    systemctl --user enable docker.service\n\n' >&2
+	else
+		systemctl is-enabled --quiet docker.service 2>/dev/null && return 0
+		warn "Usługa docker.service nie startuje razem z systemem. Włącz ją poleceniem:"
+		printf '\n    sudo systemctl enable --now docker.service\n\n' >&2
+	fi
+}
+
+ctr_autostart() {
+	local policy
+	case ${1-} in
+	on) policy=always ;;
+	off) policy=no ;;
+	*) die "Użycie: dlad autostart on|off" ;;
+	esac
+	ctr_require
+	cfg_extra_set container_restart "$policy"
+	config_save
+	write_override
+	if ctr_running; then
+		compose up -d --force-recreate || die "Nie udało się uruchomić kontenera ponownie."
+	fi
+	if [[ $policy == no ]]; then
+		info "Autostart wyłączony."
+		return 0
+	fi
+	if [[ $engine == docker ]]; then
+		ctr_check_docker_service
+	else
+		user_systemctl enable podman-restart.service ||
+			die "Nie udało się włączyć podman-restart.service."
+	fi
+	info "Autostart włączony: kontener wstaje razem z sesją użytkownika (jeśli przed wylogowaniem nie był zatrzymany przez dlad down)."
+}
+
+ctr_uninstall() {
+	info "Usuwam kontener i obraz dlad (muzyka w bibliotece zostaje nietknięta)…"
+	# engine_detect exits on failure, so try it in a subshell first.
+	if (engine_detect) >/dev/null 2>&1; then
+		engine_detect
+		PUID=$(id -u) PGID=$(id -g)
+		compose down >/dev/null 2>&1 || true
+		"$engine" image rm "$IMAGE_NAME" >/dev/null 2>&1 || true
+	fi
+	rm -f -- "$OVERRIDE_FILE"
+	if [[ -L $BIN_LINK && $(readlink -f -- "$BIN_LINK") == "$PROJECT_DIR/dlad" ]]; then
+		rm -f -- "$BIN_LINK"
+	fi
+	info "Usunięto kontener i obraz."
+}
+
 # ---------------------------------------------------------------- commands
 
-cmd_install() {
-	local mode=${1-}
-	case $mode in
-	native) ;;
-	container) not_yet "Tryb kontenerowy (dlad install container)" ;;
-	*) die "Użycie: dlad install native|container" ;;
-	esac
-
-	check_packages
-	config_load
-
+# Library folder and MusicBrainz contact, asked by both install modes.
+ask_install_settings() {
 	local library contact
 	library=$(ask "Folder biblioteki muzyki [$cfg_library]: " "$cfg_library")
 	library=$(normalize_path "$library")
@@ -453,8 +833,25 @@ cmd_install() {
 
 	contact=$(ask "Adres e-mail do User-Agenta MusicBrainz (opcjonalny, Enter = pomiń) [${cfg_contact}]: " "$cfg_contact")
 	check_plain_text "Adres e-mail" "$contact"
+	cfg_library=$library cfg_contact=$contact
+}
 
-	cfg_mode="native" cfg_library=$library cfg_contact=$contact
+cmd_install() {
+	local mode=${1-}
+	case $mode in
+	native) ;;
+	container)
+		ctr_install
+		return 0
+		;;
+	*) die "Użycie: dlad install native|container" ;;
+	esac
+
+	check_packages
+	config_load
+	ask_install_settings
+
+	cfg_mode="native"
 	config_save
 	info "Zapisano konfigurację: $CONFIG_FILE"
 
@@ -480,10 +877,17 @@ wait_for_port() {
 
 cmd_up() {
 	require_config
-	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad up)"
+	if [[ $cfg_mode == container ]]; then
+		ctr_up
+		return 0
+	fi
 	require_installed
 	install_unit
 	user_systemctl start "$SERVICE" || die "Nie udało się uruchomić $SERVICE. Zobacz: dlad logs"
+	open_app
+}
+
+open_app() {
 	local url="http://127.0.0.1:$cfg_port/"
 	if ! wait_for_port; then
 		warn "Aplikacja jeszcze nie odpowiada pod $url. Zobacz: dlad logs"
@@ -498,14 +902,14 @@ cmd_up() {
 
 cmd_down() {
 	require_config
-	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad down)"
+	if [[ $cfg_mode == container ]]; then ctr_down; return 0; fi
 	user_systemctl stop "$SERVICE" || die "Nie udało się zatrzymać $SERVICE."
 	info "dlad zatrzymany."
 }
 
 cmd_logs() {
 	require_config
-	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad logs)"
+	if [[ $cfg_mode == container ]]; then ctr_logs "$@"; return 0; fi
 	if (($#)); then
 		journalctl --user -u "$SERVICE" "$@"
 	else
@@ -515,7 +919,7 @@ cmd_logs() {
 
 cmd_update() {
 	require_config
-	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad update)"
+	if [[ $cfg_mode == container ]]; then ctr_update; return 0; fi
 	require_installed
 	check_packages
 	create_venv
@@ -535,7 +939,7 @@ venv_version() {
 cmd_doctor() {
 	config_load
 	local failures=0 v name folder
-	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad doctor)"
+	if [[ $cfg_mode == container ]]; then ctr_doctor; return; fi
 	info "dlad doctor (tryb: $cfg_mode)"
 	config_exists || {
 		status_bad "konfiguracja: brak $CONFIG_FILE (uruchom: dlad install native)"
@@ -664,7 +1068,7 @@ cmd_folder() {
 
 cmd_autostart() {
 	require_config
-	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad autostart)"
+	if [[ $cfg_mode == container ]]; then ctr_autostart "$@"; return 0; fi
 	require_installed
 	case ${1-} in
 	on)
@@ -681,18 +1085,21 @@ cmd_autostart() {
 
 cmd_uninstall() {
 	config_load
-	[[ $cfg_mode == container ]] && not_yet "Tryb kontenerowy (dlad uninstall)"
-	info "Usuwam aplikację dlad (muzyka w bibliotece zostaje nietknięta)…"
-	if [[ -f $UNIT_FILE ]]; then
-		user_systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
-		rm -f -- "$UNIT_FILE"
-		user_systemctl daemon-reload || true
+	if [[ $cfg_mode == container ]]; then
+		ctr_uninstall
+	else
+		info "Usuwam aplikację dlad (muzyka w bibliotece zostaje nietknięta)…"
+		if [[ -f $UNIT_FILE ]]; then
+			user_systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
+			rm -f -- "$UNIT_FILE"
+			user_systemctl daemon-reload || true
+		fi
+		rm -rf -- "$VENV_DIR"
+		if [[ -L $BIN_LINK && $(readlink -f -- "$BIN_LINK") == "$PROJECT_DIR/dlad" ]]; then
+			rm -f -- "$BIN_LINK"
+		fi
+		info "Usunięto usługę i środowisko Pythona."
 	fi
-	rm -rf -- "$VENV_DIR"
-	if [[ -L $BIN_LINK && $(readlink -f -- "$BIN_LINK") == "$PROJECT_DIR/dlad" ]]; then
-		rm -f -- "$BIN_LINK"
-	fi
-	info "Usunięto usługę i środowisko Pythona."
 
 	if confirm "Usunąć też dane aplikacji (historia, logi, cookies: $DATA_DIR) i konfigurację ($CONFIG_DIR)?"; then
 		[[ $DATA_DIR == */dlad && $CONFIG_DIR == */dlad ]] || die "Nieoczekiwana ścieżka danych; niczego nie usuwam."
