@@ -81,10 +81,11 @@ export function clear(node) {
   return node;
 }
 
+// An icon-only button (no label) gets its title as the accessible name too.
 export function button(label, onClick, { kind = '', iconName = null, title = null } = {}) {
   return el('button', {
     class: `btn ${kind}`.trim(),
-    attrs: { type: 'button', title },
+    attrs: { type: 'button', title, 'aria-label': label ? null : title },
     on: { click: onClick },
   }, iconName ? icon(iconName) : null, label ? el('span', { text: label }) : null);
 }
@@ -143,6 +144,33 @@ export function toggle(label, checked, onChange) {
   const node = el('label', { class: 'toggle' }, input, el('span', { class: 'toggle-track' }),
     el('span', { text: label }));
   return { el: node, set: (v) => { input.checked = !!v; }, get: () => input.checked };
+}
+
+// Small "i" button that unfolds an explanation below it (works on touch screens, unlike title).
+// Returns {el}: place el where the long hint used to be. Closes on a second click, Escape or a click outside.
+export function info(text, { label = 'Wyjaśnienie' } = {}) {
+  const bubble = el('p', { class: 'info-text small', text });
+  bubble.hidden = true;
+  const btn = el('button', {
+    class: 'btn ghost icon-only info-btn',
+    attrs: { type: 'button', title: label, 'aria-label': label, 'aria-expanded': 'false' },
+  }, icon('info'));
+  const node = el('span', { class: 'info' }, btn, bubble);
+  const set = (open) => {
+    bubble.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    if (open) {
+      document.addEventListener('click', outside, true);
+      document.addEventListener('keydown', onKey);
+    } else {
+      document.removeEventListener('click', outside, true);
+      document.removeEventListener('keydown', onKey);
+    }
+  };
+  const outside = (e) => { if (!node.contains(e.target)) set(false); };
+  const onKey = (e) => { if (e.key === 'Escape') { set(false); btn.focus(); } };
+  btn.addEventListener('click', () => set(bubble.hidden));
+  return { el: node };
 }
 
 export function tile({ src = null, title = '', subtitle = '', selected = false, onClick = null }) {

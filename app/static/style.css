@@ -201,3 +201,10 @@ input, textarea, button { font: inherit; color: inherit; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ui.info(): "i" button with an explanation unfolding below. */
+.info { display: inline-flex; flex-direction: column; align-items: flex-start; vertical-align: middle; }
+.info-btn { color: var(--fg-3); }
+.info-btn[aria-expanded="true"] { color: var(--accent); }
+.info-text { margin: 4px 0 0; padding: 8px 10px; max-width: 42ch; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg-3); color: var(--fg-2); }
+
