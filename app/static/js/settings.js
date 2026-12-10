@@ -1,4 +1,4 @@
-// Screen "Ustawienia" (owner: T16). Settings and presets: app/settings.py; folders, tools and
+// Screen "Ustawienia" (owner: T16). Settings: app/settings.py (presets are not shown, docs/decyzje.md); folders, tools and
 // cookies: GET /system/status (app/api/system.py). Extra sections via slot "settings.sections".
 import * as api from './api.js';
 import * as ui from './ui.js';
@@ -17,7 +17,6 @@ const TEMPLATES = [
   { value: '%(album_artist)s - %(album)s/%(disc_number&{}-|)s%(track_number)02d %(title)s', label: 'Płaski', hint: 'Wykonawca - Album/01 Tytuł' },
 ];
 const CUSTOM = '__custom';
-const INHERIT = '__inherit';
 const EXAMPLE_LABELS = ['Album', 'Album dwupłytowy (płyta 2)', 'Album bez roku'];
 const COVER_LABELS = { coverartarchive: 'Cover Art Archive', itunes: 'iTunes', deezer: 'Deezer', youtube: 'YouTube' };
 const SB_CATEGORIES = [
@@ -27,7 +26,7 @@ const SB_CATEGORIES = [
 ];
 const TOOL_LABELS = { ffmpeg: 'ffmpeg', deno: 'Deno', ytmusicapi: 'ytmusicapi' };
 
-const state = { settings: null, presets: [], status: null };
+const state = { settings: null, status: null };
 let root;
 
 // ---------------------------------------------------------------- helpers
@@ -74,15 +73,14 @@ function savingToggle(label, value, patchFor) {
 }
 
 // Template chooser: built-in buttons + own field with a debounced live preview.
-// extra: [{value, label}] buttons placed first (e.g. "inherit"); onValid(template|INHERIT).
-function templatePicker(initial, onValid, { extra = [] } = {}) {
+function templatePicker(initial, onValid) {
   const input = el('input', { class: 'input mono', attrs: { type: 'text', spellcheck: 'false', 'aria-label': 'Własny szablon nazwy' } });
   const out = el('div', { class: 's-examples', attrs: { 'aria-live': 'polite' } });
-  const options = [...extra, ...TEMPLATES, { value: CUSTOM, label: 'Własny' }];
+  const options = [...TEMPLATES, { value: CUSTOM, label: 'Własny' }];
   const choiceOf = (v) => (options.some((o) => o.value === v) ? v : CUSTOM);
   const buttons = ui.buttonRow(options, choiceOf(initial), (v) => {
     if (v === CUSTOM) { input.hidden = false; input.focus(); return; }
-    if (v !== INHERIT) input.value = v;
+    input.value = v;
     input.hidden = true;
     check(v);
   }, { label: 'Szablon nazwy' });
@@ -90,11 +88,6 @@ function templatePicker(initial, onValid, { extra = [] } = {}) {
   let seq = 0;
   async function check(v) {
     const n = ++seq;
-    if (v === INHERIT) {
-      out.replaceChildren(el('p', { class: 'faint small', text: 'Zestaw użyje szablonu z ustawień ogólnych.' }));
-      onValid(INHERIT);
-      return;
-    }
     try {
       const res = await api.post('/settings/template-preview', { template: v });
       if (n !== seq) return;
@@ -106,7 +99,7 @@ function templatePicker(initial, onValid, { extra = [] } = {}) {
       out.replaceChildren(el('p', { class: 's-error', text: api.errorMessage(err, 'Nieprawidłowy szablon nazwy.') }));
     }
   }
-  input.value = initial && initial !== INHERIT ? initial : TEMPLATES[0].value;
+  input.value = initial || TEMPLATES[0].value;
   input.hidden = choiceOf(initial) !== CUSTOM;
   input.addEventListener('input', () => {
     clearTimeout(timer);
@@ -132,125 +125,13 @@ function foldersCard() {
 
 function downloadCard() {
   const s = state.settings;
-  const presetBox = el('div', { class: 's-row' });
-  state.drawDefault = () => {
-    const r = ui.buttonRow(state.presets.map((p) => ({ value: p.id, label: p.name })), state.settings.default_preset,
-      async (v) => { if (!(await save({ default_preset: v }))) r.set(state.settings.default_preset); },
-      { label: 'Domyślny zestaw' });
-    presetBox.replaceChildren(row('Domyślny zestaw', r.el));
-  };
-  state.drawDefault();
   const fmt = ui.buttonRow(FORMATS, s.default_format, async (v) => {
     if (!(await save({ default_format: v }))) fmt.set(state.settings.default_format);
   }, { label: 'Domyślny format' });
   const tpl = templatePicker(s.template, (v) => { if (v !== state.settings.template) save({ template: v }); });
   return card('Pobieranie',
-    presetBox,
     row('Domyślny format', fmt.el, 'opus i m4a bez ponownej konwersji, mp3 najbardziej zgodny'),
     row('Szablon nazwy', tpl, 'Podgląd na przykładowym albumie. Rozszerzenie dochodzi samo.'));
-}
-
-function presetsCard() {
-  const list = el('ul', { class: 's-list' });
-  const draw = () => list.replaceChildren(...state.presets.map((p) => el('li', {},
-    el('strong', { class: 's-grow', text: p.name }),
-    el('span', { class: 'muted small', text: [p.data.format, p.builtin ? 'wbudowany' : ''].filter(Boolean).join(' · ') }),
-    button('Edytuj', () => editPreset(p, draw), { kind: 'small', iconName: 'pencil' }),
-    p.builtin ? null : button('', () => removePreset(p, draw), { kind: 'small ghost icon-only', iconName: 'x', title: 'Usuń zestaw' }))));
-  draw();
-  return card('Zestawy ustawień', list,
-    el('div', {}, button('Nowy zestaw', () => editPreset(null, draw), { kind: 'small' })));
-}
-
-async function reloadPresets(draw) {
-  [state.presets, state.settings] = await Promise.all([api.get('/presets'), api.get('/settings')]);
-  draw();
-  state.drawDefault();
-}
-
-function removePreset(p, draw) {
-  ui.modal({
-    title: 'Usunąć zestaw?',
-    content: el('p', { text: `Zestaw „${p.name}” zniknie z listy. Pobrane pliki zostaną.` }),
-    actions: [{ label: 'Anuluj', kind: 'ghost', onClick: () => {} }, {
-      label: 'Usuń', kind: 'primary', onClick: () => {
-        api.del(`/presets/${encodeURIComponent(p.id)}`).then(() => reloadPresets(draw))
-          .catch((err) => ui.toast(api.errorMessage(err), { kind: 'error' }));
-      },
-    }],
-  });
-}
-
-// Key-value editor for whitelisted yt-dlp options; values are parsed as JSON when possible.
-function kvEditor(obj) {
-  const rows = el('div', { class: 's-kv' });
-  const add = (k = '', v = '') => {
-    const key = el('input', { class: 'input mono', attrs: { placeholder: 'opcja, np. retries', 'aria-label': 'Nazwa opcji' } });
-    const val = el('input', { class: 'input mono', attrs: { placeholder: 'wartość', 'aria-label': 'Wartość opcji' } });
-    key.value = k;
-    val.value = v;
-    const line = el('div', { class: 's-kv-row' }, key, val,
-      button('', () => line.remove(), { kind: 'ghost icon-only', iconName: 'x', title: 'Usuń opcję' }));
-    rows.append(line);
-  };
-  for (const [k, v] of Object.entries(obj || {})) add(k, typeof v === 'string' ? v : JSON.stringify(v));
-  const read = () => {
-    const out = {};
-    for (const line of rows.children) {
-      const [key, val] = line.querySelectorAll('input');
-      if (!key.value.trim()) continue;
-      let v = val.value.trim();
-      try { v = JSON.parse(v); } catch { /* plain string */ }
-      out[key.value.trim()] = v;
-    }
-    return out;
-  };
-  const node = el('div', { class: 's-kv-wrap' }, rows,
-    el('div', {}, button('Dodaj opcję', () => add(), { kind: 'small ghost' })),
-    el('p', { class: 'faint small', text: 'Dozwolone: ratelimit, throttledratelimit, retries, fragment_retries, extractor_retries, '
-      + 'file_access_retries, sleep_interval, max_sleep_interval, sleep_interval_requests, socket_timeout, extractor_args.' }));
-  return { el: node, read };
-}
-
-function editPreset(preset, draw) {
-  const d = preset ? structuredClone(preset.data) : { format: 'opus', template: null, target_root: null, sponsorblock: true, replaygain: true, ydl_extra: {} };
-  const name = el('input', { class: 'input', attrs: { type: 'text', maxlength: 80, 'aria-label': 'Nazwa zestawu' } });
-  name.value = preset ? preset.name : '';
-  const fmt = ui.buttonRow(FORMATS, d.format, (v) => { d.format = v; });
-  const tpl = templatePicker(d.template || INHERIT, (v) => { d.template = v === INHERIT ? null : v; },
-    { extra: [{ value: INHERIT, label: 'Z ustawień' }] });
-  const all = state.status ? state.status.folders || [] : [];
-  const lib = all.find((f) => f.role === 'library');
-  if (lib && d.target_root === lib.path) d.target_root = null;
-  const folders = all.filter((f) => f.role !== 'library');
-  const target = ui.buttonRow([{ value: '', label: 'Biblioteka' }, ...folders.map((f) => ({ value: f.path, label: f.path }))],
-    d.target_root || '', (v) => { d.target_root = v || null; }, { label: 'Folder docelowy' });
-  const sb = ui.toggle('SponsorBlock', d.sponsorblock, (v) => { d.sponsorblock = v; });
-  const rg = ui.toggle('ReplayGain', d.replaygain, (v) => { d.replaygain = v; });
-  const kv = kvEditor(d.ydl_extra);
-  const error = el('p', { class: 's-error', attrs: { role: 'alert' } });
-  const content = el('div', { class: 's-form' },
-    row('Nazwa', name), row('Format', fmt.el), row('Szablon nazwy', tpl),
-    folders.length ? row('Folder docelowy', target.el) : null,
-    el('div', { class: 's-toggles' }, sb.el, rg.el),
-    ui.collapsible('Zaawansowane opcje yt-dlp', kv.el, { open: Object.keys(d.ydl_extra || {}).length > 0 }),
-    error);
-  const dlg = ui.modal({
-    title: preset ? `Zestaw: ${preset.name}` : 'Nowy zestaw',
-    content,
-    wide: true,
-    actions: [{ label: 'Anuluj', kind: 'ghost', onClick: () => {} }, {
-      label: 'Zapisz', kind: 'primary', onClick: () => {
-        const body = { name: name.value.trim(), data: { ...d, ydl_extra: kv.read() } };
-        const req = preset ? api.put(`/presets/${encodeURIComponent(preset.id)}`, body) : api.post('/presets', body);
-        error.textContent = '';
-        req.then(() => { dlg.close(); return reloadPresets(draw); })
-          .catch((err) => { error.textContent = api.errorMessage(err, 'Nie udało się zapisać zestawu.'); });
-        return false;
-      },
-    }],
-  });
-  if (!preset) name.focus();
 }
 
 function coversCard() {
@@ -366,9 +247,9 @@ function potCard() {
 async function load() {
   root.replaceChildren(el('h1', { text: 'Ustawienia' }), el('p', { class: 'muted', text: 'Wczytywanie…' }));
   try {
-    const [settings, presets, status] = await Promise.all([
-      api.get('/settings'), api.get('/presets'), api.get('/system/status').catch(() => null)]);
-    Object.assign(state, { settings, presets, status });
+    const [settings, status] = await Promise.all([
+      api.get('/settings'), api.get('/system/status').catch(() => null)]);
+    Object.assign(state, { settings, status });
   } catch (err) {
     root.replaceChildren(el('h1', { text: 'Ustawienia' }),
       el('p', { class: 's-error', text: api.errorMessage(err, 'Nie udało się wczytać ustawień.') }),
@@ -378,7 +259,7 @@ async function load() {
   const slot = el('div', { class: 's-slot' });
   root.replaceChildren(el('h1', { text: 'Ustawienia' }),
     el('div', { class: 's-cols' },
-      el('div', { class: 's-col' }, foldersCard(), downloadCard(), presetsCard(), processingCard()),
+      el('div', { class: 's-col' }, foldersCard(), downloadCard(), processingCard()),
       el('div', { class: 's-col' }, queueCard(), coversCard(), cookiesCard(), toolsCard(), potCard(), slot)));
   ui.renderSlots('settings.sections', slot, { api, ui, settings: state.settings, status: state.status });
 }

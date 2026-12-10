@@ -27,7 +27,6 @@ const COMPARE_FIELDS = [
 const state = {
   entries: new Map(), // preview id -> entry
   active: null,
-  presets: [],
   settings: null,
   roots: [], // [{path, role}]
   auto: false,
@@ -66,18 +65,13 @@ function libraryRoot() {
   return lib ? lib.path : null;
 }
 
-function presetById(id) {
-  return state.presets.find((p) => p.id === id) || null;
-}
-
+// Presets are not offered in the UI (docs/decyzje.md): jobs use the default preset on the server,
+// the format comes from the settings. `provisional` marks options made before settings loaded.
 function defaultOptions() {
-  const presetId = (state.settings && state.settings.default_preset) || (state.presets[0] && state.presets[0].id) || null;
-  const preset = presetById(presetId);
-  const data = (preset && preset.data) || {};
   return {
-    preset: presetId,
-    format: data.format || (state.settings && state.settings.default_format) || 'opus',
-    target_root: data.target_root || libraryRoot(),
+    format: (state.settings && state.settings.default_format) || 'opus',
+    target_root: libraryRoot(),
+    provisional: !state.settings,
   };
 }
 
@@ -526,11 +520,6 @@ function renderOptions() {
   const opts = entry ? entry.opts : defaultOptions();
   const panel = ui.clear(optionsEl);
   const body = el('div', { class: 'options-body' });
-  if (state.presets.length) {
-    body.append(el('h3', { text: 'Zestaw' }), ui.buttonRow(
-      state.presets.map((pr) => ({ value: pr.id, label: pr.name })), opts.preset,
-      (id) => choosePreset(entry, id), { label: 'Zestaw' }).el);
-  }
   body.append(el('h3', { text: 'Format' }),
     ui.buttonRow(FORMATS, opts.format, (f) => setOption(entry, { format: f }, { format: f }), { label: 'Format' }).el,
     el('p', { class: 'faint small', text: FORMAT_HINT }));
@@ -551,17 +540,6 @@ function renderOptions() {
   panel.append(body, el('div', { class: 'options-foot' }, el('p', { class: 'muted small', text: summary }), go));
 }
 
-function choosePreset(entry, id) {
-  const preset = presetById(id);
-  const data = (preset && preset.data) || {};
-  const change = { preset: id, format: data.format || 'opus', target_root: data.target_root || libraryRoot() };
-  const body = { format: change.format };
-  const template = data.template || (state.settings && state.settings.template);
-  if (template) body.template = template;
-  if (change.target_root) body.target_root = change.target_root;
-  setOption(entry, change, body);
-}
-
 function setOption(entry, change, body) {
   if (!entry) return;
   Object.assign(entry.opts, change);
@@ -576,7 +554,7 @@ async function startJob(entry) {
   renderOptions();
   try {
     const res = await api.post('/jobs', {
-      preview_id: entry.id, preset_id: entry.opts.preset, format: entry.opts.format,
+      preview_id: entry.id, preset_id: null, format: entry.opts.format,
       target_root: entry.opts.target_root, overrides: {},
     });
     entry.jobId = res.id;
@@ -627,9 +605,7 @@ function updateEmpty() {
 }
 
 async function loadOptions() {
-  const [presets, settings, status] = await Promise.allSettled([
-    api.get('/presets'), api.get('/settings'), api.get('/system/status')]);
-  if (presets.status === 'fulfilled' && Array.isArray(presets.value)) state.presets = presets.value;
+  const [settings, status] = await Promise.allSettled([api.get('/settings'), api.get('/system/status')]);
   if (settings.status === 'fulfilled' && settings.value) state.settings = settings.value;
   if (status.status === 'fulfilled' && status.value && Array.isArray(status.value.folders)) {
     state.roots = status.value.folders.filter((f) => f && f.path && f.exists !== false && f.writable !== false);
@@ -637,7 +613,7 @@ async function loadOptions() {
   const stored = localStorage.getItem(AUTO_KEY);
   if (stored === null && state.settings) state.auto = !!state.settings.download_immediately;
   for (const entry of state.entries.values()) {
-    if (!entry.opts.preset) entry.opts = defaultOptions();
+    if (entry.opts.provisional) entry.opts = defaultOptions();
   }
   return stored === null;
 }
