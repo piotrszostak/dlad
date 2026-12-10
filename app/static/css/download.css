@@ -2,8 +2,10 @@
 .dl-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; }
 .dl-main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .link-bar { display: flex; align-items: center; gap: 16px; }
-.auto-box { display: flex; flex-direction: column; gap: 4px; max-width: 220px; }
-.auto-box p { margin: 0; }
+.auto-box { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 260px; }
+/* The info bubble wraps to its own full-width line instead of squeezing under the "i" button. */
+.auto-box .info, .opt-head .info { display: contents; }
+.auto-box .info-text, .opt-head .info-text { flex-basis: 100%; max-width: none; }
 .link-bar .links { flex: 1; resize: vertical; min-height: 46px; padding: 12px 14px; font-size: 1rem; border-radius: var(--radius); background: var(--bg-2); }
 .link-slot:empty { display: none; }
 .notice { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-s); background: var(--bg-2); border: 1px solid var(--line); color: var(--fg-2); }
@@ -88,7 +90,10 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 /* Options panel */
 .options { position: sticky; top: 28px; max-height: calc(100vh - 56px); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); }
 .options-body { padding: 18px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
-.options-body h3 { color: var(--fg-2); font-size: 0.82rem; font-weight: 600; margin-top: 6px; }
+.options-body h3 { display: flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: 0.82rem; font-weight: 600; margin-top: 6px; }
+.options-body h3 .icon { width: 14px; height: 14px; }
+.opt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.opt-head h3 { margin-top: 0; }
 .options-body .btn-row { align-self: flex-start; }
 .options-foot { position: sticky; bottom: 0; padding: 14px 18px 18px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; background: var(--bg-2); border-radius: 0 0 var(--radius) var(--radius); }
 .btn.wide { width: 100%; padding: 11px; font-size: 1rem; }
@@ -103,4 +108,16 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
   .link-bar { flex-wrap: wrap; }
   .link-bar .links { flex-basis: 100%; }
   .auto-box { max-width: none; }
+  .pcard { padding: 14px; }
+  .pcard-head { gap: 14px; }
+  .pcard-cover { width: 96px; height: 96px; }
+  .pcard-info { padding-right: 24px; }
+  .pcard-info h2, .pcard-info h2 .inline-edit, .pcard-info h2 .inline-input { font-size: 1.2rem; }
+  /* Track row: title and duration on the first line, version choice below. */
+  .track { grid-template-columns: 24px minmax(0, 1fr) auto; row-gap: 2px; }
+  .track-no { display: none; }
+  .track-main { grid-column: 2; grid-row: 1; }
+  .track-dur { grid-column: 3; grid-row: 1; }
+  .track-version { grid-column: 2 / -1; grid-row: 2; }
+  .track-check { grid-row: 1; }
 }

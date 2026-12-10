@@ -453,8 +453,8 @@ function renderFolderEdit(entry) {
   });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
   input.addEventListener('change', save);
-  const restore = button('Przywróć automatyczną', () => patchPreview(entry, { folder: null }).catch(() => {}),
-    { kind: 'ghost small', iconName: 'rotate-ccw' });
+  const restore = button('', () => patchPreview(entry, { folder: null }).catch(() => {}),
+    { kind: 'ghost icon-only', iconName: 'rotate-ccw', title: 'Przywróć automatyczny folder' });
   restore.disabled = !p.folder_override;
   return el('div', { class: 'field' },
     el('div', { class: 'field-head' }, el('h3', {}, icon('folder'), el('span', { text: 'Folder albumu' })), restore),
@@ -499,7 +499,7 @@ function renderNamesEdit(entry) {
     restore.disabled = !t.name_override;
     list.append(el('div', { class: 'name-row' }, el('span', { class: 'track-no faint', text: trackNo(t) }), input, restore));
   }
-  return el('div', { class: 'field' }, el('h3', { text: 'Nazwy plików' }), list);
+  return el('div', { class: 'field' }, el('h3', {}, icon('file-text'), el('span', { text: 'Nazwy plików' })), list);
 }
 
 function renderSources(p) {
@@ -512,7 +512,7 @@ function renderSources(p) {
     return el('tr', { class: differs ? 'differs' : '' }, el('th', { text: label }),
       values.map((v) => el('td', { text: v || '—' })));
   });
-  return el('div', { class: 'field' }, el('h3', { text: 'Porównanie źródeł' }),
+  return el('div', { class: 'field' }, el('h3', {}, icon('list-ordered'), el('span', { text: 'Porównanie źródeł' })),
     el('div', { class: 'table-wrap' }, el('table', { class: 'compare' }, el('thead', {}, head), el('tbody', {}, rows))));
 }
 
@@ -522,12 +522,12 @@ function renderOptions() {
   const opts = entry ? entry.opts : defaultOptions();
   const panel = ui.clear(optionsEl);
   const body = el('div', { class: 'options-body' });
-  body.append(el('h3', { text: 'Format' }),
-    ui.buttonRow(FORMATS, opts.format, (f) => setOption(entry, { format: f }, { format: f }), { label: 'Format' }).el,
-    el('p', { class: 'faint small', text: FORMAT_HINT }));
+  body.append(el('div', { class: 'opt-head' }, el('h3', {}, icon('volume-2'), el('span', { text: 'Format' })),
+    ui.info(FORMAT_HINT, { label: 'Jak wybrać format' }).el),
+    ui.buttonRow(FORMATS, opts.format, (f) => setOption(entry, { format: f }, { format: f }), { label: 'Format' }).el);
   const roots = state.roots;
   if (roots.length > 1) {
-    body.append(el('h3', { text: 'Folder docelowy' }), ui.buttonRow(
+    body.append(el('h3', {}, icon('folder-open'), el('span', { text: 'Folder docelowy' })), ui.buttonRow(
       roots.map((r) => ({ value: r.path, label: r.role === 'library' ? 'Biblioteka' : baseName(r.path) || r.path, hint: r.path })),
       opts.target_root, (root) => setOption(entry, { target_root: root }, { target_root: root }), { label: 'Folder docelowy' }).el);
   }
@@ -537,7 +537,7 @@ function renderOptions() {
     { kind: 'primary wide', iconName: entry && entry.jobId ? 'check' : 'download' });
   go.disabled = !entry || !!entry.jobId || entry.submitting || (p && selected === 0);
   const summary = !entry ? 'Wklej link, aby zobaczyć podgląd.'
-    : !p ? 'Pobieranie może ruszyć od razu; nazwy i tagi ustalą się później.'
+    : !p ? 'Możesz pobierać od razu; nazwy i tagi dojdą później.'
       : `${selected} z ${p.tracks.length} utworów`;
   panel.append(body, el('div', { class: 'options-foot' }, el('p', { class: 'muted small', text: summary }), go));
 }
@@ -645,7 +645,8 @@ function render(container) {
     el('div', { class: 'dl-layout' },
       el('div', { class: 'dl-main' },
         el('div', { class: 'link-bar' }, textarea, el('div', { class: 'auto-box' }, autoToggle.el,
-          el('p', { class: 'faint small', text: 'Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.' }))), linkArea, listEl),
+          ui.info('Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.',
+            { label: 'Co robi „Pobieraj bez klikania”' }).el)), linkArea, listEl),
       optionsEl));
   renderOptions();
   api.subscribe('preview:*', onPreviewEvent);
