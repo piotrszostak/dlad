@@ -33,7 +33,7 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; font-size: 
 .s-slot:empty { display: none; }
 
 @media (max-width: 1000px) {
-  .s-cols { grid-template-columns: 1fr; }
+  .s-cols { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Cookies and PO token cards: short facts with icons, links to docs. */
