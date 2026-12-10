@@ -385,15 +385,32 @@ function renderTracks(entry) {
       el('span', { class: 'track-dur faint small', text: duration(t.duration_s) })));
   });
   return el('section', { class: 'track-list' },
-    el('label', { class: 'track-all muted small' }, all, el('span', { text: 'Zaznacz wszystkie' })),
+    el('div', { class: 'track-top' },
+      el('label', { class: 'track-all muted small' }, all, el('span', { text: 'Zaznacz wszystkie' })),
+      versionLegend(tracks)),
     list);
+}
+
+// Per-track version is an icon only; the legend above the list names the icons that occur.
+const VERSION_KINDS = [
+  ['official', 'music', 'Oficjalne audio'], ['video', 'film', 'Film'], ['chapter', 'film', 'Rozdział'],
+];
+
+function versionKind(t) {
+  return t.origin === 'official' ? 'official' : t.origin === 'chapter' ? 'chapter' : 'video';
+}
+
+function versionLegend(tracks) {
+  const used = new Set(tracks.map(versionKind));
+  const items = VERSION_KINDS.filter(([kind]) => used.has(kind))
+    .map(([, iconName, label]) => el('span', { class: 'legend-item' }, icon(iconName), el('span', { text: label })));
+  return items.length ? el('div', { class: 'version-legend faint small' }, ...items) : null;
 }
 
 function renderVersion(entry, t) {
   const box = el('div', { class: 'track-version' });
-  const label = t.origin === 'official' ? 'Oficjalne audio' : t.origin === 'chapter' ? 'Rozdział' : 'Film';
-  box.append(el('span', { class: 'version small' }, icon(t.origin === 'official' ? 'music' : 'film'),
-    el('span', { text: label })));
+  const [, iconName, label] = VERSION_KINDS.find(([kind]) => kind === versionKind(t));
+  box.append(el('span', { class: 'version small', attrs: { role: 'img', 'aria-label': label, title: label } }, icon(iconName)));
   if (t.original_video_id) {
     const toOriginal = t.origin === 'official';
     box.append(button(toOriginal ? 'Użyj filmu' : 'Użyj oficjalnego', (e) => {

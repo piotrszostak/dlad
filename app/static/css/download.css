@@ -48,6 +48,10 @@
 
 /* Tracks */
 .track-list { display: flex; flex-direction: column; gap: 4px; }
+.track-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; }
+.version-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 8px 6px; }
+.legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.legend-item .icon { width: 14px; height: 14px; }
 .track-all { display: inline-flex; align-items: center; gap: 10px; padding: 0 8px 6px; cursor: pointer; }
 .tracks { list-style: none; margin: 0; padding: 0; }
 .track { display: grid; grid-template-columns: 24px 40px minmax(0, 1fr) auto 48px; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-s); }
@@ -59,7 +63,8 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 .track-main { min-width: 0; }
 .track-title, .track-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .track-dur { text-align: right; font-variant-numeric: tabular-nums; }
-.track-version { display: flex; align-items: center; gap: 4px; }
+.track-version { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.track-version .version { order: 2; }
 .version { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-3); }
 .version .icon { width: 14px; height: 14px; }
 .tag { margin-left: 8px; padding: 0 6px; border-radius: 4px; background: var(--bg-4); color: var(--fg-2); }
@@ -114,10 +119,13 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
   .pcard-info { padding-right: 24px; }
   .pcard-info h2, .pcard-info h2 .inline-edit, .pcard-info h2 .inline-input { font-size: 1.2rem; }
   /* Track row: title and duration on the first line, version choice below. */
-  .track { grid-template-columns: 24px minmax(0, 1fr) auto; row-gap: 2px; }
+  .track { grid-template-columns: 24px minmax(0, 1fr) auto auto; row-gap: 2px; }
   .track-no { display: none; }
   .track-main { grid-column: 2; grid-row: 1; }
-  .track-dur { grid-column: 3; grid-row: 1; }
-  .track-version { grid-column: 2 / -1; grid-row: 2; }
+  /* Version icon next to the duration; the "Użyj filmu" switch, if any, on its own line below. */
+  .track-version { display: contents; }
+  .track-version .version { grid-column: 3; grid-row: 1; }
+  .track-dur { grid-column: 4; grid-row: 1; }
+  .track-version .btn { grid-column: 2 / -1; grid-row: 2; justify-self: end; }
   .track-check { grid-row: 1; }
 }
