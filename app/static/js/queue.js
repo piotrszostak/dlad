@@ -91,7 +91,7 @@ function scheduleReload() {
 function setStatus(s) {
   if (!s) return;
   status = { ...status, ...s };
-  els.autostart.set(!!status.autostart);
+  // No autostart switch in the UI (docs/decyzje.md); "Start" stays for a queue_autostart saved as off.
   els.start.hidden = !!status.autostart;
   setBrake(status.brake);
 }
@@ -125,12 +125,6 @@ function setBrake(brake) {
   els.brake.classList.remove('hidden');
   tick();
   brakeTimer = setInterval(tick, 1000);
-}
-
-async function setAutostart(enabled) {
-  const res = await act(api.put('/queue/autostart', { enabled }));
-  if (res === null) els.autostart.set(!enabled);
-  else setStatus({ autostart: enabled });
 }
 
 // ---------------------------------------------------------------- cards
@@ -285,7 +279,6 @@ function render(root) {
   ui.loadCss('queue');
   els = {
     brake: el('div', { class: 'q-brake hidden', attrs: { role: 'status' } }),
-    autostart: ui.toggle('Start automatyczny', true, setAutostart),
     start: button('Start', () => act(api.post('/queue/start')), { kind: 'primary' }),
     active: el('div', { class: 'q-list' }),
     finished: el('div', { class: 'q-list' }),
@@ -300,7 +293,7 @@ function render(root) {
   els.start.hidden = true;
   root.append(
     el('header', { class: 'q-top' }, el('h1', { text: 'Kolejka' }),
-      el('div', { class: 'q-controls' }, els.autostart.el, els.start)),
+      el('div', { class: 'q-controls' }, els.start)),
     els.brake,
     section('W toku', els.activeCount, els.active, els.activeEmpty),
     section('Gotowe i błędy', els.finishedCount, els.finished, els.finishedEmpty,
