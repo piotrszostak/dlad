@@ -65,8 +65,10 @@ function libraryRoot() {
   return lib ? lib.path : null;
 }
 
-// Presets are not offered in the UI (docs/decyzje.md): jobs use the default preset on the server,
-// the format comes from the settings. `provisional` marks options made before settings loaded.
+// Presets are not offered in the UI (docs/decyzje.md): every job uses the built-in preset
+// (FALLBACK_PRESET in app/settings.py), so a hidden default_preset cannot change it; the format comes from the settings. `provisional` marks options made before settings loaded.
+const BASE_PRESET = 'album-opus';
+
 function defaultOptions() {
   return {
     format: (state.settings && state.settings.default_format) || 'opus',
@@ -554,7 +556,7 @@ async function startJob(entry) {
   renderOptions();
   try {
     const res = await api.post('/jobs', {
-      preview_id: entry.id, preset_id: null, format: entry.opts.format,
+      preview_id: entry.id, preset_id: BASE_PRESET, format: entry.opts.format,
       target_root: entry.opts.target_root, overrides: {},
     });
     entry.jobId = res.id;
