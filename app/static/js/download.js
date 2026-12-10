@@ -250,6 +250,10 @@ function renderHeader(entry) {
         return n;
       }), { label: 'rok', placeholder: 'Rok', cls: 'year' })),
     );
+  } else if (p.layout === 'single' && p.tracks.length) {
+    // A single video without an album: its own title and artist (edited per track below).
+    info.append(el('h2', { text: p.tracks[0].title }),
+      el('div', { class: 'pcard-artist', text: p.tracks[0].artist }));
   } else {
     info.append(el('h2', { text: p.playlist_name || 'Playlista' }));
   }
