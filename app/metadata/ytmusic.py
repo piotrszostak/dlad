@@ -32,6 +32,8 @@ DURATION_TOLERANCE_S = 3.0
 SEARCH_LIMIT = 20
 TITLE_CLOSE_RATIO = 0.85
 VARIOUS_ARTISTS = "Various Artists"
+# get_album track videoType of the album audio ("Art Track"); OMV/UGC are videos.
+ALBUM_AUDIO_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_ATV"
 _VARIOUS_NAMES = frozenset({"various artists", "various", "va", "rozni wykonawcy"})
 
 # Thumbnail size suffix of lh3.googleusercontent.com / yt3.ggpht.com, e.g.
@@ -197,6 +199,18 @@ def _cover(thumbnails: Any) -> str | None:
     return max_thumbnail_url(best["url"])
 
 
+def _album_track_origin(raw: dict[str, Any]) -> AudioOrigin:
+    """OFFICIAL for album audio (ATV); a music video (OMV) or user video (UGC) is VIDEO.
+
+    Albums sometimes list the official music video instead of the audio track. A track
+    without `videoType` is taken as official audio.
+    """
+    video_type = raw.get("videoType")
+    if not video_type or video_type == ALBUM_AUDIO_VIDEO_TYPE:
+        return AudioOrigin.OFFICIAL
+    return AudioOrigin.VIDEO
+
+
 def parse_album(data: dict[str, Any]) -> ReleaseMeta:
     """ReleaseMeta from a `get_album` result. YT Music has no disc split (Deezer adds it)."""
     raw_tracks = data.get("tracks") or []
@@ -217,7 +231,7 @@ def parse_album(data: dict[str, Any]) -> ReleaseMeta:
                 duration_s=_duration(raw.get("duration_seconds")),
                 track_number=number if isinstance(number, int) and number > 0 else index,
                 disc_number=None,
-                origin=AudioOrigin.OFFICIAL,
+                origin=_album_track_origin(raw),
             )
         )
     compilation = bool(album_names) and normalize(album_names[0]) in _VARIOUS_NAMES
@@ -246,7 +260,8 @@ def parse_album(data: dict[str, Any]) -> ReleaseMeta:
 async def album(link: ParsedLink) -> ReleaseMeta:
     """Album from a YT Music album link (browse id or OLAK5uy playlist id).
 
-    Tracks have origin OFFICIAL, track_number, duration_s; cover_url in the largest size.
+    Tracks have track_number, duration_s and origin OFFICIAL, or VIDEO when the album lists
+    a music video instead of the audio; cover_url in the largest size.
     Raises YTMusicError.
     """
     browse_id = link.browse_id
