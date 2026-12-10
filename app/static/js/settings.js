@@ -54,6 +54,14 @@ function dot(ok) {
   return el('span', { class: `s-dot ${ok ? 'ok' : 'bad'}`, attrs: { 'aria-label': ok ? 'w porządku' : 'problem' } });
 }
 
+function fact(iconName, text) {
+  return el('li', {}, icon(iconName), el('span', { text }));
+}
+
+function docLink(label, href) {
+  return el('a', { class: 's-doc', text: label, attrs: { href, target: '_blank', rel: 'noopener noreferrer' } });
+}
+
 function copyCommand(text) {
   const code = el('code', { text });
   return el('div', { class: 's-cmd' }, code, button('Kopiuj', async () => {
@@ -215,10 +223,20 @@ function cookiesCard() {
   };
   setPresent(!!(state.status && state.status.cookies && state.status.cookies.present));
   return card('Cookies',
+    el('p', { class: 'muted small', text: 'cookies.txt to zapis Twojej zalogowanej sesji YouTube, wyeksportowany z przeglądarki.' }),
+    el('ul', { class: 's-facts' },
+      fact('check', 'Potrzebny tylko przy treściach 18+, dla członków kanału albo gdy YouTube pisze „Sign in to confirm you’re not a bot”.'),
+      fact('download', 'Eksportuj z okna prywatnego (incognito) i zamknij je, żeby YouTube nie unieważnił sesji.'),
+      fact('folder', 'Plik zostaje na tym komputerze; aplikacja przekazuje go tylko do yt-dlp.')),
     el('p', { class: 's-warn' }, icon('alert'), el('span', {
-      text: 'Plik cookies.txt (np. dla treści z ograniczeniem wiekowym) używa sesji Twojego konta YouTube. '
-        + 'Przy nadużyciu blokada może dotknąć konto.',
-    })), box, file);
+      text: 'Używa Twojego konta YouTube. Przy nadużyciu blokada może dotknąć konto.',
+    })),
+    el('div', { class: 's-links' },
+      // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies
+      docLink('Jak wyeksportować cookies z YouTube', 'https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies'),
+      // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp
+      docLink('Format pliku i dodatki do przeglądarek', 'https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp')),
+    box, file);
 }
 
 function toolsCard() {
@@ -239,8 +257,17 @@ function potCard() {
   const on = !!(state.status && state.status.pot && state.status.pot.enabled);
   return card('Tokeny PO',
     el('div', { class: 's-inline' }, dot(on), el('span', { text: on ? 'Włączone' : 'Wyłączone' })),
-    el('p', { class: 'muted small', text: 'Furtka na wypadek, gdy YouTube zacznie wymagać tokenów PO. Włączysz ją w terminalu.' }),
-    copyCommand('dlad pot on'));
+    el('p', { class: 'muted small', text: 'Token PO (Proof of Origin) to dowód, że zapytanie wysyła prawdziwa aplikacja YouTube. '
+      + 'YouTube może go żądać przy pobieraniu.' }),
+    el('ul', { class: 's-facts' },
+      fact('alert', 'Włącz, gdy pobieranie kończy się błędem 403 albo komunikatem o tokenie PO, a aktualizacja yt-dlp nie pomogła.'),
+      fact('settings', 'Domyślnie wyłączone. Polecenie w terminalu dodaje wtyczkę bgutil-ytdlp-pot-provider i uruchamia lokalny serwer tokenów.'),
+      // == T24: drop this line once `dlad pot on` works ==
+      fact('loader', 'W tej wersji polecenie jeszcze nie działa; dojdzie w jednej z kolejnych.')),
+    copyCommand('dlad pot on'),
+    el('div', { class: 's-links' },
+      // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide
+      docLink('Poradnik tokenów PO (yt-dlp)', 'https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide')));
 }
 
 // ---------------------------------------------------------------- screen
