@@ -964,7 +964,7 @@ class JobManager:
         except paths.PathError as exc:
             raise _Failed("folder_denied", None, exc.detail) from exc
 
-        to_download = self._prepare_tracks(job_id, spec, p)
+        to_download = await self._prepare_tracks(job_id, spec, p, tmp)
         if to_download:
             need = _estimate_bytes(to_download)
             for where in (spec.target_root, str(tmp)):
@@ -987,10 +987,13 @@ class JobManager:
             return
         await self._finalize(job_id, spec, tmp)
 
-    def _prepare_tracks(self, job_id: str, spec: JobSpec, p: Preview) -> list[TrackMeta]:
+    async def _prepare_tracks(
+        self, job_id: str, spec: JobSpec, p: Preview, tmp: Path
+    ) -> list[TrackMeta]:
         """Resume and archive rules; returns the tracks that still need downloading."""
         by_key = {t.key: t for t in p.tracks}
         out: list[TrackMeta] = []
+        archived_elsewhere: list[tuple[TrackMeta, str]] = []
         for r in self._track_rows(job_id):
             key = r["track_key"]
             state = TrackState(r["state"])
@@ -1020,14 +1023,7 @@ class JobManager:
             )
             if archived is not None:
                 if _file_exists(archived["path"]):
-                    self._set_track(
-                        job_id,
-                        key,
-                        state=TrackState.SKIPPED.value,
-                        final_path=archived["path"],
-                        error_message="Już pobrany w tym formacie.",
-                    )
-                    self._log(job_id, f"{track.title}: już pobrany ({archived['path']}), pomijam.")
+                    archived_elsewhere.append((track, archived["path"]))
                     continue
                 self._log(
                     job_id,
@@ -1045,7 +1041,52 @@ class JobManager:
                 )
                 continue
             out.append(track)
+        if archived_elsewhere:
+            await self._reuse_archived(job_id, spec, p, tmp, archived_elsewhere)
         return out
+
+    async def _reuse_archived(
+        self,
+        job_id: str,
+        spec: JobSpec,
+        p: Preview,
+        tmp: Path,
+        archived: list[tuple[TrackMeta, str]],
+    ) -> None:
+        """Tracks already in the archive: skip when the file is where this job would put it,
+        otherwise copy it into the job (e.g. a single downloaded before its album), so the
+        album gets the track with its own number and tags without downloading it again
+        (docs/decyzje.md, 2026-12-10)."""
+        planned = await self._naming(p, spec, [t for t, _ in archived], [])
+        for track, old in archived:
+            res = planned.get(track.key)
+            try:
+                same = res is None or paths.safe_join(
+                    spec.target_root, res.rel_path
+                ) == paths.ensure_allowed(old)
+            except paths.PathError:
+                same = True  # cannot tell where it would go: keep the old rule and skip
+            if same:
+                self._set_track(
+                    job_id,
+                    track.key,
+                    state=TrackState.SKIPPED.value,
+                    final_path=old,
+                    error_message="Już pobrany w tym formacie.",
+                )
+                self._log(job_id, f"{track.title}: już pobrany ({old}), pomijam.")
+                continue
+            copy = tmp / f"archived-{uuid.uuid4().hex}{Path(old).suffix}"
+            try:
+                await asyncio.to_thread(paths.safe_copy, old, copy)
+            except (paths.PathError, OSError) as exc:
+                self._track_error(job_id, track, "unknown", "Nie udało się skopiować pliku.")
+                self._log(job_id, f"{track.title}: kopia z {old}: {exc}")
+                continue
+            self._set_track(
+                job_id, track.key, state=TrackState.DOWNLOADED.value, tmp_path=str(copy)
+            )
+            self._log(job_id, f"{track.title}: już pobrany ({old}), kopiuję do tego albumu.")
 
     async def _download_all(
         self, job_id: str, spec: JobSpec, p: Preview, tracks: list[TrackMeta], tmp: Path

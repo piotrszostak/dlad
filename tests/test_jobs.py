@@ -480,6 +480,32 @@ async def test_archive_same_format_skips_other_format_downloads(
     assert_clean_library()
 
 
+async def test_archived_track_from_other_album_is_copied_not_skipped(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    # A single downloaded first must not leave a hole in the album downloaded later.
+    first = await make_preview(2)
+    await wait_job(manager, await manager.submit(make_spec(first)))
+    fake_pool.calls.clear()
+
+    other = await make_preview(2)
+    assert other.release is not None
+    other.release.album = "Album Y"
+    preview.store_preview(other)
+    job_id = await manager.submit(make_spec(other))
+    job = await wait_job(manager, job_id)
+
+    assert fake_pool.calls == []  # copied from disk, nothing downloaded again
+    assert job["state"] == "done"
+    assert [t["state"] for t in job["tracks"]] == ["done", "done"]
+    lib = config.get_config().library / "Artist A"
+    copied = lib / "Album Y" / "01 - Song 1.opus"
+    assert OggOpus(copied)["album"] == ["Album Y"]
+    assert OggOpus(lib / "Album X" / "01 - Song 1.opus")["album"] == ["Album X"]
+    assert "kopiuję" in manager.job_log(job_id)
+    assert_clean_library()
+
+
 async def test_archive_entry_without_file_downloads_again(
     manager: jobs.JobManager, fake_pool: FakePool
 ) -> None:
