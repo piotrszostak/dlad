@@ -37,10 +37,10 @@ Start: `.venv/bin/python -m uvicorn app.main:app --port 8765` (w powłoce z usta
 2. **Pobierz i Kolejka.** Kliknij „Pobierz”, przejdź do Kolejki.
    - Oczekiwane: karta „W toku” z postępem i nazwą bieżącego utworu, zmienia się bez odświeżania; na końcu przechodzi do „Gotowe i błędy” z „19 / 19” i stanem „gotowe”.
    - Na dysku: `Eminem/Revival/01 - Walk on Water.opus` … `19 - Arose.opus` i `cover.jpg`; tagi jak w M1 krok 3.
-3. **Teledysk i „Pobieraj od razu”.** Włącz „Pobieraj od razu”, wklej link teledysku Paranoid Android.
+3. **Teledysk i „Pobieraj bez klikania”.** Włącz „Pobieraj bez klikania”, wklej link teledysku Paranoid Android.
    - Oczekiwane: karta z tytułem „Paranoid Android” i wykonawcą „Radiohead” (nie „Playlista”), utwór oznaczony „Film”; pojawia się „Do sprawdzenia” z opisem znalezionego oficjalnego audio i przyciskami „Użyj oficjalnego audio” / „Zostaw film”; pobieranie nie rusza samo, dopóki sprawa jest otwarta.
    - Kliknij „Użyj oficjalnego audio”: karta pokazuje wydanie z oficjalnym audio, utwór „Oficjalne audio”, pobieranie rusza samo („Dodano do kolejki”).
-4. **„Pobieraj od razu” bez spraw.** Przy włączonym przełączniku wklej link albumu, którego nie ma w bibliotece próbnej (np. OK Computer).
+4. **„Pobieraj bez klikania” bez spraw.** Przy włączonym przełączniku wklej link albumu, którego nie ma w bibliotece próbnej (np. OK Computer).
    - Oczekiwane: album trafia do kolejki bez żadnego kliknięcia, gdy dopasowanie jest pewne i nie ma spraw.
 5. **Ustawienia.** Ekran Ustawienia: zmiana formatu domyślnego i szablonu zapisuje się po odświeżeniu strony.
 

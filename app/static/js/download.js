@@ -629,12 +629,11 @@ function render(container) {
   textarea.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitLinks(textarea); }
   });
-  const autoToggle = ui.toggle('Pobieraj od razu', state.auto, (v) => {
+  const autoToggle = ui.toggle('Pobieraj bez klikania', state.auto, (v) => {
     state.auto = v;
     localStorage.setItem(AUTO_KEY, v ? '1' : '0');
     if (v) for (const entry of state.entries.values()) maybeAutoStart(entry);
   });
-  autoToggle.el.setAttribute('title', 'Pobieranie rusza samo, gdy podgląd jest gotowy i nic nie czeka na decyzję.');
   linkArea = el('div', { class: 'link-slot' });
   listEl = el('div', { class: 'previews empty' },
     el('div', { class: 'empty-note faint' }, icon('download', 'icon big'),
@@ -643,7 +642,8 @@ function render(container) {
   container.append(
     el('div', { class: 'dl-layout' },
       el('div', { class: 'dl-main' },
-        el('div', { class: 'link-bar' }, textarea, autoToggle.el), linkArea, listEl),
+        el('div', { class: 'link-bar' }, textarea, el('div', { class: 'auto-box' }, autoToggle.el,
+          el('p', { class: 'faint small', text: 'Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.' }))), linkArea, listEl),
       optionsEl));
   renderOptions();
   api.subscribe('preview:*', onPreviewEvent);
