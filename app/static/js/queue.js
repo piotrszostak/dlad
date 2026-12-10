@@ -181,10 +181,10 @@ function buildCard(job) {
   const id = encodeURIComponent(job.id);
   const actions = el('div', { class: 'q-actions' },
     ACTIVE.has(job.state)
-      ? button('Anuluj', () => act(api.post(`/jobs/${id}/cancel`)), { kind: 'small', iconName: 'x' }) : null,
+      ? button('', () => act(api.post(`/jobs/${id}/cancel`)), { kind: 'icon-only', iconName: 'x', title: 'Anuluj' }) : null,
     job.state === 'error' || job.state === 'cancelled'
-      ? button('Ponów', () => act(api.post(`/jobs/${id}/retry`)), { kind: 'small', iconName: 'rotate-ccw' }) : null,
-    button('Log', () => showLog(job), { kind: 'small ghost' }));
+      ? button('', () => act(api.post(`/jobs/${id}/retry`)), { kind: 'icon-only', iconName: 'rotate-ccw', title: 'Ponów' }) : null,
+    button('', () => showLog(job), { kind: 'ghost icon-only', iconName: 'file-text', title: 'Log' }));
   const err = job.error && job.state === 'error'
     ? el('p', { class: 'q-err' }, icon('alert'), el('span', { text: job.error.message_pl || job.error.code })) : null;
   const review = job.needs_review
@@ -284,11 +284,15 @@ function render(root) {
     finished: el('div', { class: 'q-list' }),
     activeCount: el('span', { class: 'q-n' }),
     finishedCount: el('span', { class: 'q-n' }),
-    activeEmpty: el('p', { class: 'faint', text: 'Nic się teraz nie pobiera. Albumy dodasz na ekranie Pobierz.' }),
+    activeEmpty: el('div', { class: 'q-empty faint' }, el('span', { text: 'Nic się nie pobiera.' }),
+      ui.info('Albumy dodasz na ekranie Pobierz.').el),
     finishedEmpty: el('p', { class: 'faint', text: 'Brak zakończonych zadań.' }),
-    retryAll: button('Ponów wszystkie nieudane', () => bulk(api.post('/jobs/retry-failed'), 'Ponowiono nieudane.'), { kind: 'small' }),
-    clearDone: button('Wyczyść gotowe', () => bulk(api.del('/jobs?state=done')), { kind: 'small ghost' }),
-    clearErr: button('Wyczyść błędy', () => bulk(api.del('/jobs?state=error')), { kind: 'small ghost' }),
+    retryAll: button('Ponów', () => bulk(api.post('/jobs/retry-failed'), 'Ponowiono nieudane.'),
+      { kind: 'small', iconName: 'rotate-ccw', title: 'Ponów wszystkie nieudane' }),
+    clearDone: button('Gotowe', () => bulk(api.del('/jobs?state=done')),
+      { kind: 'small ghost', iconName: 'trash-2', title: 'Wyczyść gotowe' }),
+    clearErr: button('Błędy', () => bulk(api.del('/jobs?state=error')),
+      { kind: 'small ghost', iconName: 'trash-2', title: 'Wyczyść błędy' }),
   };
   els.start.hidden = true;
   root.append(
