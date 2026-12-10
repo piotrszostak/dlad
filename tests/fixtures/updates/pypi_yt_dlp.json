@@ -1,0 +1,68 @@
+{
+ "info": {
+  "name": "yt-dlp",
+  "version": "2026.12.6",
+  "yanked": false,
+  "yanked_reason": null,
+  "requires_python": ">=3.11",
+  "requires_dist": [
+   "curl-cffi!=0.6.*,!=0.7.*,!=0.8.*,!=0.9.*,<0.18,>=0.5.10; implementation_name == \"cpython\" and extra == \"curl-cffi\"",
+   "brotli; (implementation_name == \"cpython\" and sys_platform != \"ios\") and extra == \"default\"",
+   "brotlicffi; implementation_name != \"cpython\" and extra == \"default\"",
+   "certifi>=2026.10.19; extra == \"default\"",
+   "mutagen; extra == \"default\"",
+   "pycryptodomex; extra == \"default\"",
+   "requests<3,>=2.32.2; extra == \"default\"",
+   "urllib3<3,>=2.0.2; extra == \"default\"",
+   "websockets>=13.0; extra == \"default\"",
+   "yt-dlp-ejs==0.9.0; extra == \"default\"",
+   "deno>=2.9.8; extra == \"deno\"",
+   "brotli==1.2.1; (implementation_name == \"cpython\" and sys_platform != \"ios\") and extra == \"pin\"",
+   "brotlicffi==1.2.1.0; implementation_name != \"cpython\" and extra == \"pin\"",
+   "certifi==2026.11.20; extra == \"pin\"",
+   "charset-normalizer==3.5.3; extra == \"pin\"",
+   "idna==3.20; extra == \"pin\"",
+   "mutagen==1.48.1; extra == \"pin\"",
+   "pycparser==3.12; (implementation_name != \"PyPy\" and implementation_name != \"cpython\") and extra == \"pin\"",
+   "pycryptodomex==3.24.2; extra == \"pin\"",
+   "requests==2.34.2; extra == \"pin\"",
+   "urllib3==2.8.0; extra == \"pin\"",
+   "websockets==17.4; extra == \"pin\"",
+   "yt-dlp-ejs==0.9.0; extra == \"pin\"",
+   "certifi==2026.11.20; implementation_name == \"cpython\" and extra == \"pin-curl-cffi\"",
+   "cffi==2.1.1; implementation_name == \"cpython\" and extra == \"pin-curl-cffi\"",
+   "curl-cffi==0.17.0; implementation_name == \"cpython\" and extra == \"pin-curl-cffi\"",
+   "pycparser==3.12; implementation_name == \"cpython\" and extra == \"pin-curl-cffi\"",
+   "deno==2.9.8; extra == \"pin-deno\"",
+   "cffi==2.1.1; platform_python_implementation != \"PyPy\" and extra == \"pin-secretstorage\"",
+   "cryptography==50.0.2; extra == \"pin-secretstorage\"",
+   "jeepney==0.9.0; extra == \"pin-secretstorage\"",
+   "pycparser==3.12; (implementation_name != \"PyPy\" and platform_python_implementation != \"PyPy\") and extra == \"pin-secretstorage\"",
+   "secretstorage==3.5.0; extra == \"pin-secretstorage\"",
+   "secretstorage; extra == \"secretstorage\""
+  ],
+  "provides_extra": [
+   "curl-cffi",
+   "default",
+   "deno",
+   "pin",
+   "pin-curl-cffi",
+   "pin-deno",
+   "pin-secretstorage",
+   "secretstorage"
+  ]
+ },
+ "last_serial": 44863016,
+ "urls": [
+  {
+   "filename": "yt_dlp-2026.12.6-py3-none-any.whl",
+   "packagetype": "bdist_wheel",
+   "yanked": false
+  },
+  {
+   "filename": "yt_dlp-2026.12.6.tar.gz",
+   "packagetype": "sdist",
+   "yanked": false
+  }
+ ]
+}
