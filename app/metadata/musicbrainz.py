@@ -37,7 +37,11 @@ from app.models import (
 )
 
 API_ROOT = "https://musicbrainz.org/ws/2"
+# Track lengths match within max(3 s, 2 % of the expected length): YouTube audio is often
+# a few seconds longer than the CD (OK Computer: Airbag 288 s vs 284 s). User decision
+# 2026-12-10 (docs/decyzje.md).
 DURATION_TOLERANCE_S = 3.0
+DURATION_TOLERANCE_RATIO = 0.02
 MAX_REQUESTS_PER_ALBUM = 4
 
 VARIOUS_ARTISTS_MBID = "89ad4ac3-39f7-470e-963a-56509c546377"
@@ -84,6 +88,14 @@ class RequestBudget:
 
 
 # ------------------------------------------------------------------ normalization
+
+
+def lengths_match(expected: float | None, actual: float | None) -> bool:
+    """True when the lengths differ by at most max(3 s, 2 % of `expected`); unknown matches."""
+    if expected is None or actual is None:
+        return True
+    tolerance = max(DURATION_TOLERANCE_S, DURATION_TOLERANCE_RATIO * expected)
+    return abs(expected - actual) <= tolerance + 1e-9
 
 
 def normalize(text: str) -> str:
@@ -275,11 +287,11 @@ def _duration_differences(release: ReleaseMeta, reference: ReleaseMeta) -> list[
             unknown += 1
             continue
         ref_len = ref_track.duration_s - (ref_track.sponsorblock_cut_s or 0.0)
-        if abs(mb_track.duration_s - ref_len) > DURATION_TOLERANCE_S:
+        if not lengths_match(mb_track.duration_s, ref_len):
             off += 1
     diffs = []
     if off:
-        diffs.append(f"inna długość: {off} {_plural_tracks(off)} (ponad 3 s)")
+        diffs.append(f"inna długość: {off} {_plural_tracks(off)} (ponad 3 s lub 2%)")
     if unknown:
         diffs.append(f"brak długości: {unknown} {_plural_tracks(unknown)}")
     return diffs

@@ -22,9 +22,9 @@ import re
 import unicodedata
 from typing import Any
 
+from app.metadata.musicbrainz import lengths_match
 from app.models import MatchResult, ReleaseMeta, Source, TrackMeta
 
-DURATION_TOLERANCE_S = 3.0
 RELEASE_FIELDS = ("album", "album_artist", "release_year", "total_tracks", "total_discs")
 IMPORTANT_FIELDS = ("album", "album_artist", "release_year", "total_tracks")
 
@@ -53,7 +53,7 @@ def _flat_index(release: ReleaseMeta, track: TrackMeta, fallback: int) -> int:
 
 
 def _close(a: float | None, b: float | None) -> bool:
-    return a is None or b is None or abs(a - b) <= DURATION_TOLERANCE_S
+    return lengths_match(a, b)
 
 
 def _audio_len(track: TrackMeta) -> float | None:

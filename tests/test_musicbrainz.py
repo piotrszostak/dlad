@@ -138,20 +138,45 @@ async def test_confident_album_uses_two_requests(fake) -> None:
     assert first.duration_s == 215.0 and first.track_number == 1 and first.disc_number is None
 
 
-async def test_length_difference_of_4s_is_uncertain(fake) -> None:
+async def test_length_difference_over_tolerance_is_uncertain(fake) -> None:
     f = fake("search_northern.json")
     lengths = list(map(float, STD_LEN_S))
-    lengths[3] += 4.0
+    lengths[3] += 5.0  # 201 s track: tolerance is max(3 s, 2 % = 4.02 s)
     match, release = await mb.match_release(make_ref("Northern Lights", "Aurora Vale", lengths))
     assert match.status == "uncertain"
     assert match.chosen == Source.YTMUSIC
     assert len(f.calls) == 2
     std_id, jp_id = _ids("search_northern.json")
     by_ref = {c.ref: c for c in match.candidates}
-    assert by_ref[std_id].differences == ["inna długość: 1 utwór (ponad 3 s)"]
+    assert by_ref[std_id].differences == ["inna długość: 1 utwór (ponad 3 s lub 2%)"]
     assert "1 utwór więcej" in by_ref[jp_id].differences
     assert match.candidates[0].ref == std_id
     assert release is not None and release.mb_release_id == std_id
+
+
+async def test_length_difference_within_two_percent_is_confident(fake) -> None:
+    # YouTube audio is often a few seconds longer than the CD (OK Computer: +4 s on 284 s).
+    fake("search_northern.json")
+    lengths = list(map(float, STD_LEN_S))
+    lengths[3] += 4.0  # 201 s → 2 % = 4.02 s
+    lengths[5] -= 6.0  # 312 s → 2 % = 6.24 s
+    match, _ = await mb.match_release(make_ref("Northern Lights", "Aurora Vale", lengths))
+    assert match.status == "confident"
+
+
+@pytest.mark.parametrize(
+    ("expected", "actual", "ok"),
+    [
+        (100.0, 103.0, True),  # 3 s floor for short tracks
+        (100.0, 103.5, False),
+        (284.0, 288.0, True),
+        (300.0, 306.0, True),
+        (300.0, 306.5, False),
+        (None, 10.0, True),
+    ],
+)
+def test_lengths_match(expected: float | None, actual: float | None, ok: bool) -> None:
+    assert mb.lengths_match(expected, actual) is ok
 
 
 async def test_sponsorblock_cut_is_subtracted(fake) -> None:
