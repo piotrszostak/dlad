@@ -25,7 +25,9 @@ SEARCHES = (
     ("search_shrek_2", "Various Artists", "Shrek 2"),
     ("search_empty", "zzqxv nonexistent", "qqzzx"),
 )
-ALBUMS = ("12114248", "14879699", "15801622")
+# (fixture name, artist, album) for the plain fallback search (artist filter finds nothing).
+PLAIN_SEARCHES = (("search_plain_eminem_revival", "Eminem", "Revival"),)
+ALBUMS = ("12114248", "14879699", "15801622", "53227232")
 DROP_KEYS = frozenset({"preview", "share"})
 
 
@@ -47,6 +49,9 @@ async def main() -> None:
     FIXTURES.mkdir(parents=True, exist_ok=True)
     for name, artist, album in SEARCHES:
         params = deezer.search_params(artist, album)
+        _save(name, await fetch.get_json(deezer.SEARCH_URL, params=params, kind="none"))
+    for name, artist, album in PLAIN_SEARCHES:
+        params = deezer.plain_search_params(artist, album)
         _save(name, await fetch.get_json(deezer.SEARCH_URL, params=params, kind="none"))
     for album_id in ALBUMS:
         _save(f"album_{album_id}", await fetch.get_json(deezer.album_url(album_id), kind="none"))

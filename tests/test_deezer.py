@@ -20,6 +20,7 @@ SEARCHES = {
     ("Various Artists", "Shrek 2"): "search_shrek_2",
     ("Nobody", "Nothing"): "search_empty",
 }
+PLAIN_SEARCHES = {("Eminem", "Revival"): "search_plain_eminem_revival"}
 
 
 def _load(name: str) -> Any:
@@ -40,6 +41,9 @@ class FakeDeezer:
         if url == deezer.SEARCH_URL:
             for (artist, album), name in SEARCHES.items():
                 if params == deezer.search_params(artist, album):
+                    return _load(name)
+            for (artist, album), name in PLAIN_SEARCHES.items():
+                if params == deezer.plain_search_params(artist, album):
                     return _load(name)
             return _load("search_empty")
         prefix = f"{deezer.API}/album/"
@@ -116,7 +120,29 @@ def test_search_ranks_exact_title_over_first_hit(fake: FakeDeezer) -> None:
 def test_no_results(fake: FakeDeezer) -> None:
     assert asyncio.run(deezer.search_albums("Nobody", "Nothing")) == []
     assert asyncio.run(deezer.find_album("Nobody", "Nothing")) is None
-    assert len(fake.calls) == 2  # one search each, no album requests
+    # search_albums: one search; find_album: filtered + plain search, no album requests
+    assert len(fake.calls) == 3
+
+
+def test_plain_search_when_artist_filter_finds_nothing(fake: FakeDeezer) -> None:
+    # Live Deezer: artist:"Eminem" album:"Revival" gives 0 results, "Eminem Revival" finds it.
+    found = asyncio.run(deezer.find_best("Eminem", "Revival", 19))
+    assert found is not None
+    candidate, release = found
+    assert candidate.ref == "53227232"
+    assert release.album == "Revival" and release.total_tracks == 19
+    searches = [params for url, params in fake.calls if url == deezer.SEARCH_URL]
+    assert searches == [
+        deezer.search_params("Eminem", "Revival"),
+        deezer.plain_search_params("Eminem", "Revival"),
+    ]
+    assert len(fake.calls) == 4
+
+
+def test_no_plain_search_when_filtered_search_matches(fake: FakeDeezer) -> None:
+    asyncio.run(deezer.find_best("Radiohead", "OK Computer", 12))
+    searches = [params for url, params in fake.calls if url == deezer.SEARCH_URL]
+    assert searches == [deezer.search_params("Radiohead", "OK Computer")]
 
 
 def test_differences_in_polish(fake: FakeDeezer) -> None:

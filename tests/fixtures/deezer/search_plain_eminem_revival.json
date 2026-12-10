@@ -1,0 +1,63 @@
+{
+ "data": [
+  {
+   "id": 53227232,
+   "title": "Revival",
+   "link": "https://www.deezer.com/album/53227232",
+   "cover": "https://api.deezer.com/album/53227232/image",
+   "cover_small": "https://cdn-images.dzcdn.net/images/cover/432ed502692292710f09a88837077f5a/56x56-000000-80-0-0.jpg",
+   "cover_medium": "https://cdn-images.dzcdn.net/images/cover/432ed502692292710f09a88837077f5a/250x250-000000-80-0-0.jpg",
+   "cover_big": "https://cdn-images.dzcdn.net/images/cover/432ed502692292710f09a88837077f5a/500x500-000000-80-0-0.jpg",
+   "cover_xl": "https://cdn-images.dzcdn.net/images/cover/432ed502692292710f09a88837077f5a/1000x1000-000000-80-0-0.jpg",
+   "md5_image": "432ed502692292710f09a88837077f5a",
+   "genre_id": 116,
+   "nb_tracks": 19,
+   "record_type": "album",
+   "tracklist": "https://api.deezer.com/album/53227232/tracks",
+   "explicit_lyrics": true,
+   "artist": {
+    "id": 13,
+    "name": "Eminem",
+    "link": "https://www.deezer.com/artist/13",
+    "picture": "https://api.deezer.com/artist/13/image",
+    "picture_small": "https://cdn-images.dzcdn.net/images/artist/0f30bbd33a680030054af004d698d6ac/56x56-000000-80-0-0.jpg",
+    "picture_medium": "https://cdn-images.dzcdn.net/images/artist/0f30bbd33a680030054af004d698d6ac/250x250-000000-80-0-0.jpg",
+    "picture_big": "https://cdn-images.dzcdn.net/images/artist/0f30bbd33a680030054af004d698d6ac/500x500-000000-80-0-0.jpg",
+    "picture_xl": "https://cdn-images.dzcdn.net/images/artist/0f30bbd33a680030054af004d698d6ac/1000x1000-000000-80-0-0.jpg",
+    "tracklist": "https://api.deezer.com/artist/13/top?limit=50",
+    "type": "artist"
+   },
+   "type": "album"
+  },
+  {
+   "id": 637042901,
+   "title": "Rhinestone Revival",
+   "link": "https://www.deezer.com/album/637042901",
+   "cover": "https://api.deezer.com/album/637042901/image",
+   "cover_small": "https://cdn-images.dzcdn.net/images/cover/0f003535db58f384462b5c019f327b8d/56x56-000000-80-0-0.jpg",
+   "cover_medium": "https://cdn-images.dzcdn.net/images/cover/0f003535db58f384462b5c019f327b8d/250x250-000000-80-0-0.jpg",
+   "cover_big": "https://cdn-images.dzcdn.net/images/cover/0f003535db58f384462b5c019f327b8d/500x500-000000-80-0-0.jpg",
+   "cover_xl": "https://cdn-images.dzcdn.net/images/cover/0f003535db58f384462b5c019f327b8d/1000x1000-000000-80-0-0.jpg",
+   "md5_image": "0f003535db58f384462b5c019f327b8d",
+   "genre_id": 152,
+   "nb_tracks": 12,
+   "record_type": "album",
+   "tracklist": "https://api.deezer.com/album/637042901/tracks",
+   "explicit_lyrics": false,
+   "artist": {
+    "id": 14017455,
+    "name": "The Kody Norris Show",
+    "link": "https://www.deezer.com/artist/14017455",
+    "picture": "https://api.deezer.com/artist/14017455/image",
+    "picture_small": "https://cdn-images.dzcdn.net/images/artist/6b63c43d29fc574578027bf2900e9b28/56x56-000000-80-0-0.jpg",
+    "picture_medium": "https://cdn-images.dzcdn.net/images/artist/6b63c43d29fc574578027bf2900e9b28/250x250-000000-80-0-0.jpg",
+    "picture_big": "https://cdn-images.dzcdn.net/images/artist/6b63c43d29fc574578027bf2900e9b28/500x500-000000-80-0-0.jpg",
+    "picture_xl": "https://cdn-images.dzcdn.net/images/artist/6b63c43d29fc574578027bf2900e9b28/1000x1000-000000-80-0-0.jpg",
+    "tracklist": "https://api.deezer.com/artist/14017455/top?limit=50",
+    "type": "artist"
+   },
+   "type": "album"
+  }
+ ],
+ "total": 2
+}

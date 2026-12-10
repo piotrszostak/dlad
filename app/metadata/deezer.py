@@ -3,6 +3,8 @@
 API checked 2026-12-09 against live responses and https://developers.deezer.com/api
 (no key needed):
 - GET https://api.deezer.com/search/album?q=artist:"…" album:"…"&limit=N
+  (the artist filter misses some artists: artist:"Eminem" gives 0 results, checked
+  2026-12-10; then one plain search q=<artist> <album> follows),
   -> {"data": [{id, title, nb_tracks, record_type, cover_xl, artist{id, name}}], "total"}
   (no release_date in search results),
 - GET https://api.deezer.com/album/{id}
@@ -13,7 +15,7 @@ API checked 2026-12-09 against live responses and https://developers.deezer.com/
   -> {"data": [{id, title, duration (s), track_position, disk_number, artist{name}}], "total"}.
 Errors come as HTTP 200 with {"error": {"type", "message", "code"}}; code 800 = no data.
 "Various Artists" is artist id 5080 and its name is localised (e.g. "Różni wykonawcy").
-Never query single tracks: search + album + track list = 3 requests at most.
+Never query single tracks: search (+ plain search) + album + track list = 4 requests at most.
 """
 
 from __future__ import annotations
@@ -65,6 +67,11 @@ def search_params(artist: str, album: str) -> dict[str, Any]:
         return '"' + value.replace('"', " ").strip() + '"'
 
     return {"q": f"artist:{quoted(artist)} album:{quoted(album)}", "limit": SEARCH_LIMIT}
+
+
+def plain_search_params(artist: str, album: str) -> dict[str, Any]:
+    """Fallback query without field filters (see the module docstring)."""
+    return {"q": f"{artist} {album}".replace('"', " ").strip(), "limit": SEARCH_LIMIT}
 
 
 def album_url(album_id: str) -> str:
@@ -303,9 +310,10 @@ def _score(cand: ReleaseCandidate, artist: str, album: str, total_tracks: int | 
 # --------------------------------------------------------------------------- public API
 
 
-async def search_albums(artist: str, album: str) -> list[ReleaseCandidate]:
-    """One request. No hits -> []."""
-    data = await _get(SEARCH_URL, search_params(artist, album), "search")
+async def search_albums(artist: str, album: str, *, plain: bool = False) -> list[ReleaseCandidate]:
+    """One request (`plain`: without field filters). No hits -> []."""
+    params = plain_search_params(artist, album) if plain else search_params(artist, album)
+    data = await _get(SEARCH_URL, params, "search")
     return parse_search(data, artist, album)
 
 
@@ -319,10 +327,14 @@ async def get_album(album_id: str) -> ReleaseMeta:
 async def find_best(
     artist: str, album: str, total_tracks: int | None = None
 ) -> tuple[ReleaseCandidate, ReleaseMeta] | None:
-    """Search + fetch the best match (≤ 3 requests); also returns the candidate (with ref)."""
-    candidates = await search_albums(artist, album)
-    scored = [(c, _score(c, artist, album, total_tracks)) for c in candidates]
-    scored = [(c, s) for c, s in scored if s >= 0]
+    """Search + fetch the best match (≤ 4 requests); also returns the candidate (with ref)."""
+    scored: list[tuple[ReleaseCandidate, float]] = []
+    for plain in (False, True):
+        candidates = await search_albums(artist, album, plain=plain)
+        scored = [(c, _score(c, artist, album, total_tracks)) for c in candidates]
+        scored = [(c, s) for c, s in scored if s >= 0]
+        if scored:
+            break
     if not scored:
         return None
     best = max(scored, key=lambda cs: cs[1])[0]  # max keeps the first of equal scores
@@ -335,6 +347,6 @@ async def find_best(
 async def find_album(
     artist: str, album: str, total_tracks: int | None = None
 ) -> ReleaseMeta | None:
-    """Search + fetch the best match (≤ 3 requests). None when not found."""
+    """Search + fetch the best match (≤ 4 requests). None when not found."""
     found = await find_best(artist, album, total_tracks)
     return found[1] if found else None
