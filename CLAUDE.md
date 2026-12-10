@@ -58,3 +58,10 @@ Ostatnia wiadomość agenta to ta sama treść co sekcja w `progress/Txx.md` plu
 ## Weryfikacja przed użyciem opcji yt-dlp i zewnętrznych API
 
 Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyPI) i adresy obrazów sprawdzaj w aktualnej dokumentacji przed użyciem. Wynik (adres dokumentacji, data) zapisz w komentarzu przy kodzie, który z tego korzysta.
+
+## Pułapki
+
+- `PROMPT.md` jest tylko do odczytu; zmianę reguły ze specyfikacji zapisuj w `docs/decyzje.md` (z dopiskiem, którą regułę zmienia).
+- Podgląd w przeglądarce trzyma stare moduły JS (brak `Cache-Control`); po zmianie w `app/static/` odśwież je z pominięciem pamięci podręcznej (`fetch(url, {cache: 'reload'})` i przeładowanie), zanim ocenisz wynik.
+- Podgląd linku startuje po wklejeniu albo Enterze, nie po samym wpisaniu.
+- Testy na prawdziwej sieci: XDG w folderze tymczasowym z własnym `config.toml` (`library = …`), nigdy w bibliotece użytkownika; przepis w `TESTY_RECZNE.md`.
