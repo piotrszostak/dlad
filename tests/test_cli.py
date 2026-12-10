@@ -1,4 +1,4 @@
-"""CLI download (T13) with a fake pool and a stubbed YouTube Music album."""
+"""CLI download (T13, preview.py since T17) with a fake pool and stubbed metadata sources."""
 
 from __future__ import annotations
 
@@ -8,15 +8,31 @@ from pathlib import Path
 import pytest
 
 from app import cli, config, events, jobs, pool
-from app.metadata import ytmusic
-from app.models import AudioOrigin, ReleaseMeta, TrackMeta
+from app import preview as pv
+from app.metadata import deezer, musicbrainz, ytmusic
+from app.models import AudioOrigin, MatchResult, ReleaseMeta, Source, TrackMeta
 from tests.test_jobs import FakePool
 
 ALBUM_URL = "https://music.youtube.com/browse/MPREb_abcdefghijk"
 
 
 @pytest.fixture
-def fake(sine_files: dict[str, Path], database: config.Config) -> Iterator[FakePool]:
+def fake(
+    sine_files: dict[str, Path], database: config.Config, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[FakePool]:
+    async def no_deezer(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    async def no_musicbrainz(reference: ReleaseMeta, *, fallback_source: Source) -> object:
+        return MatchResult("not_found", fallback_source, [], []), None
+
+    async def no_cover(*_args: object) -> object:
+        raise OSError("offline")
+
+    monkeypatch.setattr(deezer, "find_best", no_deezer)
+    monkeypatch.setattr(musicbrainz, "match_release", no_musicbrainz)
+    monkeypatch.setattr(pv.covers, "register_remote", no_cover)
+    pv._ctxs.clear()
     fake_pool = FakePool(sine_files)
     pool.set_pool(fake_pool)  # type: ignore[arg-type]
     events.set_bus(events.EventBus())
@@ -77,6 +93,20 @@ def test_cli_failed_album_exit_code(fake: FakePool, monkeypatch: pytest.MonkeyPa
     assert cli.main(["download", ALBUM_URL]) == 1
 
 
-def test_cli_rejects_video_link(fake: FakePool, capsys: pytest.CaptureFixture[str]) -> None:
-    assert cli.main(["download", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"]) == 2
-    assert "interfejs" in capsys.readouterr().err
+def test_cli_prints_preview_summary(
+    fake: FakePool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(ytmusic, "album", _album)
+    assert cli.main(["download", ALBUM_URL]) == 0
+    out = capsys.readouterr().out
+    assert "Kult – Spokojnie (1988)" in out
+    assert "Utwory: 2 z 2" in out
+
+
+def test_cli_rejects_channel_link(fake: FakePool, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["download", "https://www.youtube.com/@kult"]) == 2
+    assert "kanału" in capsys.readouterr().err
+
+
+def test_cli_rejects_bad_link(fake: FakePool, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["download", "https://example.com/x"]) == 2

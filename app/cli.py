@@ -2,8 +2,10 @@
 
     python -m app.cli download <url> [--format opus|m4a|mp3] [--preset ID]
 
-Builds a minimal preview from YouTube Music (album links only for now), submits a job to
-its own JobManager (no web server) and prints progress in Polish until the job ends.
+Builds the full preview (app.preview, same as the UI) for an album, playlist or video link,
+waits for all metadata sources, submits a job to its own JobManager (no web server) and
+prints progress in Polish until the job ends. Unresolved issues keep their defaults and end
+up in "Do sprawdzenia"; a duplicate of a library album stops the command.
 Exit code 0 when the album is done, 1 otherwise, 2 for bad input.
 """
 
@@ -13,21 +15,13 @@ import argparse
 import asyncio
 import sys
 import time
-import uuid
 
-from app import covers, db, jobs, links, pool, preview, settings
-from app.metadata import ytmusic
+from app import db, jobs, links, pool, preview, settings
 from app.models import (
     Format,
     JobSpec,
     LayoutMode,
-    LinkKind,
-    MatchResult,
-    PathResult,
     Preview,
-    Source,
-    from_dict,
-    to_dict,
 )
 
 STATE_PL = {
@@ -50,69 +44,43 @@ class CliError(Exception):
 
 
 async def _build_preview(url: str, options: dict) -> Preview:
-    """Minimal preview from T10 data. T17 switches this to preview.create_preview."""
+    """Full preview (same path as the UI): wait until all metadata sources finish."""
     try:
-        link = links.classify(url)
+        preview_id = await preview.create_preview(url)
     except links.LinkError as exc:
         raise CliError(exc.message_pl) from exc
-    if link.kind is not LinkKind.YTM_ALBUM:
-        raise CliError(
-            "Z wiersza poleceń można na razie pobrać tylko album z YouTube Music. "
-            "Pojedyncze filmy, playlisty i kanały pobierz przez interfejs."
-        )
-    try:
-        release = await ytmusic.album(link)
-    except ytmusic.YTMusicError as exc:
-        raise CliError(exc.message_pl) from exc
-    candidates = []
-    chosen = None
-    if release.cover_url:
-        try:
-            cover = await covers.register_remote(release.cover_url, Source.YTMUSIC)
-            candidates.append(cover)
-            chosen = cover.id
-        except Exception as exc:  # the album still downloads, just without a cover
-            print(f"Uwaga: nie udało się pobrać okładki ({exc}).", file=sys.stderr)
-    result = await pool.get_pool().helper(
-        "naming.build_paths",
-        {
-            "layout": LayoutMode.ALBUM.value,
-            "release": to_dict(release),
-            "tracks": [to_dict(t) for t in release.tracks],
-            "template": options["template"],
-            "ext": options["format"],
-            "playlist_name": None,
-            "folder_override": None,
-            "existing": [],
-            "collision_policy": options["collision_policy"],
-        },
+    except preview.ChannelLink as exc:
+        raise CliError("To link do kanału. Albumy z kanału wybierz w interfejsie.") from exc
+    await preview.patch_preview(
+        preview_id,
+        {k: options[k] for k in ("format", "template", "target_root")},
     )
-    planned = {}
-    if "error" not in result:
-        planned = {k: from_dict(PathResult, v) for k, v in result["paths"].items()}
-    p = Preview(
-        id=uuid.uuid4().hex,
-        url=link.url,
-        kind=link.kind,
-        layout=LayoutMode.ALBUM,
-        release=release,
-        playlist_name=None,
-        tracks=list(release.tracks),
-        match=MatchResult("confident", Source.YTMUSIC, [], ["Dane tylko z YouTube Music (CLI)."]),
-        sources={Source.YTMUSIC: {"album": release.album, "album_artist": release.album_artist}},
-        source_status={Source.YTMUSIC: "ok"},
-        covers=candidates,
-        chosen_cover=chosen,
-        issues=[],
-        auto_ready=True,
-        paths=planned,
-        folder_override=None,
-        full_info_path=None,
-        full_info_fetched_at=None,
-        created_at=time.time(),
-    )
-    preview.store_preview(p)
+    p = await preview.wait_settled(preview_id, jobs.METADATA_WAIT_S)
+    if p is None or not p.tracks:
+        errors = [
+            str(data["error"])
+            for data in (p.sources.values() if p else [])
+            if isinstance(data, dict) and data.get("error")
+        ]
+        raise CliError(errors[0] if errors else "Nie udało się pobrać danych z linku.")
+    if any(i.kind == "duplicate" and i.resolved is None for i in p.issues):
+        raise CliError("Ten album jest już w bibliotece. Pobierz go ponownie przez interfejs.")
     return p
+
+
+def _print_preview(p: Preview) -> None:
+    if p.release is not None and p.layout is not LayoutMode.PLAYLIST:
+        year = f" ({p.release.release_year})" if p.release.release_year else ""
+        print(f"{p.release.album_artist} – {p.release.album}{year}", flush=True)
+    elif p.playlist_name:
+        print(f"Playlista: {p.playlist_name}", flush=True)
+    selected = [t for t in p.tracks if t.selected and t.video_id]
+    print(f"Utwory: {len(selected)} z {len(p.tracks)}", flush=True)
+    status = ", ".join(f"{src.value}: {st}" for src, st in p.source_status.items())
+    print(f"Źródła: {status}; dopasowanie: {p.match.status}", flush=True)
+    for issue in p.issues:
+        if issue.resolved is None:
+            print(f"Do sprawdzenia: {issue.message}", flush=True)
 
 
 def _print_changes(job: dict, seen: dict[str, str]) -> None:
@@ -143,8 +111,9 @@ async def _download(url: str, fmt: str | None, preset: str | None) -> int:
             options = settings.resolve_job_options(preset, overrides)
         except ValueError as exc:
             raise CliError(str(exc)) from exc
-        print("Pobieram dane albumu…", flush=True)
+        print("Pobieram dane (YouTube Music, Deezer, MusicBrainz)…", flush=True)
         p = await _build_preview(url, options)
+        _print_preview(p)
         spec = JobSpec(
             preview_id=p.id,
             preset_id=options["preset_id"],
@@ -194,7 +163,7 @@ async def _download(url: str, fmt: str | None, preset: str | None) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="dlad bez interfejsu")
     sub = parser.add_subparsers(dest="command", required=True)
-    dl = sub.add_parser("download", help="pobierz album z YouTube Music")
+    dl = sub.add_parser("download", help="pobierz album, playlistę albo film")
     dl.add_argument("url")
     dl.add_argument("--format", choices=[f.value for f in Format])
     dl.add_argument("--preset", help="identyfikator zestawu ustawień")
