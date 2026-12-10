@@ -65,3 +65,6 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Podgląd w przeglądarce trzyma stare moduły JS (brak `Cache-Control`); po zmianie w `app/static/` odśwież je z pominięciem pamięci podręcznej (`fetch(url, {cache: 'reload'})` i przeładowanie), zanim ocenisz wynik.
 - Podgląd linku startuje po wklejeniu albo Enterze, nie po samym wpisaniu.
 - Testy na prawdziwej sieci: XDG w folderze tymczasowym z własnym `config.toml` (`library = …`), nigdy w bibliotece użytkownika; przepis w `TESTY_RECZNE.md`.
+- Serwer na innym porcie niż 8765 potrzebuje `DLAD_PORT=<port>`, bo kontrola nagłówka Host odrzuca inny port (`bad_host`); dotyczy też portu zastępczego z podglądu.
+- Dymek `ui.info` w wierszu flex (etykieta + „i”): daj rodzicowi `flex-wrap: wrap`, `.info { display: contents }` i `.info-text { flex-basis: 100% }`, inaczej tekst ściska się w wąską kolumnę pod ikoną.
+- Ekran sprawdzaj w rozmiarze telefonu (`document.documentElement.scrollWidth` = szerokość okna); siatka z kolumną `1fr` rośnie do najszerszego elementu, używaj `minmax(0, 1fr)`.
