@@ -40,13 +40,20 @@ async function save(patch) {
   }
 }
 
-function card(title, ...children) {
-  return el('section', { class: 's-card' }, el('h2', { text: title }), ...children);
+// Optional hint is folded behind an "i" button (ui.info) next to the heading or label.
+function hintButton(hint, about) {
+  return hint ? ui.info(hint, { label: `Wyjaśnienie: ${about}` }).el : null;
+}
+
+function card({ title, iconName, hint = null }, ...children) {
+  return el('section', { class: 's-card' },
+    el('div', { class: 's-head' }, el('h2', {}, icon(iconName), el('span', { text: title })), hintButton(hint, title)),
+    ...children);
 }
 
 function row(label, control, hint = null) {
   return el('div', { class: 's-row' },
-    el('div', { class: 's-label' }, el('span', { text: label }), hint ? el('span', { class: 'faint small', text: hint }) : null),
+    el('div', { class: 's-label' }, el('span', { text: label }), hintButton(hint, label)),
     control);
 }
 
@@ -59,12 +66,13 @@ function fact(iconName, text) {
 }
 
 function docLink(label, href) {
-  return el('a', { class: 's-doc', text: label, attrs: { href, target: '_blank', rel: 'noopener noreferrer' } });
+  return el('a', { class: 's-doc', attrs: { href, target: '_blank', rel: 'noopener noreferrer' } },
+    el('span', { text: label }), icon('external-link'));
 }
 
 function copyCommand(text) {
   const code = el('code', { text });
-  return el('div', { class: 's-cmd' }, code, button('Kopiuj', async () => {
+  return el('div', { class: 's-cmd' }, code, button('', async () => {
     try {
       await navigator.clipboard.writeText(text);
       ui.toast('Skopiowano polecenie.', { kind: 'ok', timeout: 2500 });
@@ -72,7 +80,7 @@ function copyCommand(text) {
       getSelection().selectAllChildren(code);
       ui.toast('Zaznaczono polecenie: skopiuj je skrótem Ctrl+C.');
     }
-  }, { kind: 'small' }));
+  }, { kind: 'ghost icon-only', iconName: 'copy', title: 'Kopiuj' }));
 }
 
 function savingToggle(label, value, patchFor) {
@@ -126,8 +134,9 @@ function foldersCard() {
     el('code', { class: 's-path', text: f.path }),
     el('span', { class: 'faint small', text: f.role === 'library' ? 'biblioteka' : 'dodatkowy' }),
     el('span', { class: 'small muted', text: !f.exists ? 'nie istnieje' : f.writable ? 'zapisywalny' : 'brak zapisu' }))));
-  return card('Foldery', list,
-    el('p', { class: 'muted small', text: 'Nowy folder dodasz w terminalu. Aplikacja uruchomi się wtedy ponownie.' }),
+  return card({ title: 'Foldery', iconName: 'folder-open',
+    hint: 'Nowy folder dodasz w terminalu. Aplikacja uruchomi się wtedy ponownie.' },
+    list,
     copyCommand('dlad folder add <ścieżka>'));
 }
 
@@ -137,7 +146,7 @@ function downloadCard() {
     if (!(await save({ default_format: v }))) fmt.set(state.settings.default_format);
   }, { label: 'Domyślny format' });
   const tpl = templatePicker(s.template, (v) => { if (v !== state.settings.template) save({ template: v }); });
-  return card('Pobieranie',
+  return card({ title: 'Pobieranie', iconName: 'download' },
     row('Domyślny format', fmt.el, 'opus i m4a bez ponownej konwersji, mp3 najbardziej zgodny'),
     row('Szablon nazwy', tpl, 'Podgląd na przykładowym albumie. Rozszerzenie dochodzi samo.'));
 }
@@ -147,8 +156,8 @@ function coversCard() {
   const draw = () => list.replaceChildren(...state.settings.cover_sources_order.map((src, i, arr) => el('li', {},
     el('span', { class: 'faint s-num', text: String(i + 1) }),
     el('span', { class: 's-grow', text: COVER_LABELS[src] || src }),
-    button('', () => move(i, -1), { kind: 'ghost icon-only up', iconName: 'chevron-down', title: 'W górę' }),
-    button('', () => move(i, 1), { kind: 'ghost icon-only', iconName: 'chevron-down', title: 'W dół' }))));
+    button('', () => move(i, -1), { kind: 'ghost icon-only up', iconName: 'arrow-up', title: 'W górę' }),
+    button('', () => move(i, 1), { kind: 'ghost icon-only down', iconName: 'arrow-down', title: 'W dół' }))));
   const move = async (i, delta) => {
     const order = [...state.settings.cover_sources_order];
     const j = i + delta;
@@ -158,7 +167,7 @@ function coversCard() {
     draw();
   };
   draw();
-  return card('Źródła okładek', el('p', { class: 'muted small', text: 'Pierwsze źródło ma pierwszeństwo przy wyborze okładki.' }), list);
+  return card({ title: 'Źródła okładek', iconName: 'image', hint: 'Pierwsze źródło ma pierwszeństwo przy wyborze okładki.' }, list);
 }
 
 function processingCard() {
@@ -172,7 +181,7 @@ function processingCard() {
     });
     return t.el;
   });
-  return card('Dźwięk',
+  return card({ title: 'Dźwięk', iconName: 'volume-2' },
     row('ReplayGain', savingToggle('Wyrównuj głośność (tagi ReplayGain)', s.replaygain, (on) => ({ replaygain: on })).el),
     row('SponsorBlock', el('div', { class: 's-grid' }, toggles),
       'Wycinane fragmenty filmów. Nie dotyczy oficjalnego audio z YouTube Music.'));
@@ -189,7 +198,7 @@ function queueCard() {
     if (kb !== null && !(kb >= 1)) { rate.value = ''; return; }
     if (await save({ rate_limit_bps: kb === null ? null : kb * 1024 })) ui.toast('Zapisano limit prędkości.', { kind: 'ok', timeout: 2500 });
   });
-  return card('Kolejka',
+  return card({ title: 'Kolejka', iconName: 'queue' },
     row('Równolegle', par.el, 'W każdym albumie 3 utwory naraz.'),
     row('Limit prędkości', el('div', { class: 's-inline' }, rate, el('span', { class: 'muted', text: 'kB/s' })), 'Puste pole = bez limitu.'));
 }
@@ -216,14 +225,14 @@ function cookiesCard() {
     box.replaceChildren(
       el('div', { class: 's-inline' }, dot(present), el('span', { text: present ? 'Plik cookies jest wgrany.' : 'Brak pliku cookies.' })),
       el('div', { class: 's-inline' },
-        button(present ? 'Wgraj nowy plik' : 'Wgraj cookies.txt', () => file.click(), { kind: 'small' }),
+        button(present ? 'Wgraj nowy plik' : 'Wgraj cookies.txt', () => file.click(), { kind: 'small', iconName: 'file-text' }),
         present ? button('Usuń', async () => {
           try { await api.del('/settings/cookies'); setPresent(false); } catch (err) { ui.toast(api.errorMessage(err), { kind: 'error' }); }
-        }, { kind: 'small ghost', iconName: 'x' }) : null));
+        }, { kind: 'small ghost', iconName: 'trash-2' }) : null));
   };
   setPresent(!!(state.status && state.status.cookies && state.status.cookies.present));
-  return card('Cookies',
-    el('p', { class: 'muted small', text: 'cookies.txt to zapis Twojej zalogowanej sesji YouTube, wyeksportowany z przeglądarki.' }),
+  return card({ title: 'Cookies', iconName: 'cookie',
+    hint: 'cookies.txt to zapis Twojej zalogowanej sesji YouTube, wyeksportowany z przeglądarki.' },
     el('ul', { class: 's-facts' },
       fact('check', 'Potrzebny tylko przy treściach 18+, dla członków kanału albo gdy YouTube pisze „Sign in to confirm you’re not a bot”.'),
       fact('download', 'Eksportuj z okna prywatnego (incognito) i zamknij je, żeby YouTube nie unieważnił sesji.'),
@@ -248,17 +257,17 @@ function toolsCard() {
     dot(true), el('span', { class: 's-grow', text: k }), el('span', { class: 'muted small', text: v })));
   if (!st.versions) versions.push(el('li', {}, dot(false), el('span', { class: 's-grow', text: 'yt-dlp' }), el('span', { class: 'muted small', text: 'nie udało się sprawdzić' })));
   const mode = st.mode === 'container' ? 'kontenerowy' : st.mode === 'native' ? 'natywny' : (st.mode || '?');
-  return card('Narzędzia',
+  return card({ title: 'Narzędzia', iconName: 'wrench' },
     el('p', { class: 'muted small', text: `Tryb instalacji: ${mode}${st.app_version ? ` · dlad ${st.app_version}` : ''}` }),
     el('ul', { class: 's-list' }, tools, versions));
 }
 
 function potCard() {
   const on = !!(state.status && state.status.pot && state.status.pot.enabled);
-  return card('Tokeny PO',
+  return card({ title: 'Tokeny PO', iconName: 'key-round',
+    hint: 'Token PO (Proof of Origin) to dowód, że zapytanie wysyła prawdziwa aplikacja YouTube. '
+      + 'YouTube może go żądać przy pobieraniu.' },
     el('div', { class: 's-inline' }, dot(on), el('span', { text: on ? 'Włączone' : 'Wyłączone' })),
-    el('p', { class: 'muted small', text: 'Token PO (Proof of Origin) to dowód, że zapytanie wysyła prawdziwa aplikacja YouTube. '
-      + 'YouTube może go żądać przy pobieraniu.' }),
     el('ul', { class: 's-facts' },
       fact('alert', 'Włącz, gdy pobieranie kończy się błędem 403 albo komunikatem o tokenie PO, a aktualizacja yt-dlp nie pomogła.'),
       fact('settings', 'Domyślnie wyłączone. Polecenie w terminalu dodaje wtyczkę bgutil-ytdlp-pot-provider i uruchamia lokalny serwer tokenów.'),
@@ -280,7 +289,7 @@ async function load() {
   } catch (err) {
     root.replaceChildren(el('h1', { text: 'Ustawienia' }),
       el('p', { class: 's-error', text: api.errorMessage(err, 'Nie udało się wczytać ustawień.') }),
-      el('div', {}, button('Spróbuj ponownie', load, { kind: 'small' })));
+      el('div', {}, button('Spróbuj ponownie', load, { kind: 'small', iconName: 'rotate-ccw' })));
     return;
   }
   const slot = el('div', { class: 's-slot' });
