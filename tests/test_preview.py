@@ -39,6 +39,25 @@ def _load(*parts: str) -> Any:
     return json.loads(FIX.joinpath(*parts).read_text("utf-8"))
 
 
+def album_audio(
+    title: str, duration_s: float | None, status: str = "confident"
+) -> tuple[TrackMeta, None, MatchResult]:
+    """Official audio found for an album track that YT Music lists as a music video."""
+    video_id = ("atv" + "".join(c for c in title if c.isalnum()))[:11].ljust(11, "x")
+    track = TrackMeta(
+        key=video_id,
+        video_id=video_id,
+        chapter_index=None,
+        title=title,
+        artist="Radiohead",
+        duration_s=duration_s,
+        track_number=None,
+        disc_number=None,
+    )
+    reasons = [f"Wybrano oficjalne audio z YouTube Music: „Radiohead – {title}”."]
+    return track, None, MatchResult(status, Source.YTMUSIC, [], reasons)  # type: ignore[arg-type]
+
+
 def yt_album() -> ReleaseMeta:
     return ytmusic.parse_album(_load("ytmusic", "get_album__MPREb_yXhSI4FCUo6.json"))
 
@@ -96,6 +115,12 @@ class World:
         self.fetched: dict[str, ReleaseMeta] = {}
         self.official: tuple[TrackMeta | None, ReleaseMeta | None, MatchResult] | None = None
         self.track_releases: dict[str, ReleaseMeta | None] = {}
+        # Album tracks that are videos: title -> find_official result (default: confident).
+        self.album_official: dict[str, tuple[TrackMeta | None, ReleaseMeta | None, MatchResult]]
+        self.album_official = {}
+        self.official_calls: list[tuple[str, str, float | None, str | None]] = []
+        self.official_gate: asyncio.Event | None = None
+        self.mb_references: list[ReleaseMeta] = []
 
     def updates(self) -> list[dict]:
         return [d for _t, kind, d in self.events if kind == "preview.updated"]
@@ -121,6 +146,7 @@ def world(database: Any, monkeypatch: pytest.MonkeyPatch) -> World:
         return deezer.to_candidate("14879699", rel), rel
 
     async def match_release(reference: ReleaseMeta, *, fallback_source: Source) -> Any:
+        w.mb_references.append(copy.deepcopy(reference))
         if isinstance(w.mb, Exception):
             raise w.mb
         return copy.deepcopy(w.mb)
@@ -135,9 +161,17 @@ def world(database: Any, monkeypatch: pytest.MonkeyPatch) -> World:
             cid, source, size, size, f"/api/covers/{cid}/thumb", f"/api/covers/{cid}/full"
         )
 
-    async def find_official(*args: Any, **kwargs: Any) -> Any:
-        assert w.official is not None
-        return copy.deepcopy(w.official)
+    async def find_official(
+        artist: str, title: str, duration_s: float | None, *, original_title: str | None = None
+    ) -> Any:
+        w.official_calls.append((artist, title, duration_s, original_title))
+        if w.official_gate is not None:
+            await w.official_gate.wait()
+        if w.official is not None:
+            return copy.deepcopy(w.official)
+        if title in w.album_official:
+            return copy.deepcopy(w.album_official[title])
+        return album_audio(title, duration_s)
 
     async def track_release(video_id: str) -> ReleaseMeta | None:
         return copy.deepcopy(w.track_releases.get(video_id))
@@ -483,6 +517,119 @@ async def test_patch_after_restart(world: World) -> None:
     assert p2.release is not None and p2.release.release_year == 1997
     assert p2.release.mb_release_id == MBID and len(p2.tracks) == 12
     assert p2.paths[p2.tracks[0].key].rel_path.endswith(".opus")
+
+
+# ------------------------------------------------------------------ album music videos
+
+PARANOID = "fHiGbolFFGw"  # MUSIC_VIDEO_TYPE_OMV in the OK Computer fixture
+KARMA = "1uYWYWPc9HU"
+SURPRISES = "u5CVsCnxyXg"
+
+
+def track(p: pv.Preview, key: str) -> TrackMeta:
+    return next(t for t in p.tracks if t.key == key)
+
+
+async def test_album_music_videos_replaced_with_official_audio(world: World) -> None:
+    p = await settled()
+    # Deezer knows the audio length, so it is the one compared.
+    assert sorted(world.official_calls) == [
+        ("Radiohead", "Karma Police", 264.0, "Karma Police"),
+        ("Radiohead", "No Surprises", 229.0, "No Surprises"),
+        ("Radiohead", "Paranoid Android", 387.0, "Paranoid Android"),
+    ]
+    t = track(p, PARANOID)
+    assert (t.video_id, t.original_video_id, t.origin) == (
+        "atvParanoid",
+        PARANOID,
+        AudioOrigin.OFFICIAL,
+    )
+    assert t.duration_s == 387 and t.track_number == 2 and t.title == "Paranoid Android"
+    assert all(x.origin is AudioOrigin.OFFICIAL for x in p.tracks)
+    assert track(p, "jNY_wLukVW0").original_video_id is None
+    assert p.paths[PARANOID].rel_path == "Radiohead/OK Computer/02 - Paranoid Android.opus"
+    assert p.issues == [] and p.auto_ready
+    # MusicBrainz compares the lengths of the audio that will be downloaded.
+    reference = world.mb_references[-1]
+    assert next(x for x in reference.tracks if x.key == PARANOID).duration_s == 387
+    # The choice survives a restart.
+    pv._ctxs.clear()
+    p = await pv.patch_preview(p.id, {"folder": None})
+    t = track(p, PARANOID)
+    assert (t.video_id, t.original_video_id, t.origin) == (
+        "atvParanoid",
+        PARANOID,
+        AudioOrigin.OFFICIAL,
+    )
+
+
+async def test_album_music_video_without_deezer_uses_ytmusic_length(world: World) -> None:
+    world.deezer_found = False
+    await settled()
+    assert ("Radiohead", "Paranoid Android", 388.0, "Paranoid Android") in world.official_calls
+
+
+async def test_album_music_video_kept_when_audio_missing_or_uncertain(world: World) -> None:
+    missing = MatchResult("not_found", Source.YTMUSIC, [], ["Nie znaleziono oficjalnego audio."])
+    world.album_official["Paranoid Android"] = (None, None, missing)
+    world.album_official["Karma Police"] = album_audio("Karma Police", 264.0, "uncertain")
+    p = await settled()
+    assert not p.auto_ready
+    t = track(p, PARANOID)
+    assert (t.video_id, t.original_video_id, t.origin) == (PARANOID, None, AudioOrigin.VIDEO)
+    found = issue(p, f"audio_match:{PARANOID}")
+    assert found is not None and found.kind == "audio_match" and found.track_key == PARANOID
+    assert [a.id for a in found.actions] == ["keep_video"]
+    assert "Paranoid Android" in found.message and "Nie znaleziono" in found.message
+    unsure = issue(p, f"audio_match:{KARMA}")
+    assert unsure is not None
+    assert [a.label for a in unsure.actions] == ["Użyj oficjalnego audio", "Zostaw film"]
+    assert track(p, KARMA).origin is AudioOrigin.VIDEO
+    assert track(p, SURPRISES).video_id != SURPRISES  # confident one replaced
+    p = await pv.patch_preview(
+        p.id, {"issue": {"id": f"audio_match:{PARANOID}", "action": "keep_video"}}
+    )
+    assert not p.auto_ready and track(p, PARANOID).origin is AudioOrigin.VIDEO
+    # After a restart the uncertain candidate can still be chosen.
+    pv._ctxs.clear()
+    p = await pv.patch_preview(
+        p.id, {"issue": {"id": f"audio_match:{KARMA}", "action": "use_official"}}
+    )
+    t = track(p, KARMA)
+    assert (t.video_id, t.original_video_id, t.origin) == (
+        "atvKarmaPol",
+        KARMA,
+        AudioOrigin.OFFICIAL,
+    )
+    assert track(p, PARANOID).origin is AudioOrigin.VIDEO
+    assert p.auto_ready
+    # Back to the video.
+    p = await pv.patch_preview(
+        p.id, {"issue": {"id": f"audio_match:{KARMA}", "action": "keep_video"}}
+    )
+    t = track(p, KARMA)
+    assert (t.video_id, t.original_video_id, t.origin) == (KARMA, None, AudioOrigin.VIDEO)
+    assert t.duration_s == 265
+
+
+async def test_album_first_preview_before_official_audio_lookup(world: World) -> None:
+    world.official_gate = asyncio.Event()
+    pid = await pv.create_preview(ALBUM_URL)
+    for _ in range(500):
+        await asyncio.sleep(0.01)
+        if world.official_calls:
+            break
+    first = next(u for u in world.updates() if u["tracks"])
+    paranoid = next(t for t in first["tracks"] if t["key"] == PARANOID)
+    assert paranoid["origin"] == "video" and paranoid["video_id"] == PARANOID
+    p = await pv.wait_settled(pid, 0.2)
+    assert p is not None and not p.auto_ready
+    assert p.source_status[Source.MUSICBRAINZ] == "pending"
+    world.official_gate.set()
+    p = await pv.wait_settled(pid, 5)
+    assert p is not None
+    await _drain(pid)
+    assert p.auto_ready and track(p, PARANOID).origin is AudioOrigin.OFFICIAL
 
 
 # ------------------------------------------------------------------ playlist

@@ -96,10 +96,25 @@ def test_single_disc_album_from_browse_link(fake: FakeYTMusic) -> None:
     )
     assert first.duration_s == 288
     assert first.disc_number is None
-    assert all(t.origin is AudioOrigin.OFFICIAL for t in rel.tracks)
+    assert first.origin is AudioOrigin.OFFICIAL
     assert rel.cover_url is not None
     assert rel.cover_url.startswith("https://yt3.googleusercontent.com/")
     assert rel.cover_url.endswith("=w3000-h3000-l90-rj")
+
+
+def test_album_music_video_tracks_are_not_official_audio() -> None:
+    data = json.loads((FIXTURES / _fixture_name("get_album", OK_COMPUTER)).read_text("utf-8"))
+    rel = ytmusic.parse_album(data)
+    videos = [(t.track_number, t.title) for t in rel.tracks if t.origin is AudioOrigin.VIDEO]
+    assert videos == [(2, "Paranoid Android"), (6, "Karma Police"), (10, "No Surprises")]
+    paranoid = rel.tracks[1]
+    assert (paranoid.key, paranoid.video_id) == ("fHiGbolFFGw", "fHiGbolFFGw")
+    # A user video counts as a video too; no videoType at all keeps the official audio.
+    data["tracks"][0]["videoType"] = "MUSIC_VIDEO_TYPE_UGC"
+    data["tracks"][2].pop("videoType")
+    rel = ytmusic.parse_album(data)
+    assert rel.tracks[0].origin is AudioOrigin.VIDEO
+    assert rel.tracks[2].origin is AudioOrigin.OFFICIAL
 
 
 def test_album_from_olak_playlist_link(fake: FakeYTMusic) -> None:

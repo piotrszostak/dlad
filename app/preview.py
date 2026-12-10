@@ -21,6 +21,11 @@ How a preview is built (T14):
 - YT Music album: ytmusic.album -> first preview (layout ALBUM), then in the background
   covers (YT Music, Deezer cover_xl), Deezer (find_best) and MusicBrainz (match_release),
   each followed by a merge (app/metadata/merge.py) and a new "preview.updated".
+  Between Deezer and MusicBrainz, album tracks that YT Music lists as a music video
+  (origin VIDEO) get ytmusic.find_official (length from Deezer when known): a confident
+  match replaces the track's audio (`video_id`, length, origin OFFICIAL, `original_video_id`
+  the listed video; the key stays), otherwise the video stays with an "audio_match:<key>"
+  issue. MusicBrainz then compares the lengths of the audio that will be downloaded.
 - Playlist: one flat extraction -> layout PLAYLIST; then ytmusic.track_release for every
   track (at most TRACK_RELEASE_PARALLEL at once) sets track.release. No Deezer/MusicBrainz.
 - Single video: one full extraction -> first preview (layout SINGLE, audio from the video),
@@ -149,6 +154,16 @@ def load_preview(preview_id: str) -> Preview | None:
 
 
 @dataclass
+class _AlbumAudio:
+    """Official audio lookup for an album track that YT Music lists as a video."""
+
+    status: Literal["confident", "uncertain", "not_found"]
+    reasons: list[str]
+    video: TrackMeta  # the track as YT Music lists it
+    official: TrackMeta | None
+
+
+@dataclass
 class _Ctx:
     preview: Preview
     link: links.ParsedLink
@@ -169,6 +184,8 @@ class _Ctx:
     official_track: TrackMeta | None = None
     official_release: ReleaseMeta | None = None
     audio_reasons: list[str] | None = None  # uncertain official audio
+    # album tracks listed as videos: key -> official audio lookup
+    album_audio: dict[str, _AlbumAudio] = field(default_factory=dict)
     version: Literal["official", "original"] = "original"
     # playlist
     playlist_tracks: list[TrackMeta] = field(default_factory=list)
@@ -226,7 +243,7 @@ def _spawn(ctx: _Ctx, coro: Any) -> None:
 
 
 def _track_summary(t: TrackMeta) -> dict:
-    return {
+    out = {
         "key": t.key,
         "video_id": t.video_id,
         "title": t.title,
@@ -236,6 +253,11 @@ def _track_summary(t: TrackMeta) -> dict:
         "duration_s": t.duration_s,
         "mb_recording_id": t.mb_recording_id,
     }
+    if t.origin is not AudioOrigin.OFFICIAL:
+        out["origin"] = t.origin.value
+    if t.original_video_id:
+        out["original_video_id"] = t.original_video_id
+    return out
 
 
 def _summary(rel: ReleaseMeta, ref: str | None = None) -> dict:
@@ -264,6 +286,8 @@ def _track_from_summary(d: dict) -> TrackMeta:
         track_number=d.get("track_number"),
         disc_number=d.get("disc_number"),
         mb_recording_id=d.get("mb_recording_id"),
+        origin=AudioOrigin(d.get("origin") or AudioOrigin.OFFICIAL),
+        original_video_id=d.get("original_video_id"),
     )
 
 
@@ -674,6 +698,7 @@ def _start_enrich(ctx: _Ctx) -> None:
 async def _enrich(ctx: _Ctx) -> None:
     try:
         await _enrich_deezer(ctx)
+        await _resolve_album_audio(ctx)
         await _enrich_musicbrainz(ctx)
     except Exception:
         log.exception("Metadata sources failed for preview %s", ctx.preview.id)
@@ -705,6 +730,120 @@ async def _enrich_deezer(ctx: _Ctx) -> None:
             if release.cover_url:
                 _add_cover(ctx, release.cover_url, Source.DEEZER)
         await _refresh(ctx)
+
+
+def _reference_length(ctx: _Ctx, track: TrackMeta) -> float | None:
+    """Audio length of an album track: Deezer (same position or title), else YT Music."""
+    dz = ctx.deezer
+    if dz is not None:
+        core = ytmusic.title_core(track.title)
+        pos = (track.track_number or 0) - 1
+        candidates = ([dz.tracks[pos]] if 0 <= pos < len(dz.tracks) else []) + dz.tracks
+        for cand in candidates:
+            if cand.duration_s and ytmusic.title_core(cand.title) == core:
+                return cand.duration_s
+    return track.duration_s
+
+
+async def _find_album_audio(
+    track: TrackMeta, duration_s: float | None, limit: asyncio.Semaphore
+) -> _AlbumAudio:
+    async with limit:
+        try:
+            official, _release, match = await ytmusic.find_official(
+                track.artist, track.title, duration_s, original_title=track.title
+            )
+        except Exception:
+            log.exception("Official audio lookup failed for %s", track.key)
+            official = None
+            match = MatchResult(
+                "not_found", Source.YTMUSIC, [], ["Nie udało się wyszukać oficjalnego audio."]
+            )
+    status: Literal["confident", "uncertain", "not_found"] = (
+        "not_found" if official is None or match.status == "pending" else match.status
+    )
+    return _AlbumAudio(status, list(match.reasons), copy.deepcopy(track), official)
+
+
+async def _resolve_album_audio(ctx: _Ctx) -> None:
+    """Official audio for album tracks that YT Music lists as videos (album links only)."""
+    async with ctx.lock:
+        if ctx.link.kind is not LinkKind.YTM_ALBUM or ctx.yt is None:
+            return
+        videos = [
+            (copy.deepcopy(t), _reference_length(ctx, t))
+            for t in ctx.yt.tracks
+            if t.origin is AudioOrigin.VIDEO and t.key not in ctx.album_audio
+        ]
+    if not videos:
+        return
+    limit = asyncio.Semaphore(TRACK_RELEASE_PARALLEL)
+    found = await asyncio.gather(*(_find_album_audio(t, d, limit) for t, d in videos))
+    async with ctx.lock:
+        for state in found:
+            ctx.album_audio[state.video.key] = state
+            if state.status == "confident":
+                _use_album_audio(ctx, state.video.key, official=True)
+        _store_yt_summary(ctx)
+        await _refresh(ctx)
+
+
+def _use_album_audio(ctx: _Ctx, key: str, *, official: bool) -> None:
+    """Download the official audio (or the listed video) for an album track."""
+    state = ctx.album_audio.get(key)
+    yt = ctx.yt
+    if state is None or yt is None:
+        return
+    track = next((t for t in yt.tracks if t.key == key), None)
+    if track is None:
+        return
+    if official and state.official is not None:
+        track.video_id = state.official.video_id
+        track.duration_s = state.official.duration_s or track.duration_s
+        track.origin = AudioOrigin.OFFICIAL
+        track.original_video_id = key if state.official.video_id != key else None
+    else:
+        track.video_id = state.video.video_id
+        track.duration_s = state.video.duration_s
+        track.origin = AudioOrigin.VIDEO
+        track.original_video_id = None
+
+
+def _store_yt_summary(ctx: _Ctx) -> None:
+    """YT Music album summary with the official audio lookups (needed after a restart)."""
+    p = ctx.preview
+    if ctx.yt is None:
+        return
+    summary = _summary(ctx.yt, (p.sources.get(Source.YTMUSIC) or {}).get("ref"))
+    if ctx.album_audio:
+        summary["album_audio"] = {
+            key: {
+                "status": state.status,
+                "reasons": list(state.reasons),
+                "video": _track_summary(state.video),
+                "official": _track_summary(state.official) if state.official else None,
+            }
+            for key, state in ctx.album_audio.items()
+        }
+    p.sources[Source.YTMUSIC] = summary
+
+
+def _album_audio_from_summary(data: Any) -> dict[str, _AlbumAudio]:
+    out: dict[str, _AlbumAudio] = {}
+    if not isinstance(data, dict):
+        return out
+    for key, item in data.items():
+        if not isinstance(item, dict) or not isinstance(item.get("video"), dict):
+            continue
+        status = item.get("status")
+        official = item.get("official")
+        out[key] = _AlbumAudio(
+            status=status if status in ("confident", "uncertain") else "not_found",
+            reasons=[str(r) for r in item.get("reasons") or []],
+            video=_track_from_summary(item["video"]),
+            official=_track_from_summary(official) if isinstance(official, dict) else None,
+        )
+    return out
 
 
 def _mb_reference(ctx: _Ctx) -> tuple[ReleaseMeta, Source]:
@@ -970,6 +1109,37 @@ def _issues(ctx: _Ctx) -> list[Issue]:
                     IssueAction("keep_video", "Zostaw film"),
                 ],
                 track_key=t.key,
+            )
+        )
+
+    for key, state in ctx.album_audio.items():
+        if state.status == "confident":
+            continue
+        v = state.video
+        label = f"„{v.artist} – {v.title}”"
+        if state.official is not None:
+            o = state.official
+            message = (
+                f"W albumie YouTube Music utwór {label} to film, a nie oficjalne audio. "
+                f"Nie ma pewności, czy znalezione „{o.artist} – {o.title}” to ten sam utwór. "
+            )
+            actions = [
+                IssueAction("use_official", "Użyj oficjalnego audio"),
+                IssueAction("keep_video", "Zostaw film"),
+            ]
+        else:
+            message = (
+                f"W albumie YouTube Music utwór {label} to film, a nie oficjalne audio. "
+                "Zostanie pobrany dźwięk z filmu. "
+            )
+            actions = [IssueAction("keep_video", "Zostaw film")]
+        add(
+            Issue(
+                id=f"audio_match:{key}",
+                kind="audio_match",
+                message=(message + " ".join(state.reasons)).strip(),
+                actions=actions,
+                track_key=key,
             )
         )
 
@@ -1246,7 +1416,10 @@ def _check_issue(p: Preview, value: Any) -> tuple[Issue, str, Any]:
 
 async def _apply_issue(ctx: _Ctx, issue: Issue, action: str, value: Any) -> None:
     p = ctx.preview
-    if issue.kind == "audio_match":
+    if issue.kind == "audio_match" and issue.track_key in ctx.album_audio:
+        _use_album_audio(ctx, issue.track_key, official=action == "use_official")
+        _store_yt_summary(ctx)
+    elif issue.kind == "audio_match":
         _set_version(
             ctx, {issue.track_key or "": "official" if action == "use_official" else "original"}
         )
@@ -1343,6 +1516,7 @@ def _restore(p: Preview) -> _Ctx:
             ctx.yt = ctx.official_release
     else:
         ctx.yt = _release_from_summary(ytm)
+        ctx.album_audio = _album_audio_from_summary(ytm.get("album_audio"))
     if ctx.yt is not None:
         ctx.deezer = _release_from_summary(p.sources.get(Source.DEEZER))
         ctx.mb = _release_from_summary(p.sources.get(Source.MUSICBRAINZ))
@@ -1355,7 +1529,7 @@ def _restore(p: Preview) -> _Ctx:
         if t.name_override:
             ctx.names[t.key] = t.name_override
     for issue in p.issues:
-        if issue.kind == "audio_match":
+        if issue.id == "audio_match":  # single video (album tracks: ctx.album_audio)
             ctx.audio_reasons = []
         if issue.resolved is None:
             continue
