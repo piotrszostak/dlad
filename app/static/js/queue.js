@@ -171,6 +171,14 @@ async function showLog(job) {
   }
 }
 
+// A track counts as fetched once its audio is on disk; album-wide tagging and ReplayGain come later.
+const FETCHED = new Set(['downloaded', 'tagged', 'done', 'skipped']);
+
+function fetchedCount(job) {
+  const tracks = job.tracks || [];
+  return tracks.length ? tracks.filter((t) => FETCHED.has(t.state)).length : (job.progress || {}).done || 0;
+}
+
 function buildCard(job) {
   const p = job.progress || {};
   const albumBar = bar();
@@ -198,7 +206,7 @@ function buildCard(job) {
           el('span', { class: 'muted', text: [job.artist, job.format].filter(Boolean).join(' · ') })),
         el('span', { class: `q-state st-${job.state}`, text: STATE_LABELS[job.state] || job.state })),
       el('div', { class: 'q-prog' }, albumBar.el,
-        el('span', { class: 'small muted q-count', text: `${p.done || 0} / ${p.total || 0}` })),
+        el('span', { class: 'small muted q-count', text: `${fetchedCount(job)} / ${p.total || 0}` })),
       cur, err, review, errorList(job), actions));
   const card = { root, cur, curBar, curLabel };
   updateCurrent(card, job);
