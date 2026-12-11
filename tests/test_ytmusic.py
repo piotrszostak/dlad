@@ -335,18 +335,32 @@ PA_SINGLE_TRACK = "Lt8AfIeJOxw"
 
 def test_find_official_prefers_studio_album_over_single(fake: FakeYTMusic) -> None:
     track, rel, match = run(ytmusic.find_official("Radiohead", "Paranoid Android", 389))
-    # Single is 1 s closer, but the album version is within tolerance (user decision).
+    # Single is 1 s closer, but the album version is the same song (user decision).
     assert track is not None and track.video_id == PA_ALBUM_TRACK
     assert rel is not None and rel.album.startswith("OK Computer")
     assert track.track_number == 2
-    # 5 s off, inside 2% of 389 s (7.8 s): confident (user decision 2026-12-11).
     assert match.status == "confident"
-    assert any("Długość zgodna (różnica 5 s)" in r for r in match.reasons)
+    assert any("zamiast singla" in r for r in match.reasons)
 
 
-def test_find_official_keeps_single_when_album_version_too_far(fake: FakeYTMusic) -> None:
-    track, rel, match = run(ytmusic.find_official("Radiohead", "Paranoid Android", 395))
-    # Album track is 11 s off (tolerance 7.9 s), the single 7 s: keep the single.
+def test_find_official_album_version_compared_with_single_not_video(fake: FakeYTMusic) -> None:
+    # Real case: the video is 393 s (intro, credits), single 388 s (5 s off, within 7.9 s),
+    # album 384 s (9 s off the video, but only 4 s off the single): album, still confident.
+    track, rel, match = run(ytmusic.find_official("Radiohead", "Paranoid Android", 393))
+    assert track is not None and track.video_id == PA_ALBUM_TRACK
+    assert rel is not None and rel.album.startswith("OK Computer")
+    assert match.status == "confident"
+
+
+def test_find_official_keeps_single_when_album_version_differs(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results = fake._load("search_songs", "Radiohead Paranoid Android")
+    for r in results:
+        if r.get("videoId") == PA_ALBUM_TRACK:
+            r["duration_seconds"] = 370  # e.g. an edit: 18 s shorter than the single
+    monkeypatch.setattr(fake, "search", lambda *a, **k: results)
+    track, rel, match = run(ytmusic.find_official("Radiohead", "Paranoid Android", 389))
     assert track is not None and track.video_id == PA_SINGLE_TRACK
     assert rel is not None and rel.album == "Paranoid Android"
     assert match.status == "confident"

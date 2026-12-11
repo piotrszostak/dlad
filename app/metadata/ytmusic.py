@@ -410,13 +410,19 @@ async def _album_data(browse_id: str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _same_length(a: float | None, b: float | None) -> bool:
+    return a is not None and b is not None and abs(a - b) <= duration_tolerance(b) + 1e-9
+
+
 async def _prefer_studio_album(
     outcome: _SearchOutcome,
 ) -> tuple[_Candidate, dict[str, Any] | None]:
     """The best candidate, moved to a studio album version when the best is on a single/EP.
 
-    Only confident candidates of the same song count (exact title, length within tolerance);
-    at most MAX_ALBUM_LOOKUPS other albums are fetched (cached by _call).
+    A version counts when it has the exact title and its length is within tolerance of the
+    best candidate (not of the video: music videos carry intros and credits, e.g. Paranoid
+    Android: video 393 s, single 388 s, album 384 s). At most MAX_ALBUM_LOOKUPS other albums
+    are fetched (cached by _call).
     """
     best = outcome.best
     assert best is not None
@@ -424,10 +430,13 @@ async def _prefer_studio_album(
     best_data = await _album_data(best_id) if best_id else None
     if best_data is None or best_data.get("type") == STUDIO_ALBUM_TYPE or not best.confident:
         return best, best_data
+    best_len = _duration(best.raw.get("duration_seconds"))
     seen = {best_id}
     for cand in outcome.ranked:
         album_id = _album_id(cand)
-        if not cand.confident or not album_id or album_id in seen:
+        if not cand.title_exact or not album_id or album_id in seen:
+            continue
+        if not _same_length(_duration(cand.raw.get("duration_seconds")), best_len):
             continue
         if len(seen) > MAX_ALBUM_LOOKUPS:
             break
@@ -484,9 +493,10 @@ async def find_official(
     if outcome.best is None:
         reasons = [f"Nie znaleziono w YouTube Music oficjalnego audio dla {label}."]
         return None, None, _result("not_found", reasons + ([skipped] if skipped else []))
-    best, album_data = await _prefer_studio_album(outcome)
+    best = outcome.best
+    chosen, album_data = await _prefer_studio_album(outcome)
 
-    track = _track_from_result(best.raw)
+    track = _track_from_result(chosen.raw)
     reasons = [f"Wybrano oficjalne audio z YouTube Music: „{track.artist} – {track.title}”."]
     if not best.title_exact:
         reasons.append("Tytuł różni się nieco od tytułu filmu.")
@@ -498,6 +508,8 @@ async def find_official(
         reasons.append(f"Długość różni się o {best.duration_diff:.0f} s.")
     if skipped:
         reasons.append(skipped)
+    if chosen is not best and album_data is not None:
+        reasons.append(f"Wybrano wersję z albumu „{album_data.get('title') or ''}” zamiast singla.")
 
     release = parse_album(album_data) if album_data is not None else None
     if release is not None:
