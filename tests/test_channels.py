@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from app import config, db, jobs, preview
+from app import config, db, jobs, preview, settings
 from app.metadata import channels
 from app.models import (
     AudioOrigin,
@@ -68,21 +70,24 @@ def fake_pool(sine_files: dict[str, Path], database: config.Config):  # type: ig
     jobs.set_manager(None)
 
 
-def chapter_preview(count: int = 3, *, sponsorblock: dict | None = None) -> Preview:
+def chapter_preview(
+    count: int = 3, *, sponsorblock: dict | None = None, videos: tuple[str, ...] = (VIDEO_ID,)
+) -> Preview:
     tracks = [
         TrackMeta(
-            key=f"{VIDEO_ID}#c{i}",
-            video_id=VIDEO_ID,
+            key=f"{video_id}#c{i}",
+            video_id=video_id,
             chapter_index=i,
-            title=f"Song {i}",
+            title=f"Song {n * count + i}",
             artist="Artist A",
             duration_s=200.0,
-            track_number=i,
+            track_number=n * count + i,
             disc_number=None,
             origin=AudioOrigin.CHAPTER,
             chapter_start_s=(i - 1) * 200.0,
             chapter_end_s=i * 200.0,
         )
+        for n, video_id in enumerate(videos)
         for i in range(1, count + 1)
     ]
     release = ReleaseMeta("Album X", "Artist A", 2001, count, 1, False, None, None, tracks)
@@ -159,6 +164,64 @@ async def test_chapter_error_marks_all_chapters(
     job = await wait_job(manager, await manager.submit(make_spec(p)))
     assert job["state"] == "error"
     assert {t["error_code"] for t in job["tracks"]} == {"unavailable"}
+
+
+async def test_chapter_video_counts_in_free_space_check(
+    manager: jobs.JobManager,  # noqa: F811
+    fake_pool: ChapterPool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(jobs.paths, "free_space", lambda _p: 1024)
+    job = await wait_job(manager, await manager.submit(make_spec(chapter_preview(2))))
+    assert job["state"] == "error"
+    assert job["error"]["code"] == "no_space"
+    assert fake_pool.chapter_payloads == []  # nothing downloaded before the check
+
+
+def test_space_estimate_includes_whole_chapter_video(database: config.Config) -> None:
+    p = chapter_preview(3)
+    one_chapter = [p.tracks[2]]
+    # The whole 600 s video is downloaded before the 200 s chapter is cut out of it.
+    assert jobs._estimate_need(p, one_chapter) == jobs._estimate_bytes(
+        [p.tracks[2]] * 4  # 200 s chapter + 600 s video
+    )
+    plain = [replace(p.tracks[0], origin=AudioOrigin.VIDEO, chapter_index=None)]
+    assert jobs._estimate_need(p, plain) == jobs._estimate_bytes(plain)
+
+
+class CountingPool(ChapterPool):
+    """Remembers how many downloads ran at the same time."""
+
+    def __init__(self, sine: dict[str, Path]) -> None:
+        super().__init__(sine)
+        self.running = 0
+        self.peak = 0
+
+    async def run(self, kind: str, payload: dict, *, job_id: str, on_event: Any) -> dict:
+        self.running += 1
+        self.peak = max(self.peak, self.running)
+        try:
+            await asyncio.sleep(0.05)
+            return await super().run(kind, payload, job_id=job_id, on_event=on_event)
+        finally:
+            self.running -= 1
+
+
+@pytest.mark.parametrize("parallel", [1, 2])
+async def test_chapter_videos_share_track_limit(
+    manager: jobs.JobManager,  # noqa: F811
+    sine_files: dict[str, Path],
+    parallel: int,
+) -> None:
+    from app import pool
+
+    counting = CountingPool(sine_files)
+    pool.set_pool(counting)  # type: ignore[arg-type]
+    settings.update_settings({"parallel_tracks": parallel})
+    p = chapter_preview(2, videos=(VIDEO_ID, "BBBBBBBBBBB", "CCCCCCCCCCC"))
+    await wait_job(manager, await manager.submit(make_spec(p)))
+    assert len(counting.chapter_payloads) == 3  # one download per video
+    assert counting.peak == parallel
 
 
 def test_sponsorblock_choice_of_preview() -> None:
