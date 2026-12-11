@@ -407,6 +407,16 @@ async def test_duplicate_issue(world: World) -> None:
     assert p.auto_ready is True
 
 
+async def test_duplicate_ignores_article_and_punctuation(world: World) -> None:
+    # Same rule as the library (library.find_duplicate): "The X" == "X", punctuation ignored.
+    db.execute(
+        "INSERT INTO library_albums (folder_path, layout, album_artist, album, origin) "
+        "VALUES ('/lib/y', 'album', 'The Radiohead', 'OK Computer.', 'scan')"
+    )
+    p = await settled()
+    assert issue(p, "duplicate") is not None
+
+
 async def test_duplicate_by_musicbrainz_id(world: World) -> None:
     db.execute(
         "INSERT INTO library_albums (folder_path, layout, album_artist, album, mb_release_id, "

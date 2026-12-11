@@ -1535,28 +1535,10 @@ def _existing_files(target_root: str, folders: list[str]) -> list[str]:
 
 
 def _find_duplicate(release: ReleaseMeta) -> dict | None:
-    """Album already in the library: same MusicBrainz release or same artist and title."""
-    artist = release.album_artist.casefold().strip()
-    album = release.album.casefold().strip()
-    rows = db.query(
-        "SELECT id, folder_path, album_artist, album, mb_release_id, formats "
-        "FROM library_albums WHERE layout = 'album' AND "
-        "((? IS NOT NULL AND mb_release_id = ?) OR album_artist = ? COLLATE NOCASE "
-        "OR lower(album_artist) = lower(?))",
-        (release.mb_release_id, release.mb_release_id, release.album_artist, release.album_artist),
-    )
-    for row in rows:
-        same_mb = bool(release.mb_release_id) and row["mb_release_id"] == release.mb_release_id
-        same_name = (row["album_artist"] or "").casefold().strip() == artist and (
-            row["album"] or ""
-        ).casefold().strip() == album
-        if same_mb or same_name:
-            return {
-                "id": row["id"],
-                "folder_path": row["folder_path"],
-                "formats": db.loads(row["formats"], []),
-            }
-    return None
+    """Album already in the library; one rule for the preview and the library (T20)."""
+    from app import library
+
+    return library.find_duplicate(release.album_artist, release.album, release.mb_release_id)
 
 
 def _mb_finished(p: Preview) -> bool:
