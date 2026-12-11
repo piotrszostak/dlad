@@ -69,3 +69,5 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Dymek `ui.info` w wierszu flex (etykieta + „i”): daj rodzicowi `flex-wrap: wrap`, `.info { display: contents }` i `.info-text { flex-basis: 100% }`, inaczej tekst ściska się w wąską kolumnę pod ikoną.
 - Ekran sprawdzaj w rozmiarze telefonu (`document.documentElement.scrollWidth` = szerokość okna); siatka z kolumną `1fr` rośnie do najszerszego elementu, używaj `minmax(0, 1fr)`.
 - „Pobieraj bez klikania” pamięta przeglądarka (`localStorage`, klucz `dlad.autoDownload`), nie serwer: przed testem w podglądzie ustaw go wprost (`"0"`/`"1"`), bo klik w przełącznik może go wyłączyć, a nowy folder próbny go nie zeruje.
+- Projekt nie ma narzędzia do testów JS: błąd ekranu odtwarzaj sekwencją kroków w podglądzie (`javascript_tool`: wklejenie linku przez `keydown` Enter, kliknięcia, odczyt `.options-foot`) przed poprawką i po niej, a w commicie opisz tę sekwencję.
+- Przeładowanie strony czyści wklejone podglądy na ekranie Pobierz: uprzedź użytkownika, gdy przeładowujesz w trakcie jego testów.
