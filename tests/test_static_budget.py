@@ -82,3 +82,18 @@ def test_ui_mock_serves_screen_and_preview() -> None:
         )
         assert channel.status_code == 409
         assert channel.json()["detail"]["code"] == "is_channel"
+
+
+def test_static_files_revalidate_after_update(database) -> None:
+    # Modules are imported by plain relative URLs, so a browser must revalidate them on every
+    # load (ETag -> 304) or it keeps running old code after an update.
+    from tests.api_client import api_client
+
+    with api_client() as client:
+        for url in ("/", "/static/js/app.js", "/static/style.css", "/static/icons.svg"):
+            r = client.get(url)
+            assert r.status_code == 200, url
+            assert r.headers.get("cache-control") == "no-cache", url
+        first = client.get("/static/js/ui.js")
+        again = client.get("/static/js/ui.js", headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304

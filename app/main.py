@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import logging
 import mimetypes
+import os
 import pkgutil
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -17,14 +18,32 @@ from types import ModuleType
 
 from fastapi import FastAPI
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.types import Scope
 
 from app import api, db, fetch, pool, security
 from app.config import APP_VERSION
 
 log = logging.getLogger("dlad")
 STATIC_DIR = Path(__file__).parent / "static"
+# JS modules are imported by unversioned relative URLs, so the browser must revalidate them
+# (ETag / Last-Modified -> 304) on every load or it keeps old code after an update.
+STATIC_CACHE_CONTROL = "no-cache"
+
+
+class _RevalidatedStaticFiles(StaticFiles):
+    def file_response(
+        self,
+        full_path: os.PathLike[str] | str,
+        stat_result: os.stat_result,
+        scope: Scope,
+        status_code: int = 200,
+    ) -> Response:
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = STATIC_CACHE_CONTROL
+        return response
+
 
 # ES modules require a JavaScript MIME type; some systems map .js differently.
 mimetypes.add_type("text/javascript", ".js")
@@ -95,9 +114,13 @@ def create_app() -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+        return FileResponse(
+            STATIC_DIR / "index.html",
+            media_type="text/html",
+            headers={"Cache-Control": STATIC_CACHE_CONTROL},
+        )
 
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", _RevalidatedStaticFiles(directory=STATIC_DIR), name="static")
     return app
 
 
