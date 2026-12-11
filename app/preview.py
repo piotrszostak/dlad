@@ -940,6 +940,81 @@ def _pick_cover(cands: list[CoverCandidate]) -> str | None:
 
 
 # == T18: cover sources ==
+# After the MusicBrainz match an album also gets covers from Cover Art Archive (by the
+# matched release id) and iTunes (YT Music and Deezer covers are registered above). The
+# default cover follows the cover source order from the settings. Both hooks replace
+# module-level names that the code above looks up when it runs (_enrich and
+# _register_cover), so no other section changes. The low-res issue and auto_ready wait for
+# the search: it counts as a pending cover from the start of the MusicBrainz stage.
+
+T18_SOURCES = ("coverartarchive", "itunes")
+_enrich_musicbrainz_t14 = _enrich_musicbrainz
+
+
+async def _enrich_musicbrainz(ctx: _Ctx) -> None:  # noqa: F811 -- T18 hook, see above
+    async with ctx.lock:
+        ctx.covers_pending += 1
+        ctx.settled.clear()
+    try:
+        await _enrich_musicbrainz_t14(ctx)
+    finally:
+        _spawn(ctx, _more_covers(ctx))
+
+
+async def _more_covers(ctx: _Ctx) -> None:
+    from app import cover_sources
+
+    found: list[CoverCandidate] = []
+    try:
+        async with ctx.lock:
+            rel = ctx.preview.release
+            query = (
+                (rel.album_artist, rel.album, rel.mb_release_id)
+                if rel is not None and ctx.preview.layout is LayoutMode.ALBUM
+                else None
+            )
+        if query is not None:
+            found = await cover_sources.search(
+                query[0], query[1], mb_release_id=query[2], sources=T18_SOURCES
+            )
+    except Exception:  # a missing cover is an issue, not an error
+        log.exception("Cover search failed for preview %s", ctx.preview.id)
+    async with ctx.lock:
+        ctx.covers_pending -= 1
+        _merge_covers(ctx, found or [])
+        await _refresh(ctx, with_paths=False)
+
+
+def _pick_cover(cands: list[CoverCandidate]) -> str | None:  # noqa: F811 -- T18 hook
+    """First cover ≥ 600 px in the cover source order from the settings, else the largest."""
+    from app import cover_sources
+
+    return cover_sources.default_choice(cands, cover_sources.source_order())
+
+
+def _merge_covers(ctx: _Ctx, found: list[CoverCandidate], choose: str | None = None) -> None:
+    """Add new covers (call under ctx.lock); `choose` marks the user's own pick."""
+    p = ctx.preview
+    for cand in found:
+        if all(c.id != cand.id for c in p.covers):
+            p.covers.append(cand)
+    if choose is not None:
+        p.chosen_cover = choose
+        ctx.user_cover = True
+    elif not ctx.user_cover:
+        p.chosen_cover = _pick_cover(p.covers)
+
+
+async def add_covers(
+    preview_id: str, found: list[CoverCandidate], *, choose: str | None = None
+) -> Preview:
+    """Add covers found or supplied through the API (POST /covers/…). Raises PreviewNotFound."""
+    ctx = await _ctx_for(preview_id)
+    async with ctx.lock:
+        _merge_covers(ctx, found, choose)
+        await _refresh(ctx, with_paths=False)
+        return ctx.preview
+
 
 # == T19: chapters, sponsorblock ==
 
