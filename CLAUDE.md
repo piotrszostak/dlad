@@ -62,7 +62,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 ## Pułapki
 
 - `PROMPT.md` jest tylko do odczytu; zmianę reguły ze specyfikacji zapisuj w `docs/decyzje.md` (z dopiskiem, którą regułę zmienia).
-- Podgląd w przeglądarce trzyma stare moduły JS (brak `Cache-Control`); po zmianie w `app/static/` odśwież je z pominięciem pamięci podręcznej (`fetch(url, {cache: 'reload'})` i przeładowanie), zanim ocenisz wynik.
+- Pliki statyczne mają `Cache-Control: no-cache`, więc zwykłe przeładowanie podglądu wczytuje nowe moduły JS. `fetch(url, {cache: 'reload'})` i przeładowanie tylko wtedy, gdy przeglądarka ma pamięć sprzed tej zmiany.
 - Podgląd linku startuje po wklejeniu albo Enterze, nie po samym wpisaniu.
 - Testy na prawdziwej sieci: XDG w folderze tymczasowym z własnym `config.toml` (`library = …`), nigdy w bibliotece użytkownika; przepis w `TESTY_RECZNE.md`.
 - Serwer na innym porcie niż 8765 potrzebuje `DLAD_PORT=<port>`, bo kontrola nagłówka Host odrzuca inny port (`bad_host`); dotyczy też portu zastępczego z podglądu.
