@@ -1,15 +1,1364 @@
-"""Library: scan, move, refresh, completeness (T20, priority P)."""
+"""Library: scan, folder hints, duplicates, move, refresh, completeness (T20, priority P).
+
+One folder = one `library_albums` row, also when it holds several formats. Files are
+touched only through app/paths.py, tags only through app/tagging.py; MusicBrainz data
+comes from app/metadata/musicbrainz.py (fetch_release / match_release, documented there).
+File names for "Odśwież metadane" come from naming.build_paths in the helper process.
+
+Opening a folder (native mode only), checked 2026-12-10:
+- https://wiki.freedesktop.org/Specifications/file-manager-interface/ : bus name and object
+  path /org/freedesktop/FileManager1, interface org.freedesktop.FileManager1, method
+  ShowFolders(in as URIs, in s StartupId),
+- gdbus(1) https://manpages.debian.org/testing/libglib2.0-bin/gdbus.1.en.html :
+  `gdbus call --session --dest NAME --object-path PATH --method IFACE.METHOD ARG...`, each
+  argument a serialized GVariant (array of strings: "['file:///x']"; a string may be bare),
+- fallback `xdg-open <folder>` (xdg-utils: opens a file or URL in the preferred app).
+"""
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import contextlib
+import dataclasses
+import logging
+import os
+import shutil
+import subprocess
+import threading
+import time
+from collections import Counter
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+from mutagen.flac import Picture
+from mutagen.id3 import ID3
+from mutagen.mp4 import MP4
+from mutagen.oggopus import OggOpus
+
+from app import config, covers, db, fetch, paths, pool, preview, settings, tagging
+from app.metadata import musicbrainz
+from app.models import (
+    PLAYLISTS_FOLDER,
+    SINGLES_FOLDER,
+    BasicTags,
+    LayoutMode,
+    ReleaseMeta,
+    Source,
+    TrackMeta,
+    to_dict,
+)
+
+log = logging.getLogger(__name__)
+
+AUDIO_FORMATS = {".opus": "opus", ".m4a": "m4a", ".mp3": "mp3"}
+FORMAT_ORDER = ("opus", "m4a", "mp3")
+MEDIA_TYPES = {"opus": "audio/ogg", "m4a": "audio/mp4", "mp3": "audio/mpeg"}
+COVER_FILE = tagging.COVER_FILE_NAME
+MISSING_PREFIX = "Brakuje "  # review reason written by "Sprawdź kompletność"
+PAGE_SIZE = 48
+MAX_PAGE_SIZE = 200
+OPEN_TIMEOUT_S = 10
+FETCH_MISSING_WAIT_S = 90.0
+
+
+class LibraryError(Exception):
+    """Error for the API: `code` (machine), `message_pl` (UI), HTTP `status`."""
+
+    def __init__(self, code: str, message_pl: str, status: int = 400) -> None:
+        super().__init__(message_pl)
+        self.code = code
+        self.message_pl = message_pl
+        self.status = status
+
+
+# --------------------------------------------------------------------------- helpers
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _norm(text: str | None) -> str:
+    """Comparison key: case/accent/punctuation-insensitive."""
+    return musicbrainz.normalize(text or "")
+
+
+def _norm_artist(text: str | None) -> str:
+    """Like _norm, and "The Beatles" == "Beatles"."""
+    key = _norm(text)
+    return key[4:] if key.startswith("the ") else key
+
+
+def _root_of(folder: Path) -> Path | None:
+    for root in paths.allowed_roots():
+        if folder == root or folder.is_relative_to(root):
+            return root
+    return None
+
+
+def _rel_folder(folder_path: str) -> str:
+    folder = Path(folder_path)
+    root = _root_of(folder)
+    if root is None or folder == root:
+        return folder.name
+    return folder.relative_to(root).as_posix()
+
+
+def _sorted_formats(formats: Iterable[str]) -> list[str]:
+    found = set(formats)
+    return [f for f in FORMAT_ORDER if f in found] + sorted(found - set(FORMAT_ORDER))
+
+
+def _album_row(album_id: int) -> Any:
+    row = db.query_one("SELECT * FROM library_albums WHERE id = ?", (album_id,))
+    if row is None:
+        raise LibraryError("not_found", "Nie ma takiego albumu w Bibliotece.", 404)
+    return row
+
+
+def _track_rows(album_id: int) -> list[Any]:
+    return db.query(
+        "SELECT * FROM library_tracks WHERE album_id = ? "
+        "ORDER BY COALESCE(disc, 1), COALESCE(track, 9999), path",
+        (album_id,),
+    )
+
+
+def _is_audio(path: Path) -> bool:
+    return path.suffix.lower() in AUDIO_FORMATS
+
+
+# --------------------------------------------------------------------------- scan
+
+_scan_task: asyncio.Task | None = None
+_scan_stop = threading.Event()
+
+
+def scan_status() -> dict | None:
+    row = db.query_one("SELECT * FROM library_scan WHERE id = 1")
+    if row is None:
+        return None
+    return {k: row[k] for k in row.keys() if k != "id"} | {"full": bool(row["full"])}
+
+
+def _set_scan(**fields: Any) -> None:
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    db.execute(f"UPDATE library_scan SET {cols} WHERE id = 1", tuple(fields.values()))
+
 
 async def scan(*, full: bool = False) -> dict:
-    raise NotImplementedError
+    """Read tags of files already in the allowed folders into the library (mutagen).
+
+    Incremental by default: only files not yet in `library_tracks` are read; `full` re-reads
+    every file. Files that disappeared are removed, empty albums too. `.dlad-tmp` and
+    hidden folders are skipped. Returns the stats row (as in scan_status()).
+    """
+    _scan_stop.clear()
+    db.execute(
+        "INSERT INTO library_scan (id, state, full, started_at) VALUES (1, 'running', ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET state = 'running', full = excluded.full, "
+        "started_at = excluded.started_at, finished_at = NULL, files = 0, added = 0, "
+        "removed = 0, unreadable = 0, error = NULL",
+        (int(full), _now()),
+    )
+    try:
+        stats = await asyncio.to_thread(_scan_sync, full)
+    except Exception as exc:
+        log.exception("Library scan failed")
+        _set_scan(state="error", finished_at=_now(), error=f"{type(exc).__name__}: {exc}")
+        raise
+    state = "cancelled" if _scan_stop.is_set() else "done"
+    _set_scan(state=state, finished_at=_now(), **stats)
+    return scan_status() or {}
+
+
+def start_scan(*, full: bool = False) -> dict:
+    """Start a scan in the background (no-op when one is running). Returns the status."""
+    global _scan_task
+    if _scan_task is None or _scan_task.done():
+        _scan_task = asyncio.get_running_loop().create_task(_scan_quiet(full))
+    return scan_status() or {"state": "running", "full": full}
+
+
+async def _scan_quiet(full: bool) -> None:
+    with contextlib.suppress(Exception):  # logged and stored by scan()
+        await scan(full=full)
+
+
+def scan_running() -> bool:
+    return _scan_task is not None and not _scan_task.done()
+
+
+async def stop_scan() -> None:
+    """Ask a running scan to stop and wait for it (app shutdown)."""
+    _scan_stop.set()
+    if _scan_task is not None and not _scan_task.done():
+        with contextlib.suppress(Exception, asyncio.CancelledError):
+            await _scan_task
+
+
+def needs_first_scan() -> bool:
+    status = scan_status()
+    return status is None or status["state"] in ("running", "error", "cancelled")
+
+
+def _walk_root(root: Path) -> dict[Path, list[Path]]:
+    """Audio files per folder below `root` (not directly in it), without hidden/tmp folders."""
+    found: dict[Path, list[Path]] = {}
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = sorted(
+            d for d in dirnames if not d.startswith(".") and d != paths.TMP_DIR_NAME
+        )
+        folder = Path(dirpath)
+        if folder == root:
+            continue  # loose files in the root are not an album
+        files = sorted(folder / f for f in filenames if not f.startswith("."))
+        audio = [f for f in files if _is_audio(f) and not f.is_symlink() and f.is_file()]
+        if audio:
+            found[folder] = audio
+        if _scan_stop.is_set():
+            break
+    return found
+
+
+def _mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:  # removed during the scan
+        return 0.0
+
+
+def _layout_for(folder: Path, root: Path) -> str:
+    rel = folder.relative_to(root).parts
+    if rel and rel[0] == PLAYLISTS_FOLDER:
+        return LayoutMode.PLAYLIST.value
+    if folder.name == SINGLES_FOLDER:
+        return LayoutMode.SINGLE.value
+    return LayoutMode.ALBUM.value
+
+
+def _most_common(values: Iterable[Any]) -> Any:
+    counted = Counter(v for v in values if v not in (None, ""))
+    return counted.most_common(1)[0][0] if counted else None
+
+
+def _scan_sync(full: bool) -> dict:
+    stats = {"files": 0, "added": 0, "removed": 0, "unreadable": 0}
+    roots = [r for r in paths.allowed_roots() if r.is_dir()]
+    known = {r["path"]: r for r in db.query("SELECT id, path, album_id FROM library_tracks")}
+    seen: set[str] = set()
+    touched: set[int] = set()
+    for root in roots:
+        for folder, files in _walk_root(root).items():
+            if _scan_stop.is_set():
+                return stats
+            stats["files"] += len(files)
+            seen.update(str(f) for f in files)
+            todo = [f for f in files if full or str(f) not in known]
+            read: list[tuple[Path, dict]] = []
+            for f in todo:
+                try:
+                    tags = tagging.read_tags(f)
+                except Exception as exc:  # broken file, permission, symlink out
+                    stats["unreadable"] += 1
+                    log.info("Scan: cannot read %s: %s", f, exc)
+                    continue
+                read.append((f, tags))
+            album_id = _scan_store_folder(folder, root, files, read)
+            if album_id is not None:
+                touched.add(album_id)
+                stats["added"] += len(read)
+    # Files that disappeared from the scanned roots.
+    gone = [
+        r
+        for p, r in known.items()
+        if p not in seen and _root_of(Path(p)) in roots and not Path(p).exists()
+    ]
+    if gone and not _scan_stop.is_set():
+        with db.tx() as conn:
+            for r in gone:
+                conn.execute("DELETE FROM library_tracks WHERE id = ?", (r["id"],))
+                touched.add(r["album_id"])
+        stats["removed"] = len(gone)
+    _refresh_albums(touched)
+    return stats
+
+
+def _scan_store_folder(
+    folder: Path, root: Path, files: list[Path], read: list[tuple[Path, dict]]
+) -> int | None:
+    row = db.query_one(
+        "SELECT id, origin FROM library_albums WHERE folder_path = ?", (str(folder),)
+    )
+    if row is None and not read:
+        return None
+    cover = folder / COVER_FILE
+    newest = max((_mtime(f) for f in files), default=0.0) or _now()
+    tag_list = [t for _f, t in read]
+    album_artist = _most_common(
+        t.get("album_artist") or tagging.first_artist(t.get("artist") or "") for t in tag_list
+    )
+    fields = {
+        "album_artist": album_artist,
+        "album": _most_common(t.get("album") for t in tag_list),
+        "release_year": _most_common(t.get("release_year") for t in tag_list),
+        "mb_release_id": _most_common(t.get("mb_release_id") for t in tag_list),
+        "mb_release_group_id": _most_common(t.get("mb_release_group_id") for t in tag_list),
+    }
+    with db.tx() as conn:
+        if row is None:
+            cur = conn.execute(
+                "INSERT INTO library_albums (folder_path, layout, album_artist, album, "
+                "release_year, mb_release_id, mb_release_group_id, formats, cover_path, origin, "
+                "needs_review, review_reasons, downloaded_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, 'scan', 0, '[]', ?)",
+                (
+                    str(folder),
+                    _layout_for(folder, root),
+                    fields["album_artist"],
+                    fields["album"],
+                    fields["release_year"],
+                    fields["mb_release_id"],
+                    fields["mb_release_group_id"],
+                    str(cover) if cover.is_file() else None,
+                    newest,
+                ),
+            )
+            album_id = int(cur.lastrowid or 0)
+        else:
+            album_id = int(row["id"])
+            if row["origin"] == "scan" and tag_list:
+                conn.execute(
+                    "UPDATE library_albums SET album_artist = COALESCE(?, album_artist), "
+                    "album = COALESCE(?, album), release_year = COALESCE(?, release_year), "
+                    "mb_release_id = COALESCE(?, mb_release_id), "
+                    "mb_release_group_id = COALESCE(?, mb_release_group_id) WHERE id = ?",
+                    (*fields.values(), album_id),
+                )
+        for f, t in read:
+            conn.execute(
+                "INSERT INTO library_tracks (album_id, path, format, disc, track, title, artist, "
+                "duration_s, mb_recording_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(path) DO UPDATE SET album_id = excluded.album_id, "
+                "format = excluded.format, disc = excluded.disc, track = excluded.track, "
+                "title = excluded.title, artist = excluded.artist, "
+                "duration_s = excluded.duration_s, "
+                "mb_recording_id = COALESCE(library_tracks.mb_recording_id, "
+                "excluded.mb_recording_id)",
+                (
+                    album_id,
+                    str(f),
+                    t["format"],
+                    t.get("disc_number"),
+                    t.get("track_number"),
+                    t.get("title") or f.stem,
+                    t.get("artist"),
+                    t.get("duration_s"),
+                    t.get("mb_recording_id"),
+                ),
+            )
+    return album_id
+
+
+def _refresh_albums(album_ids: Iterable[int]) -> None:
+    """Recompute formats and cover_path; drop albums without tracks."""
+    with db.tx() as conn:
+        for album_id in album_ids:
+            row = conn.execute(
+                "SELECT folder_path FROM library_albums WHERE id = ?", (album_id,)
+            ).fetchone()
+            if row is None:
+                continue
+            formats = [
+                r["format"]
+                for r in conn.execute(
+                    "SELECT DISTINCT format FROM library_tracks WHERE album_id = ?", (album_id,)
+                )
+            ]
+            if not formats:
+                conn.execute("DELETE FROM library_albums WHERE id = ?", (album_id,))
+                continue
+            cover = Path(row["folder_path"]) / COVER_FILE
+            conn.execute(
+                "UPDATE library_albums SET formats = ?, cover_path = ? WHERE id = ?",
+                (
+                    db.dumps(_sorted_formats(formats)),
+                    str(cover) if cover.is_file() else None,
+                    album_id,
+                ),
+            )
+
+
+# --------------------------------------------------------------------------- hints
 
 
 def folder_suggestions(q: str, limit: int = 20) -> list[dict]:
-    raise NotImplementedError
+    """Existing folders (relative to their root) and exact artist spellings for `q`.
+
+    Items: {"path": "The Beatles/Abbey Road", "kind": "artist"|"folder"}. An "artist" item
+    replaces the first segment of `q` with the spelling already in the library
+    ("beatles/Abbey Road" -> "The Beatles/Abbey Road").
+    """
+    q = (q or "").strip().strip("/")
+    if not q:
+        return []
+    folders: list[str] = []
+    artists: dict[str, str] = {}
+    for row in db.query(
+        "SELECT folder_path, layout FROM library_albums ORDER BY downloaded_at DESC, id DESC"
+    ):
+        rel = _rel_folder(row["folder_path"])
+        folders.append(rel)
+        if row["layout"] != LayoutMode.PLAYLIST.value and "/" in rel:
+            artists.setdefault(_norm_artist(rel.split("/", 1)[0]), rel.split("/", 1)[0])
+    head, sep, rest = q.partition("/")
+    key = _norm_artist(head)
+    out: list[dict] = []
+
+    def add(path: str, kind: str) -> None:
+        if path != q and all(o["path"] != path for o in out):
+            out.append({"path": path, "kind": kind})
+
+    if key:
+        exact = artists.get(key)
+        if exact is not None and exact != head:
+            add(f"{exact}/{rest}" if sep else exact, "artist")
+        if not sep:
+            for norm, name in sorted(artists.items()):
+                if norm != key and norm.startswith(key):
+                    add(name, "artist")
+    needle = q.casefold()
+    for rel in folders:
+        if needle in rel.casefold() or (key and _norm_artist(rel).startswith(_norm_artist(q))):
+            add(rel, "folder")
+    return out[: max(0, limit)]
 
 
 def find_duplicate(album_artist: str, album: str, mb_release_id: str | None) -> dict | None:
-    raise NotImplementedError
+    """Album already in the library: same MusicBrainz release, else same artist and title
+    (case/accent/punctuation-insensitive, "The X" == "X"). Albums (layout ALBUM) only.
+
+    Returns {"id", "folder_path", "formats", "album_artist", "album", "origin"} or None.
+    """
+    artist_key = _norm_artist(album_artist)
+    album_key = _norm(album)
+    rows = db.query(
+        "SELECT id, folder_path, album_artist, album, mb_release_id, formats, origin "
+        "FROM library_albums WHERE layout = 'album' ORDER BY id"
+    )
+
+    def result(row: Any) -> dict:
+        return {
+            "id": row["id"],
+            "folder_path": row["folder_path"],
+            "formats": db.loads(row["formats"], []),
+            "album_artist": row["album_artist"],
+            "album": row["album"],
+            "origin": row["origin"],
+        }
+
+    if mb_release_id:
+        for row in rows:
+            if row["mb_release_id"] == mb_release_id:
+                return result(row)
+    if not artist_key or not album_key:
+        return None
+    for row in rows:
+        if _norm_artist(row["album_artist"]) == artist_key and _norm(row["album"]) == album_key:
+            return result(row)
+    return None
+
+
+# --------------------------------------------------------------------------- listing
+
+
+def _encode_cursor(downloaded_at: float | None, album_id: int) -> str:
+    return f"{downloaded_at or 0!r}_{album_id}"
+
+
+def _decode_cursor(cursor: str) -> tuple[float, int]:
+    try:
+        ts, _, ident = cursor.rpartition("_")
+        return float(ts), int(ident)
+    except ValueError as exc:
+        raise LibraryError("bad_cursor", "Nieprawidłowy kursor listy.") from exc
+
+
+def _escape_like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+async def list_albums(
+    *, q: str = "", review: bool = False, cursor: str | None = None, limit: int = PAGE_SIZE
+) -> dict:
+    """{"items": [...], "next_cursor": str|None, "scan": scan_status()} newest first."""
+    limit = max(1, min(int(limit), MAX_PAGE_SIZE))
+    where = ["1 = 1"]
+    params: list[Any] = []
+    if q.strip():
+        like = f"%{_escape_like(q.strip())}%"
+        where.append(
+            "(album_artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\' "
+            "OR folder_path LIKE ? ESCAPE '\\')"
+        )
+        params += [like, like, like]
+    if review:
+        where.append("needs_review = 1")
+    if cursor:
+        ts, ident = _decode_cursor(cursor)
+        where.append(
+            "(COALESCE(downloaded_at, 0) < ? OR (COALESCE(downloaded_at, 0) = ? AND id < ?))"
+        )
+        params += [ts, ts, ident]
+    rows = db.query(
+        "SELECT a.*, (SELECT COUNT(*) FROM library_tracks t WHERE t.album_id = a.id) AS n "
+        f"FROM library_albums a WHERE {' AND '.join(where)} "
+        "ORDER BY COALESCE(downloaded_at, 0) DESC, id DESC LIMIT ?",
+        (*params, limit + 1),
+    )
+    more = len(rows) > limit
+    rows = rows[:limit]
+    items = [await _album_summary(r) for r in rows]
+    last = rows[-1] if rows else None
+    return {
+        "items": items,
+        "next_cursor": _encode_cursor(last["downloaded_at"], last["id"]) if more and last else None,
+        "scan": scan_status(),
+        "review_count": int(
+            (
+                db.query_one("SELECT COUNT(*) AS n FROM library_albums WHERE needs_review = 1")
+                or {"n": 0}
+            )["n"]
+        ),
+    }
+
+
+async def _album_summary(row: Any) -> dict:
+    root = _root_of(Path(row["folder_path"]))
+    cover_id = await _cover_id(row)
+    return {
+        "id": row["id"],
+        "folder_path": row["folder_path"],
+        "folder": _rel_folder(row["folder_path"]),
+        "root": str(root) if root else None,
+        "layout": row["layout"],
+        "album_artist": row["album_artist"],
+        "album": row["album"],
+        "release_year": row["release_year"],
+        "formats": db.loads(row["formats"], []),
+        "origin": row["origin"],
+        "needs_review": bool(row["needs_review"]),
+        "review_reasons": db.loads(row["review_reasons"], []),
+        "downloaded_at": row["downloaded_at"],
+        "has_mb": bool(row["mb_release_id"]),
+        "track_count": row["n"] if "n" in row.keys() else None,
+        "cover_thumb_url": covers.thumb_url(cover_id) if cover_id else None,
+        "cover_full_url": covers.full_url(cover_id) if cover_id else None,
+    }
+
+
+def _source_url(album_id: int) -> str | None:
+    """Link the album was downloaded from (newest job that placed one of its tracks)."""
+    row = db.query_one(
+        "SELECT p.url FROM job_tracks jt JOIN jobs j ON j.id = jt.job_id "
+        "JOIN previews p ON p.id = j.preview_id WHERE jt.final_path IN "
+        "(SELECT path FROM library_tracks WHERE album_id = ?) OR jt.track_key IN "
+        "(SELECT video_id FROM library_tracks WHERE album_id = ? AND video_id IS NOT NULL) "
+        "ORDER BY j.created_at DESC LIMIT 1",
+        (album_id, album_id),
+    )
+    return row["url"] if row else None
+
+
+async def get_album(album_id: int) -> dict:
+    row = _album_row(album_id)
+    out = await _album_summary(row)
+    tracks = _track_rows(album_id)
+    out["track_count"] = len(tracks)
+    out["mb_release_id"] = row["mb_release_id"]
+    out["source_url"] = _source_url(album_id)
+    out["tracks"] = [
+        {
+            "id": t["id"],
+            "format": t["format"],
+            "disc": t["disc"],
+            "track": t["track"],
+            "title": t["title"],
+            "artist": t["artist"],
+            "duration_s": t["duration_s"],
+            "file": Path(t["path"]).name,
+            "exists": Path(t["path"]).is_file(),
+            "audio_url": f"/api/library/{album_id}/tracks/{t['id']}/audio",
+        }
+        for t in tracks
+    ]
+    return out
+
+
+# --------------------------------------------------------------------------- covers
+
+
+def _embedded_cover(path: Path) -> bytes | None:
+    """Picture embedded in an audio file (read-only, mutagen)."""
+    try:
+        p = paths.ensure_allowed(path)
+        suffix = p.suffix.lower()
+        if suffix == ".opus":
+            tags = OggOpus(p).tags or {}
+            pictures = tags.get("METADATA_BLOCK_PICTURE") or []
+            return Picture(base64.b64decode(pictures[0])).data if pictures else None
+        if suffix == ".m4a":
+            covr = (MP4(p).tags or {}).get("covr") or []
+            return bytes(covr[0]) if covr else None
+        if suffix == ".mp3":
+            apic = ID3(p).getall("APIC")
+            return apic[0].data if apic else None
+    except Exception as exc:
+        log.info("Cannot read embedded cover of %s: %s", path, exc)
+    return None
+
+
+def _cover_source(row: Any) -> Path | None:
+    if row["cover_path"] and Path(row["cover_path"]).is_file():
+        return Path(row["cover_path"])
+    first = db.query_one(
+        "SELECT path FROM library_tracks WHERE album_id = ? "
+        "ORDER BY COALESCE(disc, 1), COALESCE(track, 9999), path LIMIT 1",
+        (row["id"],),
+    )
+    if first and Path(first["path"]).is_file():
+        return Path(first["path"])
+    return None
+
+
+async def _cover_id(row: Any) -> str | None:
+    """Cover id (app/covers.py) for the grid; cached in library_covers by file stamp."""
+    src = await asyncio.to_thread(_cover_source, row)
+    if src is None:
+        return None
+    try:
+        st = src.stat()
+    except OSError:
+        return None
+    cached = db.query_one("SELECT * FROM library_covers WHERE album_id = ?", (row["id"],))
+    if (
+        cached is not None
+        and cached["source_path"] == str(src)
+        and cached["source_size"] == st.st_size
+        and cached["source_mtime"] == st.st_mtime
+    ):
+        return cached["cover_id"]
+    cover_id: str | None = None
+    try:
+        if _is_audio(src):
+            data = await asyncio.to_thread(_embedded_cover, src)
+        else:
+            data = await asyncio.to_thread(paths.ensure_allowed(src).read_bytes)
+        if data:
+            jpeg = await asyncio.to_thread(fetch.verify_uploaded_image, data)
+            cover_id = (await covers.register_bytes(jpeg, Source.USER)).id
+    except Exception as exc:
+        log.info("Library cover of album %s unusable: %s", row["id"], exc)
+    db.execute(
+        "INSERT OR REPLACE INTO library_covers (album_id, source_path, source_size, "
+        "source_mtime, cover_id) VALUES (?, ?, ?, ?, ?)",
+        (row["id"], str(src), st.st_size, st.st_mtime, cover_id),
+    )
+    return cover_id
+
+
+def _basic_from_file(path: Path) -> BasicTags:
+    t = tagging.read_tags(path)
+    return BasicTags(
+        title=t.get("title") or path.stem,
+        artist=t.get("artist") or "",
+        album=t.get("album") or "",
+        album_artist=t.get("album_artist") or "",
+        track_number=t.get("track_number"),
+        total_tracks=t.get("total_tracks"),
+        disc_number=t.get("disc_number"),
+        total_discs=t.get("total_discs"),
+        release_year=t.get("release_year"),
+        compilation=bool(t.get("compilation")),
+    )
+
+
+def _apply_cover_sync(row: Any, tracks: list[Any], jpeg: bytes) -> tuple[str | None, list[str]]:
+    errors: list[str] = []
+    cover_path: str | None = None
+    if row["layout"] == LayoutMode.ALBUM.value:
+        written = tagging.write_cover_file(row["folder_path"], jpeg, LayoutMode.ALBUM)
+        cover_path = str(written) if written else None
+    for t in tracks:
+        try:
+            tagging.write_tags(t["path"], _basic_from_file(Path(t["path"])), jpeg)
+        except Exception as exc:
+            errors.append(f"{Path(t['path']).name}: {exc}")
+    return cover_path, errors
+
+
+async def set_cover(album_id: int, cover_id: str) -> dict:
+    """Use a registered cover: cover.jpg (ALBUM only) + embedded in every track."""
+    row = _album_row(album_id)
+    if covers.get_candidate(cover_id) is None:
+        raise LibraryError("cover_not_found", "Nie ma takiej okładki.", 404)
+    src = await covers.full_image(cover_id)
+    tmp = config.get_config().tmp_dir
+    await asyncio.to_thread(tmp.mkdir, parents=True, exist_ok=True)
+    dst = tmp / f"library-cover-{album_id}-{os.getpid()}.jpg"
+    try:
+        await asyncio.to_thread(covers.square_jpeg, src, dst)
+        jpeg = await asyncio.to_thread(dst.read_bytes)
+    finally:
+        await asyncio.to_thread(paths.safe_unlink, dst)
+    cover_path, errors = await asyncio.to_thread(
+        _apply_cover_sync, row, _track_rows(album_id), jpeg
+    )
+    if cover_path:
+        db.execute("UPDATE library_albums SET cover_path = ? WHERE id = ?", (cover_path, album_id))
+    db.execute("DELETE FROM library_covers WHERE album_id = ?", (album_id,))
+    for e in errors:
+        log.warning("Cover for album %s: %s", album_id, e)
+    out = await get_album(album_id)
+    out["errors"] = errors
+    return out
+
+
+# --------------------------------------------------------------------------- move
+
+
+async def _sanitize_folder(folder: str) -> str:
+    """Each segment of a user folder made Windows-safe by naming.sanitize_component."""
+    if not isinstance(folder, str) or not folder.strip() or "\x00" in folder:
+        raise LibraryError("bad_folder", "Podaj nazwę folderu.")
+    parts = [p.strip() for p in folder.replace("\\", "/").split("/") if p.strip()]
+    if any(p in (".", "..") for p in parts) or not parts:
+        raise LibraryError("bad_folder", "Folder nie może zawierać „..”.")
+    clean: list[str] = []
+    for part in parts:
+        result = await pool.get_pool().helper("naming.sanitize_component", {"text": part})
+        text = result.get("text") if isinstance(result, dict) else None
+        if not text:
+            raise LibraryError("bad_folder", f"Nieprawidłowa nazwa: {part}")
+        clean.append(text)
+    return "/".join(clean)
+
+
+def _folder_files(folder: Path) -> list[Path]:
+    """Audio files (all formats) and cover.jpg directly in `folder`."""
+    if not folder.is_dir():
+        return []
+    return sorted(
+        f
+        for f in folder.iterdir()
+        if f.is_file() and not f.is_symlink() and (_is_audio(f) or f.name == COVER_FILE)
+    )
+
+
+def _remove_empty_dirs(folder: Path, stop: Path) -> None:
+    """Remove `folder` and its empty parents up to (not including) `stop`."""
+    current = folder
+    while current != stop and current.is_relative_to(stop):
+        try:
+            paths.ensure_allowed(current)
+            current.rmdir()  # only when empty
+        except (OSError, paths.PathError):
+            return
+        current = current.parent
+
+
+def _update_paths(conn: Any, moved: dict[str, str]) -> None:
+    """Point library_tracks, archive and job_tracks at the new file paths."""
+    for old, new in moved.items():
+        conn.execute("UPDATE library_tracks SET path = ? WHERE path = ?", (new, old))
+        conn.execute("UPDATE archive SET path = ? WHERE path = ?", (new, old))
+        conn.execute("UPDATE job_tracks SET final_path = ? WHERE final_path = ?", (new, old))
+
+
+def _move_files(pairs: list[tuple[Path, Path]]) -> dict[str, str]:
+    """Move all or nothing (moves already done are reverted on error)."""
+    done: list[tuple[Path, Path]] = []
+    try:
+        for src, dst in pairs:
+            paths.atomic_move(src, dst)
+            done.append((src, dst))
+    except BaseException:
+        for src, dst in reversed(done):
+            with contextlib.suppress(Exception):
+                paths.atomic_move(dst, src)
+        raise
+    return {str(s): str(d) for s, d in done}
+
+
+def _move_sync(row: Any, target_root: Path, rel: str) -> Path:
+    src = paths.ensure_allowed(row["folder_path"], allow_data_dir=False)
+    dst = paths.safe_join(target_root, rel)
+    if dst == src:
+        raise LibraryError("same_folder", "Album już leży w tym folderze.")
+    if dst.is_relative_to(src):
+        raise LibraryError("bad_folder", "Nie można przenieść albumu do jego podfolderu.")
+    other = db.query_one(
+        "SELECT id FROM library_albums WHERE folder_path = ? AND id != ?", (str(dst), row["id"])
+    )
+    if other is not None:
+        raise LibraryError("folder_taken", "Ten folder jest już innym albumem w Bibliotece.", 409)
+    files = _folder_files(src)
+    if not files:
+        raise LibraryError("no_files", "W folderze albumu nie ma plików do przeniesienia.", 409)
+    pairs = [(f, dst / f.name) for f in files]
+    taken = [d.name for _s, d in pairs if d.exists()]
+    if taken:
+        raise LibraryError(
+            "collision", f"W nowym folderze są już pliki: {', '.join(taken[:5])}.", 409
+        )
+    moved = _move_files(pairs)
+    with db.tx() as conn:
+        _update_paths(conn, moved)
+        cover = dst / COVER_FILE
+        conn.execute(
+            "UPDATE library_albums SET folder_path = ?, cover_path = ? WHERE id = ?",
+            (str(dst), str(cover) if cover.is_file() else None, row["id"]),
+        )
+        conn.execute("DELETE FROM library_covers WHERE album_id = ?", (row["id"],))
+    old_root = _root_of(src)
+    if old_root is not None:
+        _remove_empty_dirs(src, old_root)
+    return dst
+
+
+async def move_album(album_id: int, folder: str, target_root: str | None = None) -> dict:
+    """Move every audio file (all formats) and cover.jpg to `folder` (relative to the root)."""
+    row = _album_row(album_id)
+    current_root = _root_of(Path(row["folder_path"]))
+    root_raw = target_root or (str(current_root) if current_root else None)
+    if root_raw is None:
+        raise LibraryError("folder_denied", "Album leży poza dozwolonymi folderami.", 409)
+    try:
+        root = paths.ensure_allowed(root_raw, allow_data_dir=False)
+    except paths.PathError as exc:
+        raise LibraryError("folder_denied", exc.message_pl) from exc
+    if root not in paths.allowed_roots():
+        raise LibraryError("folder_denied", "To nie jest dozwolony folder docelowy.")
+    rel = await _sanitize_folder(folder)
+    try:
+        await asyncio.to_thread(_move_sync, row, root, rel)
+    except paths.PathError as exc:
+        raise LibraryError("folder_denied", exc.message_pl) from exc
+    except OSError as exc:
+        raise LibraryError("move_failed", f"Nie udało się przenieść plików: {exc}", 500) from exc
+    return await get_album(album_id)
+
+
+# --------------------------------------------------------------------------- MusicBrainz
+
+_FIELD_LABELS = {
+    "album": "Album",
+    "album_artist": "Wykonawca albumu",
+    "release_year": "Rok",
+    "title": "Tytuł",
+    "artist": "Wykonawca",
+    "track": "Numer",
+    "disc": "Płyta",
+}
+
+
+def _reference_release(row: Any, tracks: list[Any]) -> ReleaseMeta:
+    """The library album as a ReleaseMeta (for match_release)."""
+    fmt = _most_common(t["format"] for t in tracks)
+    one = [t for t in tracks if t["format"] == fmt]
+    metas = [
+        TrackMeta(
+            key=f"lib:{t['id']}",
+            video_id=t["video_id"] or "",
+            chapter_index=None,
+            title=t["title"] or "",
+            artist=t["artist"] or "",
+            duration_s=t["duration_s"],
+            track_number=t["track"],
+            disc_number=t["disc"],
+        )
+        for t in one
+    ]
+    discs = max((t["disc"] or 1 for t in one), default=1)
+    return ReleaseMeta(
+        album=row["album"] or "",
+        album_artist=row["album_artist"] or "",
+        release_year=row["release_year"],
+        total_tracks=len(metas),
+        total_discs=discs,
+        compilation=False,
+        mb_release_id=None,
+        mb_release_group_id=None,
+        tracks=metas,
+    )
+
+
+async def _release_for(row: Any, tracks: list[Any]) -> ReleaseMeta:
+    """MusicBrainz release of the album (by stored id, else a confident match)."""
+    if row["layout"] != LayoutMode.ALBUM.value:
+        raise LibraryError("not_album", "Ta akcja działa tylko dla albumów.")
+    try:
+        if row["mb_release_id"]:
+            return await musicbrainz.fetch_release(row["mb_release_id"])
+        match, release = await musicbrainz.match_release(_reference_release(row, tracks))
+    except fetch.FetchError as exc:
+        raise LibraryError("network", f"MusicBrainz nie odpowiada: {exc}", 502) from exc
+    if match.status != "confident" or release is None or not release.mb_release_id:
+        raise LibraryError(
+            "no_match",
+            "Nie znaleziono pewnego wydania w MusicBrainz. "
+            + " ".join(match.reasons or []).strip(),
+            409,
+        )
+    full = await musicbrainz.fetch_release(release.mb_release_id)
+    db.execute(
+        "UPDATE library_albums SET mb_release_id = ?, mb_release_group_id = ? WHERE id = ?",
+        (full.mb_release_id, full.mb_release_group_id, row["id"]),
+    )
+    return full
+
+
+def _match_tracks(group: list[Any], release: ReleaseMeta) -> dict[int, TrackMeta]:
+    """Library track id -> release track, by recording id, then position, then title."""
+    by_rec = {t.mb_recording_id: t for t in release.tracks if t.mb_recording_id}
+    by_pos = {(t.disc_number or 1, t.track_number): t for t in release.tracks}
+    by_title: dict[str, TrackMeta] = {}
+    for t in release.tracks:
+        by_title.setdefault(_norm(t.title), t)
+    used: set[str] = set()
+    out: dict[int, TrackMeta] = {}
+    for lt in group:
+        candidates = [
+            by_rec.get(lt["mb_recording_id"]) if lt["mb_recording_id"] else None,
+            by_pos.get((lt["disc"] or 1, lt["track"])) if lt["track"] else None,
+            by_title.get(_norm(lt["title"])),
+        ]
+        for c in candidates:
+            if c is not None and c.key not in used:
+                used.add(c.key)
+                out[lt["id"]] = c
+                break
+    return out
+
+
+def _groups(tracks: list[Any]) -> dict[str, list[Any]]:
+    out: dict[str, list[Any]] = {}
+    for t in tracks:
+        out.setdefault(t["format"], []).append(t)
+    return out
+
+
+async def _template() -> str:
+    return str(settings.resolve_job_options(None)["template"])
+
+
+async def _plan_refresh(album_id: int) -> dict:
+    row = _album_row(album_id)
+    tracks = _track_rows(album_id)
+    if not tracks:
+        raise LibraryError("no_files", "Album nie ma utworów.", 409)
+    release = await _release_for(row, tracks)
+    root = _root_of(Path(row["folder_path"]))
+    if root is None:
+        raise LibraryError("folder_denied", "Album leży poza dozwolonymi folderami.", 409)
+    template = await _template()
+    album_changes = [
+        {"field": f, "label": _FIELD_LABELS[f], "old": row[f], "new": new}
+        for f, new in (
+            ("album_artist", release.album_artist),
+            ("album", release.album),
+            ("release_year", release.release_year),
+        )
+        if (row[f] or None) != (new or None)
+    ]
+    planned: list[dict] = []
+    unmatched: list[dict] = []
+    for fmt, group in _groups(tracks).items():
+        matched = _match_tracks(group, release)
+        metas: list[TrackMeta] = []
+        for lt in group:
+            mb = matched.get(lt["id"])
+            if mb is None:
+                unmatched.append({"id": lt["id"], "title": lt["title"], "format": fmt})
+                continue
+            metas.append(
+                dataclasses.replace(
+                    mb, key=f"lib:{lt['id']}", video_id=lt["video_id"] or "", release=None
+                )
+            )
+        if not metas:
+            continue
+        result = await pool.get_pool().helper(
+            "naming.build_paths",
+            {
+                "layout": LayoutMode.ALBUM.value,
+                "release": to_dict(release),
+                "tracks": [to_dict(m) for m in metas],
+                "template": template,
+                "ext": fmt,
+                "playlist_name": None,
+                "folder_override": None,
+                "existing": [],
+                "collision_policy": "skip",
+            },
+        )
+        if "error" in result:
+            raise LibraryError("naming", "Nie udało się wyliczyć nazw plików.", 500)
+        by_id = {lt["id"]: lt for lt in group}
+        for meta in metas:
+            lt = by_id[int(meta.key.split(":", 1)[1])]
+            new_path = paths.safe_join(root, result["paths"][meta.key]["rel_path"])
+            changes = [
+                {"field": f, "label": _FIELD_LABELS[f], "old": old, "new": new}
+                for f, old, new in (
+                    ("title", lt["title"], meta.title),
+                    ("artist", lt["artist"], meta.artist),
+                    ("track", lt["track"], meta.track_number),
+                    ("disc", lt["disc"], meta.disc_number),
+                )
+                if (old or None) != (new or None)
+            ]
+            planned.append(
+                {
+                    "id": lt["id"],
+                    "format": fmt,
+                    "changes": changes,
+                    "old_path": lt["path"],
+                    "new_path": str(new_path),
+                    "meta": meta,
+                }
+            )
+    return {
+        "row": row,
+        "root": root,
+        "release": release,
+        "album": album_changes,
+        "tracks": planned,
+        "unmatched": unmatched,
+    }
+
+
+def _public_plan(plan: dict) -> dict:
+    release: ReleaseMeta = plan["release"]
+    root: Path = plan["root"]
+    tracks = [
+        {
+            "id": t["id"],
+            "format": t["format"],
+            "changes": t["changes"],
+            "old_name": Path(t["old_path"]).relative_to(root).as_posix(),
+            "new_name": Path(t["new_path"]).relative_to(root).as_posix(),
+            "renamed": t["old_path"] != t["new_path"],
+        }
+        for t in plan["tracks"]
+    ]
+    return {
+        "release": {
+            "album": release.album,
+            "album_artist": release.album_artist,
+            "release_year": release.release_year,
+            "total_tracks": release.total_tracks,
+            "total_discs": release.total_discs,
+            "mb_release_id": release.mb_release_id,
+        },
+        "album": plan["album"],
+        "tracks": tracks,
+        "unmatched": plan["unmatched"],
+        "has_changes": bool(plan["album"]) or any(t["changes"] or t["renamed"] for t in tracks),
+    }
+
+
+async def refresh_diff(album_id: int) -> dict:
+    """Differences between the library album and its MusicBrainz release (nothing changes)."""
+    return _public_plan(await _plan_refresh(album_id))
+
+
+def _apply_sync(plan: dict) -> dict:
+    row = plan["row"]
+    release: ReleaseMeta = plan["release"]
+    old_folder = Path(row["folder_path"])
+    errors: list[str] = []
+    # 1. tags (keep the embedded cover and ReplayGain)
+    for t in plan["tracks"]:
+        src = Path(t["old_path"])
+        try:
+            tags = tagging.basic_tags_for(t["meta"], release, LayoutMode.ALBUM)
+            tagging.write_tags(src, tags, _embedded_cover(src))
+        except Exception as exc:
+            errors.append(f"{src.name}: tagi: {exc}")
+    # 2. file names; the album folder follows the renamed tracks
+    renames = [(Path(t["old_path"]), Path(t["new_path"])) for t in plan["tracks"]]
+    renames = [(s, d) for s, d in renames if s != d]
+    new_folder = (
+        Path(_most_common(str(Path(t["new_path"]).parent) for t in plan["tracks"]))
+        if plan["tracks"]
+        else old_folder
+    )
+    if new_folder != old_folder:
+        other = db.query_one(
+            "SELECT id FROM library_albums WHERE folder_path = ? AND id != ?",
+            (str(new_folder), row["id"]),
+        )
+        if other is not None:
+            raise LibraryError(
+                "folder_taken", f"Folder {new_folder.name} jest już innym albumem.", 409
+            )
+        planned = {Path(t["old_path"]) for t in plan["tracks"]}
+        for f in _folder_files(old_folder):
+            if f not in planned:
+                renames.append((f, new_folder / f.name))  # unmatched tracks and cover.jpg
+    sources = {s for s, _d in renames}
+    taken = [d.name for _s, d in renames if d.exists() and d not in sources]
+    if taken:
+        raise LibraryError("collision", f"Pliki już istnieją: {', '.join(taken[:5])}.", 409)
+    # Two phases, so names swapped between tracks do not collide.
+    staged = [
+        (s, s.with_name(f".dlad-refresh-{i}{s.suffix}"), d) for i, (s, d) in enumerate(renames)
+    ]
+    _move_files([(s, tmp) for s, tmp, _d in staged])
+    try:
+        _move_files([(tmp, d) for _s, tmp, d in staged])
+    except BaseException:
+        _move_files([(tmp, s) for s, tmp, _d in staged])
+        raise
+    moved = {str(s): str(d) for s, _tmp, d in staged}
+    with db.tx() as conn:
+        _update_paths(conn, moved)
+        for t in plan["tracks"]:
+            meta: TrackMeta = t["meta"]
+            conn.execute(
+                "UPDATE library_tracks SET title = ?, artist = ?, track = ?, disc = ?, "
+                "mb_recording_id = ? WHERE id = ?",
+                (
+                    meta.title,
+                    meta.artist,
+                    meta.track_number,
+                    meta.disc_number,
+                    meta.mb_recording_id,
+                    t["id"],
+                ),
+            )
+        cover = new_folder / COVER_FILE
+        conn.execute(
+            "UPDATE library_albums SET folder_path = ?, album_artist = ?, album = ?, "
+            "release_year = ?, mb_release_id = ?, mb_release_group_id = ?, cover_path = ? "
+            "WHERE id = ?",
+            (
+                str(new_folder),
+                release.album_artist,
+                release.album,
+                release.release_year,
+                release.mb_release_id,
+                release.mb_release_group_id,
+                str(cover) if cover.is_file() else None,
+                row["id"],
+            ),
+        )
+        conn.execute("DELETE FROM library_covers WHERE album_id = ?", (row["id"],))
+    if new_folder != old_folder:
+        root = _root_of(old_folder)
+        if root is not None:
+            _remove_empty_dirs(old_folder, root)
+    return {"errors": errors, "renamed": len(moved)}
+
+
+async def refresh_apply(album_id: int) -> dict:
+    """Write the MusicBrainz data into tags and file names (no new download)."""
+    plan = await _plan_refresh(album_id)
+    try:
+        result = await asyncio.to_thread(_apply_sync, plan)
+    except paths.PathError as exc:
+        raise LibraryError("folder_denied", exc.message_pl) from exc
+    except OSError as exc:
+        raise LibraryError("move_failed", f"Nie udało się zmienić nazw plików: {exc}", 500) from exc
+    out = await get_album(album_id)
+    out["errors"] = result["errors"]
+    out["renamed"] = result["renamed"]
+    return out
+
+
+# --------------------------------------------------------------------------- completeness
+
+
+def _set_missing_reason(row: Any, missing: int) -> None:
+    reasons = [r for r in db.loads(row["review_reasons"], []) if not r.startswith(MISSING_PREFIX)]
+    if missing:
+        word = "utworu" if missing == 1 else "utworów"
+        reasons.append(f"{MISSING_PREFIX}{missing} {word} z wydania w MusicBrainz.")
+    db.execute(
+        "UPDATE library_albums SET review_reasons = ?, needs_review = ? WHERE id = ?",
+        (db.dumps(reasons), int(bool(reasons)), row["id"]),
+    )
+
+
+async def completeness(album_id: int) -> dict:
+    """Compare tracks on disk with the MusicBrainz release; marks "Do sprawdzenia" on gaps.
+
+    {"total", "present", "missing": [{"disc", "track", "title", "artist", "duration_s",
+    "mb_recording_id", "formats"}], "release", "can_fetch_missing"}. `formats` lists the
+    formats in which the track is missing (a folder may hold several formats).
+    """
+    row = _album_row(album_id)
+    tracks = _track_rows(album_id)
+    release = await _release_for(row, tracks)
+    present_files = [t for t in tracks if Path(t["path"]).is_file()]
+    groups = _groups(present_files) or {f: [] for f in db.loads(row["formats"], [])}
+    have: dict[str, set[str]] = {}
+    for fmt, group in groups.items():
+        for mb in _match_tracks(group, release).values():
+            have.setdefault(mb.key, set()).add(fmt)
+    missing = []
+    for mb in release.tracks:
+        lacking = [f for f in _sorted_formats(groups) if f not in have.get(mb.key, set())]
+        if lacking:
+            missing.append(
+                {
+                    "disc": mb.disc_number,
+                    "track": mb.track_number,
+                    "title": mb.title,
+                    "artist": mb.artist,
+                    "duration_s": mb.duration_s,
+                    "mb_recording_id": mb.mb_recording_id,
+                    "formats": lacking,
+                }
+            )
+    _set_missing_reason(_album_row(album_id), len(missing))
+    return {
+        "total": len(release.tracks),
+        "present": len(release.tracks) - len(missing),
+        "missing": missing,
+        "release": {
+            "album": release.album,
+            "album_artist": release.album_artist,
+            "mb_release_id": release.mb_release_id,
+        },
+        "can_fetch_missing": bool(missing) and _source_url(album_id) is not None,
+    }
+
+
+async def fetch_missing(album_id: int) -> dict:
+    """ "Dobierz brakujące": a new preview of the album link with only the missing tracks
+    selected. Returns {"preview_id", "selected": n}. Tracks already in the archive would be
+    skipped by the job anyway, so a partial match only costs a few extra checks.
+    """
+    info = await completeness(album_id)
+    if not info["missing"]:
+        raise LibraryError("complete", "Album jest kompletny.", 409)
+    url = _source_url(album_id)
+    if url is None:
+        raise LibraryError(
+            "no_source", "Nie wiadomo, skąd pobrano ten album. Wklej link na ekranie Pobierz.", 409
+        )
+    preview_id = await preview.create_preview(url)
+    deadline = time.monotonic() + FETCH_MISSING_WAIT_S
+    p = preview.get_preview(preview_id)
+    while p is not None and not p.tracks and time.monotonic() < deadline:
+        await asyncio.sleep(0.5)
+        p = preview.get_preview(preview_id)
+    if p is None or not p.tracks:
+        return {"preview_id": preview_id, "selected": None}
+    recs = {m["mb_recording_id"] for m in info["missing"] if m["mb_recording_id"]}
+    titles = {_norm(m["title"]) for m in info["missing"]}
+    selected = {
+        t.key: bool((t.mb_recording_id and t.mb_recording_id in recs) or _norm(t.title) in titles)
+        for t in p.tracks
+    }
+    if any(selected.values()):
+        await preview.patch_preview(preview_id, {"selected": selected})
+    return {"preview_id": preview_id, "selected": sum(selected.values()) or None}
+
+
+# --------------------------------------------------------------------------- archive, open
+
+
+def remove_from_archive(album_id: int) -> dict:
+    """Forget the album's downloads, so the same tracks can be downloaded again."""
+    _album_row(album_id)
+    with db.tx() as conn:
+        cur = conn.execute(
+            "DELETE FROM archive WHERE album_id = ? OR path IN "
+            "(SELECT path FROM library_tracks WHERE album_id = ?)",
+            (album_id, album_id),
+        )
+    return {"removed": cur.rowcount}
+
+
+def audio_file(album_id: int, track_id: int) -> tuple[Path, str]:
+    """(checked path, media type) of a library track for playback."""
+    row = db.query_one(
+        "SELECT path, format FROM library_tracks WHERE id = ? AND album_id = ?",
+        (track_id, album_id),
+    )
+    if row is None:
+        raise LibraryError("not_found", "Nie ma takiego utworu.", 404)
+    try:
+        path = paths.ensure_allowed(row["path"], allow_data_dir=False)
+    except paths.PathError as exc:
+        raise LibraryError("folder_denied", exc.message_pl, 403) from exc
+    fmt = AUDIO_FORMATS.get(path.suffix.lower())
+    if fmt is None:
+        raise LibraryError("not_audio", "To nie jest plik audio.", 403)
+    if not path.is_file():
+        raise LibraryError("missing_file", "Pliku nie ma już na dysku.", 404)
+    return path, MEDIA_TYPES[fmt]
+
+
+def _open_sync(folder: Path) -> str:
+    uri = folder.as_uri()  # percent-encoded, so no quote can break the GVariant string
+    gdbus = shutil.which("gdbus")
+    if gdbus:
+        try:
+            done = subprocess.run(
+                [
+                    gdbus,
+                    "call",
+                    "--session",
+                    "--dest",
+                    "org.freedesktop.FileManager1",
+                    "--object-path",
+                    "/org/freedesktop/FileManager1",
+                    "--method",
+                    "org.freedesktop.FileManager1.ShowFolders",
+                    f"['{uri}']",
+                    "",
+                ],
+                capture_output=True,
+                timeout=OPEN_TIMEOUT_S,
+                check=False,
+            )
+            if done.returncode == 0:
+                return "dbus"
+            log.info("gdbus ShowFolders failed: %s", done.stderr.decode(errors="replace")[:300])
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            log.info("gdbus ShowFolders failed: %s", exc)
+    opener = shutil.which("xdg-open")
+    if opener is None:
+        raise LibraryError("no_opener", "Nie można otworzyć menedżera plików.", 501)
+    try:
+        subprocess.run(
+            [opener, str(folder)],
+            capture_output=True,
+            timeout=OPEN_TIMEOUT_S,
+            check=True,
+            start_new_session=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise LibraryError("open_failed", "Nie udało się otworzyć folderu.", 500) from exc
+    return "xdg-open"
+
+
+async def open_folder(album_id: int) -> dict:
+    """Show the album folder in the file manager (native mode only)."""
+    row = _album_row(album_id)
+    if config.get_config().mode != "native":
+        raise LibraryError("container_mode", "W trybie kontenerowym skopiuj ścieżkę folderu.", 409)
+    try:
+        folder = paths.ensure_allowed(row["folder_path"], allow_data_dir=False)
+    except paths.PathError as exc:
+        raise LibraryError("folder_denied", exc.message_pl, 403) from exc
+    if not folder.is_dir():
+        raise LibraryError("missing_folder", "Folderu albumu nie ma już na dysku.", 404)
+    method = await asyncio.to_thread(_open_sync, folder)
+    return {"ok": True, "method": method}
