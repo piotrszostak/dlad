@@ -68,3 +68,4 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Serwer na innym porcie niż 8765 potrzebuje `DLAD_PORT=<port>`, bo kontrola nagłówka Host odrzuca inny port (`bad_host`); dotyczy też portu zastępczego z podglądu.
 - Dymek `ui.info` w wierszu flex (etykieta + „i”): daj rodzicowi `flex-wrap: wrap`, `.info { display: contents }` i `.info-text { flex-basis: 100% }`, inaczej tekst ściska się w wąską kolumnę pod ikoną.
 - Ekran sprawdzaj w rozmiarze telefonu (`document.documentElement.scrollWidth` = szerokość okna); siatka z kolumną `1fr` rośnie do najszerszego elementu, używaj `minmax(0, 1fr)`.
+- „Pobieraj bez klikania” pamięta przeglądarka (`localStorage`, klucz `dlad.autoDownload`), nie serwer: przed testem w podglądzie ustaw go wprost (`"0"`/`"1"`), bo klik w przełącznik może go wyłączyć, a nowy folder próbny go nie zeruje.
