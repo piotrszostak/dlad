@@ -6,6 +6,7 @@ import copy
 import json
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -37,9 +38,13 @@ class FakePip:
     def __init__(self, returncode: int = 0) -> None:
         self.calls: list[list[str]] = []
         self.returncode = returncode
+        # Set to hold pip "running" until the test releases it (runs in a worker thread).
+        self.gate: threading.Event | None = None
 
     def __call__(self, argv: list[str]) -> subprocess.CompletedProcess:
         self.calls.append(argv)
+        if self.gate is not None:
+            assert self.gate.wait(10), "test never released fake pip"
         if self.returncode == 0 and "--target" in argv:
             target = Path(argv[argv.index("--target") + 1])
             (target / "yt_dlp").mkdir(parents=True)
@@ -286,8 +291,10 @@ def test_api_get_and_post(database, fake_pool, fake_pip, pypi, monkeypatch) -> N
         assert r.status_code == 409 and r.json()["detail"]["code"] == "no_update"
         r = client.post("/api/system/update", json={"action": "check"})
         assert r.status_code == 200 and r.json()["update_available"] is True
+        fake_pip.gate = threading.Event()  # else install may finish before the response
         r = client.post("/api/system/update")
         assert r.status_code == 200 and r.json()["status"] == "installing"
+        fake_pip.gate.set()
         client.portal.call(updates.wait_installed)
         assert client.get("/api/system/update").json()["status"] == "done"
     assert len(fake_pip.calls) == 1
