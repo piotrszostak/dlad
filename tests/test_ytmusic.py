@@ -325,3 +325,34 @@ def test_track_release_music_video_without_album(fake: FakeYTMusic) -> None:
 
 def test_track_release_unknown(fake: FakeYTMusic) -> None:
     assert run(ytmusic.track_release("xxxxxxxxxxx")) is None
+
+
+# Paranoid Android: YT Music lists the song on the 1997 single (388 s) and on the album
+# "OK Computer OKNOTOK 1997 2017" (384 s); the music video is about 389 s.
+PA_ALBUM_TRACK = "DExBeFCx3mQ"
+PA_SINGLE_TRACK = "Lt8AfIeJOxw"
+
+
+def test_find_official_prefers_studio_album_over_single(fake: FakeYTMusic) -> None:
+    track, rel, match = run(ytmusic.find_official("Radiohead", "Paranoid Android", 389))
+    # Single is 1 s closer, but the album version is within tolerance (user decision).
+    assert track is not None and track.video_id == PA_ALBUM_TRACK
+    assert rel is not None and rel.album.startswith("OK Computer")
+    assert track.track_number == 2
+    # 5 s off, inside 2% of 389 s (7.8 s): confident (user decision 2026-12-11).
+    assert match.status == "confident"
+    assert any("Długość zgodna (różnica 5 s)" in r for r in match.reasons)
+
+
+def test_find_official_keeps_single_when_album_version_too_far(fake: FakeYTMusic) -> None:
+    track, rel, match = run(ytmusic.find_official("Radiohead", "Paranoid Android", 395))
+    # Album track is 11 s off (tolerance 7.9 s), the single 7 s: keep the single.
+    assert track is not None and track.video_id == PA_SINGLE_TRACK
+    assert rel is not None and rel.album == "Paranoid Android"
+    assert match.status == "confident"
+
+
+def test_duration_tolerance_is_3s_or_2_percent() -> None:
+    assert ytmusic.duration_tolerance(100) == 3.0
+    assert ytmusic.duration_tolerance(400) == 8.0
+    assert ytmusic.duration_tolerance(None) == 3.0

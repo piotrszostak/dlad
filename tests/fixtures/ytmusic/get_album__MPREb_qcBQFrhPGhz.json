@@ -1,0 +1,185 @@
+{
+ "title": "Paranoid Android",
+ "type": "Single",
+ "thumbnails": [
+  {
+   "url": "https://yt3.googleusercontent.com/fZcy55afh1uvx5uHYCPZr608-f2u8G5wFazPZ_tzHp_9cSFqddTY3sobtNL_YSFqiqjw7HhAUkH1BfQE=w60-h60-l90-rj",
+   "width": 60,
+   "height": 60
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/fZcy55afh1uvx5uHYCPZr608-f2u8G5wFazPZ_tzHp_9cSFqddTY3sobtNL_YSFqiqjw7HhAUkH1BfQE=w120-h120-l90-rj",
+   "width": 120,
+   "height": 120
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/fZcy55afh1uvx5uHYCPZr608-f2u8G5wFazPZ_tzHp_9cSFqddTY3sobtNL_YSFqiqjw7HhAUkH1BfQE=w226-h226-l90-rj",
+   "width": 226,
+   "height": 226
+  },
+  {
+   "url": "https://yt3.googleusercontent.com/fZcy55afh1uvx5uHYCPZr608-f2u8G5wFazPZ_tzHp_9cSFqddTY3sobtNL_YSFqiqjw7HhAUkH1BfQE=w544-h544-l90-rj",
+   "width": 544,
+   "height": 544
+  }
+ ],
+ "isExplicit": false,
+ "year": "1997",
+ "artists": [
+  {
+   "name": "Radiohead",
+   "id": "UCr_iyUANcn9OX_yy9piYoLw"
+  }
+ ],
+ "trackCount": 6,
+ "duration": "25 minutes",
+ "audioPlaylistId": "OLAK5uy_n61gFIaKMlrPPj-4MbGZ-72RPXXh-T8GY",
+ "likeStatus": "INDIFFERENT",
+ "tracks": [
+  {
+   "videoId": "fHiGbolFFGw",
+   "title": "Paranoid Android",
+   "artists": [
+    {
+     "name": "Radiohead",
+     "id": "UCr_iyUANcn9OX_yy9piYoLw"
+    }
+   ],
+   "album": "Paranoid Android",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": false,
+   "videoType": "MUSIC_VIDEO_TYPE_OMV",
+   "views": "101M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 1,
+   "duration": "6:28",
+   "duration_seconds": 388,
+   "creditsBrowseId": "MPTCLt8AfIeJOxw"
+  },
+  {
+   "videoId": "xJyYM2oKbxk",
+   "title": "Polyethylene (Parts 1 & 2)",
+   "artists": [
+    {
+     "name": "Radiohead",
+     "id": "UCr_iyUANcn9OX_yy9piYoLw"
+    }
+   ],
+   "album": "Paranoid Android",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": false,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "1.9M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 2,
+   "duration": "4:23",
+   "duration_seconds": 263,
+   "creditsBrowseId": "MPTCxJyYM2oKbxk"
+  },
+  {
+   "videoId": "qGqwkFtChxQ",
+   "title": "Pearly",
+   "artists": [
+    {
+     "name": "Radiohead",
+     "id": "UCr_iyUANcn9OX_yy9piYoLw"
+    }
+   ],
+   "album": "Paranoid Android",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": false,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "1.6M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 3,
+   "duration": "3:34",
+   "duration_seconds": 214,
+   "creditsBrowseId": "MPTCqGqwkFtChxQ"
+  },
+  {
+   "videoId": "QMjQnPwt80c",
+   "title": "A Reminder",
+   "artists": [
+    {
+     "name": "Radiohead",
+     "id": "UCr_iyUANcn9OX_yy9piYoLw"
+    }
+   ],
+   "album": "Paranoid Android",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": true,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "988K plays",
+   "communityVoteStatus": null,
+   "trackNumber": 4,
+   "duration": "3:52",
+   "duration_seconds": 232,
+   "creditsBrowseId": "MPTCQMjQnPwt80c"
+  },
+  {
+   "videoId": "wX7VwVqFnFw",
+   "title": "Melatonin",
+   "artists": [
+    {
+     "name": "Radiohead",
+     "id": "UCr_iyUANcn9OX_yy9piYoLw"
+    }
+   ],
+   "album": "Paranoid Android",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": false,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "701K plays",
+   "communityVoteStatus": null,
+   "trackNumber": 5,
+   "duration": "2:10",
+   "duration_seconds": 130,
+   "creditsBrowseId": "MPTCwX7VwVqFnFw"
+  },
+  {
+   "videoId": "EgkI1zI61bQ",
+   "title": "Let Down",
+   "artists": [
+    {
+     "name": "Radiohead",
+     "id": "UCr_iyUANcn9OX_yy9piYoLw"
+    }
+   ],
+   "album": "Paranoid Android",
+   "likeStatus": "INDIFFERENT",
+   "inLibrary": false,
+   "pinnedToListenAgain": false,
+   "thumbnails": null,
+   "isAvailable": true,
+   "isExplicit": false,
+   "videoType": "MUSIC_VIDEO_TYPE_ATV",
+   "views": "236M plays",
+   "communityVoteStatus": null,
+   "trackNumber": 6,
+   "duration": "5:00",
+   "duration_seconds": 300,
+   "creditsBrowseId": "MPTCEgkI1zI61bQ"
+  }
+ ],
+ "duration_seconds": 1527
+}

@@ -38,6 +38,9 @@ ALBUM_QUERIES = [
     "Bravo Hits 100",  # compilation (Various Artists)
 ]
 SONG_SEARCHES = ["Nirvana Come As You Are"]  # has the MTV Unplugged live version
+# Song searches whose result albums are recorded too: the single (type "Single") and the
+# studio album (type "Album") carry the same song.
+SONG_SEARCHES_WITH_ALBUMS = {"Radiohead Paranoid Android": "MPREb_qcBQFrhPGhz MPREb_b9Yfli6Cg79"}
 WATCH_VIDEOS = ["vabnZ9-ex7o"]  # Nirvana - Come As You Are (official music video)
 
 
@@ -60,6 +63,13 @@ def save(method: str, arg: str, data: Any) -> None:
     print("saved", path.name)
 
 
+def record_song_albums(yt: YTMusic) -> None:
+    for query, album_ids in SONG_SEARCHES_WITH_ALBUMS.items():
+        save("search_songs", query, yt.search(query, filter="songs", limit=20))
+        for album_id in album_ids.split():
+            save("get_album", album_id, yt.get_album(album_id))
+
+
 def main() -> int:
     FIXTURES.mkdir(parents=True, exist_ok=True)
     yt = YTMusic(language="en")
@@ -75,6 +85,7 @@ def main() -> int:
             save("get_album_browse_id", playlist_id, yt.get_album_browse_id(playlist_id))
     for query in SONG_SEARCHES:
         save("search_songs", query, yt.search(query, filter="songs", limit=20))
+    record_song_albums(yt)
     for video_id in WATCH_VIDEOS:
         watch = yt.get_watch_playlist(videoId=video_id, limit=1)
         watch["tracks"] = watch.get("tracks", [])[:1]

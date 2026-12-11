@@ -28,7 +28,14 @@ from app.models import AudioOrigin, MatchResult, ReleaseMeta, Source, TrackMeta
 
 log = logging.getLogger(__name__)
 
+# Video vs official audio length: 3 s or 2% of the length, whichever is larger (user
+# decision 2026-12-11, same rule as app/metadata/musicbrainz.py).
 DURATION_TOLERANCE_S = 3.0
+DURATION_TOLERANCE_RATIO = 0.02
+# get_album "type" of a studio album; a single or EP is preferred less (user decision
+# 2026-12-11: a music video belongs to the studio album when the song is on one).
+STUDIO_ALBUM_TYPE = "Album"
+MAX_ALBUM_LOOKUPS = 3
 SEARCH_LIMIT = 20
 TITLE_CLOSE_RATIO = 0.85
 VARIOUS_ARTISTS = "Various Artists"
@@ -296,8 +303,13 @@ def _find_in_album(
     return None
 
 
+def duration_tolerance(expected_s: float | None) -> float:
+    """Allowed length difference for a track of `expected_s` seconds."""
+    return max(DURATION_TOLERANCE_S, DURATION_TOLERANCE_RATIO * (expected_s or 0))
+
+
 def _close(a: float | None, b: float | None) -> bool:
-    return a is None or b is None or abs(a - b) <= DURATION_TOLERANCE_S
+    return a is None or b is None or abs(a - b) <= duration_tolerance(b) + 1e-9
 
 
 # ------------------------------------------------------------------ search and matching
@@ -310,15 +322,16 @@ class _Candidate:
     title_ratio: float
     duration_diff: float | None
     order: int
+    tolerance: float = DURATION_TOLERANCE_S
     reasons: list[str] = field(default_factory=list)
 
     @property
+    def length_ok(self) -> bool:
+        return self.duration_diff is not None and self.duration_diff <= self.tolerance + 1e-9
+
+    @property
     def confident(self) -> bool:
-        return (
-            self.title_exact
-            and self.duration_diff is not None
-            and self.duration_diff <= DURATION_TOLERANCE_S
-        )
+        return self.title_exact and self.length_ok
 
     def rank(self) -> tuple[bool, float, int]:
         diff = self.duration_diff if self.duration_diff is not None else float("inf")
@@ -339,6 +352,7 @@ class _SearchOutcome:
     best: _Candidate | None
     skipped: dict[str, int]
     error: str | None = None
+    ranked: list[_Candidate] = field(default_factory=list)
 
 
 async def _search(
@@ -378,9 +392,50 @@ async def _search(
             continue
         res_duration = _duration(raw.get("duration_seconds"))
         diff = abs(res_duration - duration_s) if res_duration and duration_s else None
-        candidates.append(_Candidate(raw, exact, ratio, diff, order))
-    best = min(candidates, key=_Candidate.rank, default=None)
-    return _SearchOutcome(best, skipped)
+        tolerance = duration_tolerance(duration_s)
+        candidates.append(_Candidate(raw, exact, ratio, diff, order, tolerance))
+    ranked = sorted(candidates, key=_Candidate.rank)
+    return _SearchOutcome(ranked[0] if ranked else None, skipped, ranked=ranked)
+
+
+def _album_id(candidate: _Candidate) -> str | None:
+    return (candidate.raw.get("album") or {}).get("id")
+
+
+async def _album_data(browse_id: str) -> dict[str, Any] | None:
+    try:
+        data = await _call("get_album", "metadata", browse_id)
+    except YTMusicError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+async def _prefer_studio_album(
+    outcome: _SearchOutcome,
+) -> tuple[_Candidate, dict[str, Any] | None]:
+    """The best candidate, moved to a studio album version when the best is on a single/EP.
+
+    Only confident candidates of the same song count (exact title, length within tolerance);
+    at most MAX_ALBUM_LOOKUPS other albums are fetched (cached by _call).
+    """
+    best = outcome.best
+    assert best is not None
+    best_id = _album_id(best)
+    best_data = await _album_data(best_id) if best_id else None
+    if best_data is None or best_data.get("type") == STUDIO_ALBUM_TYPE or not best.confident:
+        return best, best_data
+    seen = {best_id}
+    for cand in outcome.ranked:
+        album_id = _album_id(cand)
+        if not cand.confident or not album_id or album_id in seen:
+            continue
+        if len(seen) > MAX_ALBUM_LOOKUPS:
+            break
+        seen.add(album_id)
+        data = await _album_data(album_id)
+        if data is not None and data.get("type") == STUDIO_ALBUM_TYPE:
+            return cand, data
+    return best, best_data
 
 
 def _skipped_reason(skipped: dict[str, int]) -> str | None:
@@ -413,7 +468,9 @@ def _result(
 async def find_official(
     artist: str, title: str, duration_s: float | None, *, original_title: str | None = None
 ) -> tuple[TrackMeta | None, ReleaseMeta | None, MatchResult]:
-    """Search a "song" result matching artist, title and duration (±3 s).
+    """Search a "song" result matching artist, title and duration (3 s or 2%).
+
+    Among equally good versions a studio album beats a single or EP.
 
     Skips live/remix/sped up/cover/lyric video unless present in the original title.
     Returns the matched track (origin OFFICIAL), its album (if known) and the match result.
@@ -423,11 +480,11 @@ async def find_official(
     label = f"„{artist} – {title}”"
     if outcome.error:
         return None, None, _result("not_found", [outcome.error])
-    best = outcome.best
     skipped = _skipped_reason(outcome.skipped)
-    if best is None:
+    if outcome.best is None:
         reasons = [f"Nie znaleziono w YouTube Music oficjalnego audio dla {label}."]
         return None, None, _result("not_found", reasons + ([skipped] if skipped else []))
+    best, album_data = await _prefer_studio_album(outcome)
 
     track = _track_from_result(best.raw)
     reasons = [f"Wybrano oficjalne audio z YouTube Music: „{track.artist} – {track.title}”."]
@@ -435,21 +492,18 @@ async def find_official(
         reasons.append("Tytuł różni się nieco od tytułu filmu.")
     if best.duration_diff is None:
         reasons.append("Brak długości do porównania.")
-    elif best.duration_diff <= DURATION_TOLERANCE_S:
+    elif best.length_ok:
         reasons.append(f"Długość zgodna (różnica {best.duration_diff:.0f} s).")
     else:
         reasons.append(f"Długość różni się o {best.duration_diff:.0f} s.")
     if skipped:
         reasons.append(skipped)
 
-    release: ReleaseMeta | None = None
-    album_id = (best.raw.get("album") or {}).get("id")
-    if album_id:
-        release = await _album_by_id(album_id)
-        if release is not None:
-            in_album = _find_in_album(release, [track.video_id], track.title, track.duration_s)
-            if in_album is not None:
-                track.track_number = in_album.track_number
+    release = parse_album(album_data) if album_data is not None else None
+    if release is not None:
+        in_album = _find_in_album(release, [track.video_id], track.title, track.duration_s)
+        if in_album is not None:
+            track.track_number = in_album.track_number
     return track, release, _result("confident" if best.confident else "uncertain", reasons)
 
 
