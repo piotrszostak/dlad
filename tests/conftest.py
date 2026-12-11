@@ -36,6 +36,21 @@ def app_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[config.
     config.reset_config_cache()
 
 
+@pytest.fixture(autouse=True)
+def no_network() -> Iterator[None]:
+    """Tests never reach the network: fetch.py fails unless a test sets its own transport (T19)."""
+    import httpx
+
+    from app import fetch
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("network disabled in tests", request=request)
+
+    fetch.set_transport(httpx.MockTransport(refuse))
+    yield
+    fetch.set_transport(None)
+
+
 @pytest.fixture
 def database(app_env: config.Config) -> config.Config:
     """Migrated SQLite database in the isolated data folder."""

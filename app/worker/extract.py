@@ -64,5 +64,37 @@ def extract_full(payload: dict, emit: Callable[[dict], None]) -> dict:
 
 
 # == T19: channels ==
+# The "Releases" tab of a channel (albums, EPs and singles as OLAK5uy_ playlists), flat.
+# Checked on 2026-12-10 in yt-dlp 2026.12.06: extractor/youtube/_tab.py lists
+# https://www.youtube.com/@<handle>/releases as a supported tab; YoutubeDL.py `playlistend`
+# limits the entries; flat entries carry id, title, url (playlist) and thumbnails.
+CHANNEL_MAX_ITEMS = 200
+_CHANNEL_URL_RE = re.compile(
+    r"^https://www\.youtube\.com/(?:channel/UC[A-Za-z0-9_-]{22}|@[\w.·-]{1,100}|(?:c|user)/[\w.-]{1,100})/releases$"
+)
+
+
 def channel_list(payload: dict, emit: Callable[[dict], None]) -> dict:
-    raise NotImplementedError
+    url = str(payload.get("url") or "")
+    if not _CHANNEL_URL_RE.match(url):
+        raise ValueError("not a channel releases URL")
+    info = _extract(
+        payload, emit, {"extract_flat": "in_playlist", "playlistend": CHANNEL_MAX_ITEMS}
+    )
+    items: list[dict] = []
+    for entry in info.get("entries") or []:
+        if not isinstance(entry, dict) or not entry.get("id"):
+            continue
+        thumbs = [t for t in entry.get("thumbnails") or [] if isinstance(t, dict) and t.get("url")]
+        items.append(
+            {
+                "id": str(entry["id"]),
+                "title": str(entry.get("title") or ""),
+                "thumbnail": str(thumbs[-1]["url"]) if thumbs else None,
+            }
+        )
+    return {
+        "items": items,
+        "channel_id": info.get("channel_id") or info.get("uploader_id"),
+        "channel": info.get("channel") or info.get("uploader") or info.get("title"),
+    }

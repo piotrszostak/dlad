@@ -1031,15 +1031,11 @@ class JobManager:
                     "pobieram ponownie.",
                 )
             # == T19: chapters ==
+            _t19_sponsorblock_choice(spec, p)
             if track.origin is AudioOrigin.CHAPTER:
-                self._set_track(
-                    job_id,
-                    key,
-                    state=TrackState.ERROR.value,
-                    error_code="unknown",
-                    error_message="Pobieranie rozdziałów jeszcze nie działa.",
-                )
+                await _t19_download_chapters(self, job_id, spec, p, tmp, track)
                 continue
+            # == end T19 ==
             out.append(track)
         if archived_elsewhere:
             await self._reuse_archived(job_id, spec, p, tmp, archived_elsewhere)
@@ -1557,6 +1553,162 @@ def set_manager(manager: JobManager | None) -> None:
 
 
 # == T19: chapters ==
+# Called from the T19 hook in JobManager._prepare_tracks (no other call sites exist there):
+# - _t19_sponsorblock_choice: the SponsorBlock switch of the preview ("Szczegóły") wins over
+#   the preset; the worker itself never cuts official audio (music.youtube.com).
+# - _t19_download_chapters: the first queued chapter of a video downloads all queued chapters
+#   of that video at once ("download_chapters": one download, cut without encoding); the
+#   other chapters reach the hook later in the same loop and are then already handled.
+
+_T19_OPEN_STATES = (TrackState.QUEUED.value, TrackState.DOWNLOADING.value)
+_T19_CUT_AWAY = "Rozdział w całości wycięty przez SponsorBlock albo nie powstał."
+
+
+def _t19_sponsorblock_choice(spec: JobSpec, p: Preview) -> None:
+    youtube = p.sources.get("youtube")  # type: ignore[call-overload]
+    sb = youtube.get("sponsorblock") if isinstance(youtube, dict) else None
+    if not isinstance(sb, dict) or not isinstance(sb.get("enabled"), bool):
+        return
+    if not sb["enabled"]:
+        spec.sponsorblock = None
+    elif not spec.sponsorblock:
+        categories = [c for c in sb.get("categories") or [] if isinstance(c, str)]
+        spec.sponsorblock = categories or ["music_offtopic"]
+
+
+def _t19_pending_chapters(job_id: str, spec: JobSpec, p: Preview, video_id: str) -> list:
+    """Chapters of one video that still need downloading in this job (not in the archive)."""
+    rows = {r["track_key"]: r for r in JobManager._track_rows(job_id)}
+    out: list[TrackMeta] = []
+    for t in p.tracks:
+        r = rows.get(t.key)
+        if r is None or t.origin is not AudioOrigin.CHAPTER or t.video_id != video_id:
+            continue
+        stale = r["state"] in {s.value for s in _HAS_TMP_FILE} and not (
+            r["tmp_path"] and _file_exists(r["tmp_path"])
+        )
+        if r["state"] not in _T19_OPEN_STATES and not stale:
+            continue
+        archived = db.query_one(
+            "SELECT path FROM archive WHERE video_id = ? AND chapter_index = ? AND format = ?",
+            (t.video_id, t.chapter_index if t.chapter_index is not None else -1, spec.format.value),
+        )
+        if archived is not None and _file_exists(archived["path"]):
+            continue  # the loop in _prepare_tracks reuses it
+        out.append(t)
+    return out
+
+
+async def _t19_download_chapters(
+    mgr: JobManager, job_id: str, spec: JobSpec, p: Preview, tmp: Path, track: TrackMeta
+) -> None:
+    row = db.query_one(
+        "SELECT state FROM job_tracks WHERE job_id = ? AND track_key = ?", (job_id, track.key)
+    )
+    if row is None or row["state"] not in _T19_OPEN_STATES:
+        return  # already handled together with an earlier chapter of this video
+    if mgr._interrupts.get(job_id) or mgr._brake_active():
+        return
+    batch = _t19_pending_chapters(job_id, spec, p, track.video_id)
+    if track.key not in {t.key for t in batch}:
+        batch.append(track)
+    keys = [t.key for t in batch]
+    for key in keys:
+        db.execute(
+            "UPDATE job_tracks SET state = ?, attempts = attempts + 1, error_code = NULL, "
+            "error_message = NULL WHERE job_id = ? AND track_key = ?",
+            (TrackState.DOWNLOADING.value, job_id, key),
+        )
+        mgr._percent.setdefault(job_id, {})[key] = 0.0
+    mgr._publish_state(job_id)
+    current = settings.get_settings()
+    cookie = settings.cookie_file()
+    payload = {
+        "format": spec.format.value,
+        "tmp_dir": str(tmp),
+        "cookiefile": str(cookie) if cookie else None,
+        "rate_limit_bps": current.get("rate_limit_bps"),
+        "retries": int(current.get("retries") or 0),
+        "sponsorblock": spec.sponsorblock,
+        "ydl_extra": spec.ydl_extra,
+        "track_key": batch[0].key,
+        "video_id": track.video_id,
+        "url": _download_url(track),
+        "info_path": _info_path_for(p, track),
+        "chapters": [
+            {
+                "track_key": t.key,
+                "index": t.chapter_index,
+                "title": t.title,
+                "start_s": t.chapter_start_s,
+                "end_s": t.chapter_end_s,
+            }
+            for t in batch
+        ],
+    }
+    mgr._log(job_id, f"Rozdziały ({len(batch)}): pobieranie {payload['url']}")
+    result = await mgr._pool().run(
+        "download_chapters",
+        payload,
+        job_id=job_id,
+        on_event=lambda ev: mgr._on_worker_event(job_id, ev),
+    )
+    error = result.get("error") if isinstance(result, dict) else None
+    if error is None and not (isinstance(result, dict) and isinstance(result.get("paths"), dict)):
+        error = {"code": "worker_crashed", "message_pl": None, "detail": "no paths"}
+    if error is not None:
+        code = error.get("code") or "unknown"
+        if mgr._interrupts.get(job_id) or code == "cancelled":
+            fields: dict[str, Any] = {"state": TrackState.QUEUED.value}
+        elif code in BRAKE_CODES:
+            fields = {"state": TrackState.QUEUED.value}
+            mgr._log(job_id, f"Rozdziały: {code}, wracają do kolejki.")
+            mgr._trigger_brake(code)
+        else:
+            message = error.get("message_pl") or ERROR_MESSAGES_PL.get(
+                code, ERROR_MESSAGES_PL["unknown"]
+            )
+            fields = {
+                "state": TrackState.ERROR.value,
+                "error_code": code,
+                "error_message": message,
+            }
+            detail = error.get("detail")
+            mgr._log(
+                job_id,
+                f"Rozdziały: błąd [{code}] {message}" + (f" ({detail})" if detail else ""),
+            )
+        for key in keys:
+            mgr._set_track(job_id, key, **fields)
+            mgr._percent.get(job_id, {}).pop(key, None)
+        mgr._publish_state(job_id)
+        return
+    done: dict = result["paths"]
+    for t in batch:
+        raw = done.get(t.key)
+        try:
+            if not raw:
+                raise paths.PathError(_T19_CUT_AWAY)
+            resolved = paths.ensure_allowed(str(raw))
+            if not resolved.is_relative_to(tmp) or not resolved.is_file():
+                raise paths.PathError("Plik spoza folderu tymczasowego.", detail=str(raw))
+        except paths.PathError as exc:
+            mgr._set_track(
+                job_id,
+                t.key,
+                state=TrackState.ERROR.value,
+                error_code="unknown",
+                error_message=_T19_CUT_AWAY if not raw else ERROR_MESSAGES_PL["unknown"],
+            )
+            mgr._log(job_id, f"{t.title}: {exc.message_pl}")
+        else:
+            mgr._set_track(job_id, t.key, state=TrackState.DOWNLOADED.value, tmp_path=str(resolved))
+            mgr._log(job_id, f"{t.title}: wycięto z filmu.")
+        mgr._percent.get(job_id, {}).pop(t.key, None)
+    mgr._publish_state(job_id)
+
+
+# == end T19 ==
 
 __all__ = [
     "BRAKE_SECONDS",
