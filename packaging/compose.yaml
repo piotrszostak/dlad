@@ -1,0 +1,57 @@
+# dlad in a container: the same file works with `docker compose` and
+# `podman compose` (no engine-specific options such as userns_mode).
+# Do not run it by hand: the `dlad` script sets the variables below
+# (PUID, PGID, DLAD_PORT, DLAD_*) and adds the generated compose.override.yaml
+# (extra folders from `dlad folder add`, autostart).
+#
+# Sources checked 2026-12-10:
+# - https://docs.docker.com/reference/compose-file/container-spec/
+#   (tmpfs, cap_drop, security_opt "no-new-privileges:true", read_only, user)
+# - https://docs.docker.com/reference/compose-file/services/ (restart, container_name)
+# - https://github.com/compose-spec/compose-spec/blob/main/13-merge.md
+#   (a second -f file appends volumes by target; scalars such as restart are replaced)
+# - podman-compose maps read_only, tmpfs, cap_drop, security_opt, user and
+#   restart to podman run options (containers/podman-compose, podman_compose.py).
+
+name: dlad
+
+services:
+  dlad:
+    build:
+      context: ..
+      dockerfile: packaging/Containerfile
+    image: dlad:local
+    container_name: dlad
+    # Rootful Docker: your uid/gid. Rootless Docker and rootless Podman: 0:0,
+    # which is your own user on the host. Files in the library belong to you.
+    user: "${PUID}:${PGID}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    restart: "no"
+    ports:
+      - "127.0.0.1:${DLAD_PORT}:8765"
+    environment:
+      DLAD_MODE: "container"
+      DLAD_PORT: "${DLAD_PORT}"
+      XDG_DATA_HOME: "${DLAD_DATA_HOME}"
+      XDG_CONFIG_HOME: "${DLAD_CONFIG_HOME}"
+      HOME: "${DLAD_DATA_DIR}"
+      DENO_DIR: "${DLAD_DATA_DIR}/deno"
+    # Every folder is mounted under the same path as on the host. The config
+    # folder (config.toml: library and folder list) is mounted read-only.
+    volumes:
+      - type: bind
+        source: "${DLAD_DATA_DIR}"
+        target: "${DLAD_DATA_DIR}"
+      - type: bind
+        source: "${DLAD_CONFIG_DIR}"
+        target: "${DLAD_CONFIG_DIR}"
+        read_only: true
+      - type: bind
+        source: "${DLAD_LIBRARY}"
+        target: "${DLAD_LIBRARY}"

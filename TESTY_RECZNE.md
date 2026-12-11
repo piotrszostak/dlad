@@ -45,3 +45,24 @@ Start: `.venv/bin/python -m uvicorn app.main:app --port 8765` (w powłoce z usta
 5. **Ustawienia.** Ekran Ustawienia: zmiana formatu domyślnego i szablonu zapisuje się po odświeżeniu strony.
 
 Znane braki na tym etapie: Biblioteka, okładki z kilku źródeł, kanały i aktualizacje (T18–T24) dają w konsoli przeglądarki 404 dla swoich modułów.
+
+## Tryb kontenerowy (T23)
+
+Wykonaj osobno dla trzech silników: Docker z rootem (użytkownik w grupie `docker`), Docker bez roota (`dockerd-rootless-setuptool.sh install`) i Podman bez roota (z `podman-compose` albo `docker-compose`; przy `docker-compose` najpierw `systemctl --user start podman.socket`). Wybór silnika, gdy są oba: `DLAD_ENGINE=docker|podman dlad install container`. Użyj folderu próbnego (XDG jak w „Przygotowanie”) i portu innego niż natywny, np. dopisz `port = 8766` do `config.toml`.
+
+1. `dlad install container`, Enter przy pytaniach.
+   - Oczekiwane: komunikat z silnikiem (i „bez roota” dla Dockera bez roota i Podmana), obraz się buduje, na końcu „Gotowe.”. `sudo dlad install container` z Podmanem kończy się komunikatem „nie jest obsługiwany”.
+2. `dlad doctor`
+   - Oczekiwane: wszystko `[OK]`, Deno co najmniej 2.3.0, wersje yt-dlp, yt-dlp-ejs, ytmusicapi i ffmpeg z obrazu.
+3. `dlad up`, potem pobierz krótki singiel w przeglądarce.
+   - Oczekiwane: strona pod `http://127.0.0.1:<port>/` działa; `ss -ltnp | grep <port>` pokazuje nasłuch tylko na `127.0.0.1`; `ls -ln` pliku w bibliotece pokazuje Twój uid i gid (we wszystkich trzech silnikach); w Bibliotece jest „Kopiuj ścieżkę” zamiast „Otwórz folder”, a ścieżka jest prawdziwą ścieżką na hoście.
+4. `docker inspect dlad` (albo `podman inspect dlad`).
+   - Oczekiwane: `ReadonlyRootfs: true`, `CapDrop` z wszystkimi uprawnieniami, `no-new-privileges` w `SecurityOpt`, montowania tylko folderu danych, konfiguracji (tylko do odczytu) i biblioteki, każde pod tą samą ścieżką co na hoście.
+5. `mkdir /tmp/dlad-usb && dlad folder add /tmp/dlad-usb` przy działającym kontenerze.
+   - Oczekiwane: kontener startuje ponownie, folder widać w `inspect` pod tą samą ścieżką, w Ustawieniach można go wybrać jako cel. Po `rmdir /tmp/dlad-usb` i `dlad up` jest ostrzeżenie „odłączony?”, a kontener i tak startuje.
+6. `dlad autostart on`, wyloguj się i zaloguj ponownie.
+   - Oczekiwane: kontener działa bez `dlad up`. Docker: gdy `docker.service` nie startuje sam, skrypt pokazuje polecenie `systemctl enable`, nie uruchamia go. Podman: `systemctl --user is-enabled podman-restart.service` daje `enabled`. Po `dlad down` i ponownym logowaniu kontener nie wstaje.
+7. `dlad update`
+   - Oczekiwane: obraz budowany od nowa (bez pamięci podręcznej), działający kontener startuje na nowym obrazie; `dlad doctor` pokazuje najnowszy yt-dlp.
+8. `dlad uninstall`, odpowiedź „n”.
+   - Oczekiwane: kontener i obraz usunięte, dane i konfiguracja zostają, muzyka nietknięta.

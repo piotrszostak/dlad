@@ -1,0 +1,6 @@
+# Build context is the project folder; the image needs only these entries.
+# (Docker reads <Dockerfile name>.dockerignore next to the Dockerfile.)
+*
+!pyproject.toml
+!app/
+app/**/__pycache__

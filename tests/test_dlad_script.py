@@ -220,11 +220,13 @@ def test_install_default_library_and_no_contact(env: Env) -> None:
     assert "mb_contact" not in cfg
 
 
-def test_install_container_not_available_yet(env: Env) -> None:
+# == T23: container mode implemented; the rest is in tests/test_compose.py ==
+def test_install_container_without_engine(env: Env) -> None:
     result = env.run("install", "container")
     assert result.returncode == 1
-    assert "jeszcze niedostępne" in result.stderr
+    assert "Nie znaleziono Dockera ani Podmana" in result.stderr
     assert env.calls() == []
+    assert not env.config_file.exists()
 
 
 def test_folder_add_nonexistent(env: Env) -> None:
