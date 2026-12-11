@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from app import db, events, fetch
+from app import cover_sources, db, events, fetch
 from app import preview as pv
 from app.metadata import deezer, musicbrainz, ytmusic
 from app.models import (
@@ -184,7 +184,13 @@ def world(database: Any, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(musicbrainz, "fetch_release", fetch_release)
     monkeypatch.setattr(pv.covers, "register_remote", register_remote)
     monkeypatch.setattr(pv.pool, "get_pool", lambda: w.pool)
+    # == T18: no cover search (Cover Art Archive, iTunes) without network ==
+    monkeypatch.setattr(cover_sources, "search", no_cover_search)
     return w
+
+
+async def no_cover_search(*_args: object, **_kwargs: object) -> list[CoverCandidate]:
+    return []
 
 
 async def settled(url: str = ALBUM_URL) -> pv.Preview:

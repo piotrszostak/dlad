@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app import cli, config, events, jobs, pool
+from app import cli, config, cover_sources, events, jobs, pool
 from app import preview as pv
 from app.metadata import deezer, musicbrainz, ytmusic
 from app.models import AudioOrigin, MatchResult, ReleaseMeta, Source, TrackMeta
@@ -26,12 +26,17 @@ def fake(
     async def no_musicbrainz(reference: ReleaseMeta, *, fallback_source: Source) -> object:
         return MatchResult("not_found", fallback_source, [], []), None
 
+    async def no_cover_search(*_args: object, **_kwargs: object) -> list:
+        return []
+
     async def no_cover(*_args: object) -> object:
         raise OSError("offline")
 
     monkeypatch.setattr(deezer, "find_best", no_deezer)
     monkeypatch.setattr(musicbrainz, "match_release", no_musicbrainz)
     monkeypatch.setattr(pv.covers, "register_remote", no_cover)
+    # == T18: no cover search (Cover Art Archive, iTunes) without network ==
+    monkeypatch.setattr(cover_sources, "search", no_cover_search)
     pv._ctxs.clear()
     fake_pool = FakePool(sine_files)
     pool.set_pool(fake_pool)  # type: ignore[arg-type]

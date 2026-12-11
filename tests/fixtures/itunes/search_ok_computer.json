@@ -1,0 +1,95 @@
+{
+ "resultCount": 9,
+ "results": [
+  {
+   "wrapperType": "collection",
+   "collectionType": "Album",
+   "artistName": "Radiohead",
+   "collectionName": "OK Computer",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/07/60/ba/0760ba0f-148c-b18f-d0ff-169ee96f3af5/634904078164.png/60x60bb.jpg",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/07/60/ba/0760ba0f-148c-b18f-d0ff-169ee96f3af5/634904078164.png/100x100bb.jpg",
+   "trackCount": 12,
+   "releaseDate": "1997-05-21T07:00:00Z"
+  },
+  {
+   "wrapperType": "collection",
+   "collectionType": "Album",
+   "artistName": "Vitamin String Quartet",
+   "collectionName": "Strung Out On OK Computer: VSQ Performs Radiohead",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/fe/5a/8c/fe5a8c59-47e4-95da-7f8c-51ca64029bff/dj.puwwsztr.jpg/60x60bb.jpg",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/fe/5a/8c/fe5a8c59-47e4-95da-7f8c-51ca64029bff/dj.puwwsztr.jpg/100x100bb.jpg",
+   "trackCount": 12,
+   "releaseDate": "2001-10-23T00:00:00Z"
+  },
+  {
+   "wrapperType": "collection",
+   "collectionType": "Album",
+   "artistName": "Radiohead",
+   "collectionName": "In Rainbows",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/dd/50/c7/dd50c790-99ac-d3d0-5ab8-e3891fb8fd52/634904032463.png/60x60bb.jpg",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/dd/50/c7/dd50c790-99ac-d3d0-5ab8-e3891fb8fd52/634904032463.png/100x100bb.jpg",
+   "trackCount": 10,
+   "releaseDate": "2007-10-10T07:00:00Z"
+  },
+  {
+   "wrapperType": "collection",
+   "collectionType": "Album",
+   "artistName": "Mother Falcon",
+   "collectionName": "MF Computer (Radiohead’s OK Computer Reimagined)",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Music6/v4/93/5a/b3/935ab36f-f05e-c91b-ed09-d0e7b9bca40f/5054227013676_1.jpg/60x60bb.jpg",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music6/v4/93/5a/b3/935ab36f-f05e-c91b-ed09-d0e7b9bca40f/5054227013676_1.jpg/100x100bb.jpg",
+   "trackCount": 12,
+   "releaseDate": "2014-03-18T07:00:00Z"
+  },
+  {
+   "wrapperType": "collection",
+   "collectionType": "Album",
+   "artistName": "Molotov Cocktail Piano",
+   "collectionName": "MCP Performs Radiohead: OK Computer (Instrumental Version)",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Music117/v4/17/8b/63/178b635d-5660-d43a-24e1-17b2ffb2d5ec/707541067232.jpg/60x60bb.jpg",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music117/v4/17/8b/63/178b635d-5660-d43a-24e1-17b2ffb2d5ec/707541067232.jpg/100x100bb.jpg",
+   "trackCount": 11,
+   "releaseDate": "2017-05-19T07:00:00Z"
+  },
+  {
+   "wrapperType": "collection",
+   "collectionType": "Album",
+   "artistName": "Vitamin String Quartet",
+   "collectionName": "Vitamin String Quartet Performs Coldplay",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/a9/91/eb/a991eb00-4adb-3cae-0219-04521a852cad/8476_cover_2014_300dpi.jpg/60x60bb.jpg",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/a9/91/eb/a991eb00-4adb-3cae-0219-04521a852cad/8476_cover_2014_300dpi.jpg/100x100bb.jpg",
+   "trackCount": 10,
+   "releaseDate": "2002-11-26T08:00:00Z"
+  },
+  {
+   "wrapperType": "collection",
+   "collectionType": "Album",
+   "artistName": "Vitamin String Quartet",
+   "collectionName": "The Modern Baby Shower Collection",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/ce/e6/51/cee6510f-92dc-61ec-37db-9bb2f20d6e3c/mzi.ivhgmwxv.jpg/60x60bb.jpg",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/ce/e6/51/cee6510f-92dc-61ec-37db-9bb2f20d6e3c/mzi.ivhgmwxv.jpg/100x100bb.jpg",
+   "trackCount": 13,
+   "releaseDate": "2008-06-10T07:00:00Z"
+  },
+  {
+   "wrapperType": "collection",
+   "collectionType": "Album",
+   "artistName": "Vitamin String Quartet",
+   "collectionName": "Geek Wedding Collection",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/08/b1/99/08b199f5-d864-08e7-6ccf-b2735e562864/1130_300dpi.jpg/60x60bb.jpg",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/08/b1/99/08b199f5-d864-08e7-6ccf-b2735e562864/1130_300dpi.jpg/100x100bb.jpg",
+   "trackCount": 13,
+   "releaseDate": "2015-03-03T08:00:00Z"
+  },
+  {
+   "wrapperType": "collection",
+   "collectionType": "Album",
+   "artistName": "Vitamin String Quartet",
+   "collectionName": "The VSQ Christmas Album",
+   "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Music/40/ee/c7/mzi.psksindx.jpg/60x60bb.jpg",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music/40/ee/c7/mzi.psksindx.jpg/100x100bb.jpg",
+   "trackCount": 11,
+   "releaseDate": "2009-12-15T08:00:00Z"
+  }
+ ]
+}
