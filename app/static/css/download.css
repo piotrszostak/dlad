@@ -42,7 +42,7 @@
 .issues { border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); border-radius: var(--radius-s); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 .issues h3 { display: flex; align-items: center; gap: 8px; color: var(--warn); }
 .issue { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.issue > div:first-child { flex: 1; min-width: 240px; }
+.issue > div:first-child { flex: 1; min-width: min(240px, 100%); overflow-wrap: anywhere; }
 .issue-track { font-size: 0.8rem; color: var(--fg-3); }
 .issue-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 

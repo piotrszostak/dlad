@@ -373,10 +373,12 @@ function renderTracks(entry) {
     if (path) {
       name.textContent = baseName(path.rel_path);
       name.setAttribute('title', path.rel_path);
-      if (path.collision) name.append(el('span', { class: 'tag warn', text: 'plik istnieje' }));
-      if (path.problems && path.problems.length) {
-        name.append(el('span', { class: 'tag', text: path.problems.join(', ') }));
-      }
+      // One tag per problem from the server. naming.py appends the clash reason last ("plik już
+      // istnieje", "ta sama nazwa co…"), so on a clash it goes first, in yellow, before truncation.
+      const problems = [...(path.problems || [])];
+      const clash = path.collision ? (problems.pop() || 'plik istnieje') : null;
+      if (clash) name.append(el('span', { class: 'tag warn', text: clash }));
+      for (const text of problems) name.append(el('span', { class: 'tag', text }));
     }
     list.append(el('li', { class: `track${t.selected ? '' : ' off'}` },
       el('label', { class: 'track-check' }, box),
