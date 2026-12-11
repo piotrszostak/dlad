@@ -246,6 +246,19 @@ def _estimate_bytes(tracks: list[TrackMeta]) -> int:
     return int(seconds * ESTIMATE_BITRATE_BPS / 8 * SPACE_MARGIN)
 
 
+def _estimate_need(p: Preview, tracks: list[TrackMeta]) -> int:
+    """Bytes the downloads need: every track, plus the whole source video of chapters,
+    which lies in the temp folder next to the chapters cut out of it."""
+    seconds = sum(t.duration_s or ESTIMATE_DURATION_S for t in tracks)
+    for video_id in {t.video_id for t in tracks if t.origin is AudioOrigin.CHAPTER}:
+        chapters = [
+            t for t in p.tracks if t.origin is AudioOrigin.CHAPTER and t.video_id == video_id
+        ]
+        ends = [t.chapter_end_s for t in chapters if t.chapter_end_s]
+        seconds += max(ends) if ends else sum(t.duration_s or ESTIMATE_DURATION_S for t in chapters)
+    return int(seconds * ESTIMATE_BITRATE_BPS / 8 * SPACE_MARGIN)
+
+
 def _existing_files(target_root: str, dirs: set[str]) -> list[str]:
     """Relative paths of files already lying in the target folders (for naming collisions)."""
     found: list[str] = []
@@ -966,7 +979,7 @@ class JobManager:
 
         to_download = await self._prepare_tracks(job_id, spec, p, tmp)
         if to_download:
-            need = _estimate_bytes(to_download)
+            need = _estimate_need(p, to_download)
             for where in (spec.target_root, str(tmp)):
                 free = await asyncio.to_thread(paths.free_space, where)
                 if free < need:
@@ -1032,9 +1045,6 @@ class JobManager:
                 )
             # == T19: chapters ==
             _t19_sponsorblock_choice(spec, p)
-            if track.origin is AudioOrigin.CHAPTER:
-                await _t19_download_chapters(self, job_id, spec, p, tmp, track)
-                continue
             # == end T19 ==
             out.append(track)
         if archived_elsewhere:
@@ -1104,7 +1114,23 @@ class JobManager:
             async with limit:
                 await self._download_one(job_id, p, track, common, tmp)
 
-        await asyncio.gather(*(one(t) for t in tracks))
+        # == T19: chapters ==
+        # One download per chapter video (it cuts all its queued chapters), under the same
+        # limit and after the same free space check as the tracks.
+        chapter_videos: dict[str, TrackMeta] = {}
+        for t in tracks:
+            if t.origin is AudioOrigin.CHAPTER:
+                chapter_videos.setdefault(t.video_id or "", t)
+
+        async def chapters(first: TrackMeta) -> None:
+            async with limit:
+                await _t19_download_chapters(self, job_id, spec, p, tmp, first)
+
+        tracks = [t for t in tracks if t.origin is not AudioOrigin.CHAPTER]
+        await asyncio.gather(
+            *(chapters(t) for t in chapter_videos.values()), *(one(t) for t in tracks)
+        )
+        # == end T19 ==
 
     async def _download_one(
         self, job_id: str, p: Preview, track: TrackMeta, common: dict, tmp: Path
@@ -1553,12 +1579,13 @@ def set_manager(manager: JobManager | None) -> None:
 
 
 # == T19: chapters ==
-# Called from the T19 hook in JobManager._prepare_tracks (no other call sites exist there):
-# - _t19_sponsorblock_choice: the SponsorBlock switch of the preview ("Szczegóły") wins over
-#   the preset; the worker itself never cuts official audio (music.youtube.com).
-# - _t19_download_chapters: the first queued chapter of a video downloads all queued chapters
-#   of that video at once ("download_chapters": one download, cut without encoding); the
-#   other chapters reach the hook later in the same loop and are then already handled.
+# Called from the T19 hooks in JobManager:
+# - _t19_sponsorblock_choice (_prepare_tracks): the SponsorBlock switch of the preview
+#   ("Szczegóły") wins over the preset; the worker itself never cuts official audio
+#   (music.youtube.com).
+# - _t19_download_chapters (_download_all, after the free space check, under the
+#   parallel_tracks limit): one call per video downloads all queued chapters of that video
+#   at once ("download_chapters": one download, cut without encoding).
 
 _T19_OPEN_STATES = (TrackState.QUEUED.value, TrackState.DOWNLOADING.value)
 _T19_CUT_AWAY = "Rozdział w całości wycięty przez SponsorBlock albo nie powstał."
