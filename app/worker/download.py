@@ -312,8 +312,23 @@ def build_ydl_opts(payload: dict) -> dict:
         opts["ratelimit"] = int(payload["rate_limit_bps"])
 
     # == T19: sponsorblock ==
-    # T19 adds the SponsorBlock + ModifyChapters postprocessors here (before
-    # FFmpegExtractAudio) when payload["sponsorblock"] is a non-empty list.
+    # Order as in yt-dlp's CLI (yt_dlp/__init__.py, 2026.12.06): SponsorBlock "after_filter"
+    # (only fetches segments), FFmpegExtractAudio, then ModifyChapters cuts them (stream copy,
+    # force_keyframes off). Official audio (music.youtube.com) is never cut. Chapter albums
+    # (payload["chapters"]) only fetch the segments: download_chapters cuts them itself.
+    categories = sponsorblock_categories(payload)
+    if categories:
+        opts["postprocessors"].insert(
+            0, {"key": "SponsorBlock", "categories": categories, "when": "after_filter"}
+        )
+        if not payload.get("chapters"):
+            opts["postprocessors"].append(
+                {
+                    "key": "ModifyChapters",
+                    "remove_sponsor_segments": categories,
+                    "force_keyframes": False,
+                }
+            )
     # == end T19 ==
     return opts
 
@@ -515,5 +530,194 @@ def _emit_if(emit: Callable[[dict], None], event: dict | None) -> None:
 
 
 # == T19: chapters ==
+# Album in one video: the whole audio is downloaded once (FFmpegExtractAudio as for a track,
+# SponsorBlock only fetches the segments), then every requested chapter is cut out with
+# ffmpeg ("-ss/-to" input seeking, "-c copy": no encoding; several pieces joined with the
+# concat demuxer). SponsorBlock segments inside a chapter are left out of its
+# pieces, so the chapter times from the preview stay valid. Checked on 2026-12-10 in
+# yt-dlp 2026.12.06 (postprocessor/modify_chapters.py, sponsorblock.py: info key
+# "sponsorblock_chapters" with start_time/end_time/category) and
+# https://ffmpeg.org/ffmpeg-formats.html#concat-1 (ffconcat file).
+
+FFMPEG_CUT_TIMEOUT_S = 600
+MIN_PIECE_S = 0.05
+MIN_CHAPTER_S = 1.0
+_CATEGORY_RE = re.compile(r"^[a-z_]{1,32}$")
+_NOT_CUT = frozenset({"chapter", "poi_highlight"})  # yt-dlp never removes these
+
+
+def sponsorblock_categories(payload: dict) -> list[str]:
+    """Categories to cut for this download: none for official audio (music.youtube.com)."""
+    raw = payload.get("sponsorblock")
+    if not isinstance(raw, list) or not raw:
+        return []
+    host = (urlsplit(str(payload.get("url") or "")).hostname or "").lower()
+    if host == "music.youtube.com":
+        return []
+    return sorted(
+        {c for c in raw if isinstance(c, str) and _CATEGORY_RE.match(c) and c not in _NOT_CUT}
+    )
+
+
+def removed_ranges(sponsor_chapters: Any, categories: list[str]) -> list[tuple[float, float]]:
+    """Merged [start, end] ranges of the SponsorBlock segments in `categories`."""
+    spans: list[tuple[float, float]] = []
+    for ch in sponsor_chapters if isinstance(sponsor_chapters, list) else []:
+        if not isinstance(ch, dict) or ch.get("category") not in categories:
+            continue
+        start, end = ch.get("start_time"), ch.get("end_time")
+        if isinstance(start, int | float) and isinstance(end, int | float) and end > start:
+            spans.append((float(start), float(end)))
+    merged: list[list[float]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return [(s, e) for s, e in merged]
+
+
+def keep_pieces(
+    start: float, end: float, removed: list[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """Parts of [start, end] outside the removed ranges (tiny leftovers dropped)."""
+    pieces: list[tuple[float, float]] = []
+    pos = start
+    for r_start, r_end in removed:
+        if r_end <= pos or r_start >= end:
+            continue
+        if r_start - pos >= MIN_PIECE_S:
+            pieces.append((pos, r_start))
+        pos = max(pos, r_end)
+    if end - pos >= MIN_PIECE_S:
+        pieces.append((pos, end))
+    return pieces
+
+
+def _concat_quote(path: str) -> str:
+    return "'" + path.replace("'", "'\\''") + "'"
+
+
+def cut_pieces(source: Path, pieces: list[tuple[float, float]], target: Path) -> None:
+    """Write the pieces of `source` to `target` without encoding (ffmpeg, stream copy).
+
+    Every piece is cut with input seeking (-ss/-to before -i: accurate for audio, where
+    every packet is a keyframe); several pieces are then joined with the concat demuxer.
+    The concat demuxer's own inpoint is not used: with Ogg it starts up to a page early.
+    """
+    if len(pieces) == 1:
+        _ffmpeg_copy(["-ss", f"{pieces[0][0]:.3f}", "-to", f"{pieces[0][1]:.3f}"], source, target)
+        return
+    parts = [target.with_name(f".{target.stem}.part{i}{target.suffix}") for i in range(len(pieces))]
+    listfile = target.with_name(f".{target.stem}.ffconcat")
+    try:
+        for (start, end), part in zip(pieces, parts, strict=True):
+            _ffmpeg_copy(["-ss", f"{start:.3f}", "-to", f"{end:.3f}"], source, part)
+        lines = ["ffconcat version 1.0", *(f"file {_concat_quote(str(p))}" for p in parts)]
+        listfile.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        _ffmpeg_copy(["-f", "concat", "-safe", "0"], listfile, target)
+    finally:
+        for leftover in (*parts, listfile):
+            paths.safe_unlink(leftover)
+
+
+def _ffmpeg_copy(input_args: list[str], source: Path, target: Path) -> None:
+    import subprocess
+
+    cmd = [
+        "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+        *input_args, "-i", str(source), "-map", "0:a", "-c", "copy", str(target),
+    ]  # fmt: skip
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=FFMPEG_CUT_TIMEOUT_S, check=False
+    )
+    if result.returncode != 0 or not target.is_file():
+        tail = (result.stderr or "").strip().splitlines()[-1:] or ["?"]
+        paths.safe_unlink(target)
+        raise YtdlpError("unknown", f"ffmpeg could not cut a chapter: {redact(tail[0])}")
+
+
+def _chapter_specs(payload: dict) -> list[dict]:
+    out: list[dict] = []
+    for ch in payload.get("chapters") or []:
+        if not isinstance(ch, dict) or not ch.get("track_key"):
+            continue
+        start, end = ch.get("start_s"), ch.get("end_s")
+        if isinstance(start, int | float) and isinstance(end, int | float) and end > start:
+            out.append(
+                {"track_key": str(ch["track_key"]), "start": float(start), "end": float(end)}
+            )
+    return out
+
+
 def download_chapters(payload: dict, emit: Callable[[dict], None]) -> dict:
-    raise NotImplementedError
+    import yt_dlp  # worker process only
+
+    fmt = str(payload.get("format") or "opus")
+    chapters = _chapter_specs(payload)
+    if not chapters:
+        raise YtdlpError("unknown", "no chapters to download")
+    first_key = chapters[0]["track_key"]
+    stem = safe_basename(f"{payload.get('video_id') or first_key}-full")
+    logger = YtdlpLogger(emit)
+    with ytdlp_errors(logger):
+        tmp_dir = paths.ensure_allowed(payload["tmp_dir"])
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        payload = {**payload, "tmp_dir": str(tmp_dir), "track_key": stem}
+        _require_ffmpeg()
+        opts = build_ydl_opts(payload)
+        opts["logger"] = logger
+        opts["progress_hooks"] = [lambda d: _emit_if(emit, progress_event(first_key, d))]
+        opts["postprocessor_hooks"] = [lambda d: _emit_if(emit, postprocess_event(first_key, d))]
+        cached = load_fresh_info(payload.get("info_path"))
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info: dict | None = None
+            if cached is not None:
+                try:
+                    info = ydl.process_ie_result(ydl.sanitize_info(cached, True), download=True)
+                except yt_dlp.utils.DownloadError as exc:
+                    emit(
+                        {
+                            "type": "log",
+                            "message": "Zapisane dane filmu nie zadziałały, pobieram je od nowa: "
+                            + redact(str(exc)),
+                        }
+                    )
+                    info = None
+            if info is None:
+                info = ydl.extract_info(str(payload["url"]), download=True)
+        if not isinstance(info, dict):
+            raise YtdlpError("unknown", "yt-dlp returned no info")
+        source = _output_path(info, tmp_dir, stem, fmt)
+        categories = sponsorblock_categories(payload)
+        removed = removed_ranges(info.get("sponsorblock_chapters"), categories)
+        out: dict[str, str] = {}
+        for ch in chapters:
+            pieces = keep_pieces(ch["start"], ch["end"], removed)
+            if sum(e - s for s, e in pieces) < MIN_CHAPTER_S:
+                emit(
+                    {
+                        "type": "log",
+                        "message": f"Rozdział {ch['track_key']} w całości wycina SponsorBlock.",
+                    }
+                )
+                continue
+            target = tmp_dir / f"{safe_basename(ch['track_key'])}.{source.suffix.lstrip('.')}"
+            emit(
+                {
+                    "type": "progress",
+                    "track_key": ch["track_key"],
+                    "stage": "postprocess",
+                    "percent": None,
+                    "speed_bps": None,
+                    "eta_s": None,
+                    "message": "Cięcie rozdziału",
+                }
+            )
+            cut_pieces(source, pieces, target)
+            out[ch["track_key"]] = str(target)
+        paths.safe_unlink(source)
+
+    acodec = info.get("acodec")
+    acodec = str(acodec) if acodec and acodec != "none" else None
+    return {"paths": out, "reencoded": not codec_matches(fmt, acodec)}

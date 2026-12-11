@@ -1140,10 +1140,10 @@ def _sb_state(ctx: _Ctx) -> dict | None:
 
 def _video_tracks(ctx: _Ctx) -> list[TrackMeta]:
     """Tracks whose audio is the pasted video (the video itself or its chapters)."""
-    out = [ctx.video_track] if ctx.video_track is not None else []
-    if ctx.yt is not None:
-        out += [t for t in ctx.yt.tracks if t.origin is AudioOrigin.CHAPTER]
-    return out
+    chapters = [t for t in (ctx.yt.tracks if ctx.yt else []) if t.origin is AudioOrigin.CHAPTER]
+    if chapters:
+        return chapters
+    return [ctx.video_track] if ctx.video_track is not None else []
 
 
 def apply_sponsorblock(ctx: _Ctx) -> None:
