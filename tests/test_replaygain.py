@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 import shutil
 import struct
 import subprocess
@@ -125,7 +126,7 @@ def test_opus_output_gain_is_applied_by_decoder_and_not_doubled(
     assert r128_louder == round((-23 - louder.lufs) * 256)
 
 
-def test_album_is_measured_on_concatenated_stream(tmp_path: Path) -> None:
+def test_album_is_energy_weighted_over_all_blocks(tmp_path: Path) -> None:
     if shutil.which("ffmpeg") is None:
         pytest.skip("ffmpeg not installed")
     quiet = _sine(tmp_path / "quiet.opus", -26, duration=1.0)
@@ -147,6 +148,82 @@ def test_album_is_measured_on_concatenated_stream(tmp_path: Path) -> None:
 def test_album_mixed_formats(sine_files: dict[str, Path]) -> None:
     album = replaygain.measure_album([sine_files["opus"], sine_files["m4a"]])
     assert album.lufs == pytest.approx(SINE_LUFS, abs=LUFS_TOL)
+
+
+def _concat_album_lufs(paths: list[Path]) -> float:
+    """Reference: ebur128 integrated loudness of all tracks concatenated into one stream."""
+    chains = [
+        f"[{i}:a:0]aformat=sample_rates=48000:channel_layouts=stereo[a{i}]"
+        for i in range(len(paths))
+    ]
+    joined = "".join(f"[a{i}]" for i in range(len(paths)))
+    graph = ";".join(
+        [
+            *chains,
+            f"{joined}concat=n={len(paths)}:v=0:a=1,asetnsamples=n=4800,"
+            "ebur128=framelog=quiet:metadata=1,ametadata=mode=print:key=lavfi.r128.I",
+        ]
+    )
+    log = replaygain._run_ebur128(list(paths), graph)
+    return float(re.findall(r"lavfi\.r128\.I=(-?\d+(?:\.\d+)?)", log)[-1])
+
+
+def test_album_matches_concatenated_stream_within_0_1_db(
+    sine_files: dict[str, Path], tmp_path: Path
+) -> None:
+    # Different lengths and levels (one below the relative gate) and codecs. Tracks are tens
+    # of seconds long like real ones: the pooled blocks leave out the few concat blocks that
+    # straddle two tracks, which only matters for tracks a few seconds long.
+    tracks = [
+        _sine(tmp_path / "a.opus", -14, duration=30.0),
+        _sine(tmp_path / "b.opus", -32, duration=20.0),
+        _sine(tmp_path / "c.opus", -20, duration=25.0),
+        sine_files["m4a"],
+    ]
+    _results, album = replaygain.measure(tracks, album=True)
+    assert album is not None
+    assert album.lufs == pytest.approx(_concat_album_lufs(tracks), abs=0.1)
+
+
+def test_measure_decodes_each_file_once(
+    sine_files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+    real_run = subprocess.run
+
+    def counting_run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return real_run(args, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(replaygain.subprocess, "run", counting_run)
+    files = list(sine_files.values())
+    results, album = replaygain.measure(files, album=True)
+
+    assert len(calls) == len(files)
+    assert all(args.count("-i") == 1 for args in calls)
+    assert set(results) == {str(f) for f in files}
+    assert album is not None
+    assert album.peak == max(r.peak for r in results.values())
+    # Same values as measuring one track on its own.
+    assert results[str(files[0])] == replaygain.measure_track(files[0])
+
+
+def test_measure_without_album(sine_files: dict[str, Path]) -> None:
+    results, album = replaygain.measure([sine_files["opus"]], album=False)
+    assert album is None
+    assert results[str(sine_files["opus"])].lufs == pytest.approx(SINE_LUFS, abs=LUFS_TOL)
+    assert replaygain.measure([], album=False) == ({}, None)
+
+
+def test_gated_loudness_bs1770() -> None:
+    # Blocks below -70 LUFS (incl. ebur128's -120.691 for a not yet full window) are dropped.
+    assert replaygain._gated_loudness([-120.691, -120.691]) == replaygain._SILENCE_LUFS
+    assert replaygain._gated_loudness([-120.691, -20.0, -20.0]) == pytest.approx(-20.0)
+    # Two equal-length levels 6 dB apart are energy-averaged, not averaged in dB.
+    energy = (10 ** (-20 / 10) + 10 ** (-26 / 10)) / 2
+    assert replaygain._gated_loudness([-20.0, -26.0]) == pytest.approx(10 * math.log10(energy))
+    # A block more than 10 LU under the ungated mean is removed by the relative gate.
+    assert replaygain._gated_loudness([-20.0, -20.0, -45.0]) == pytest.approx(-20.0)
 
 
 # --- tag values ---
