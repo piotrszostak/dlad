@@ -331,3 +331,37 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
   - ReplayGain mierzy każdy plik 3 razy, po kolei (~50 s na 19 utworów); szczyt albumu można wziąć z pomiarów utworów (T06).
   - Próg ±3 s dla teledysk → oficjalne audio (`ytmusic.py`) zostaje; Paranoid Android różni się o 5 s, więc pyta.
 - Jak sprawdzić ręcznie: `TESTY_RECZNE.md`.
+
+## T22 Aktualizacje yt-dlp — gotowe
+- Zrobione:
+  - `app/updates.py`: sprawdzanie PyPI (`fetch.get_json`, bez pamięci podręcznej) 30 s po starcie i potem co 24 h; para yt-dlp + yt-dlp-ejs z `requires_dist` (przypięcie `==` z extra `default`); odrzucanie wydań `dev`/`rc` i wycofanych; porównanie wersji liczbowe (`2026.12.06` = `2026.12.6`).
+  - Instalacja w tle, `pip` z listą argumentów, limit 600 s, zawsze `--only-binary=:all:`, `--disable-pip-version-check`, `--no-input`. Natywnie `--upgrade "yt-dlp[default,secretstorage]==X"`; w kontenerze `--no-deps --target <data>/tmp/pylib-X-…` z `yt-dlp==X yt-dlp-ejs==Y`, potem `os.rename` do `pylib/X` (folder pojawia się w całości). Po instalacji `pool.recycle()`, w kontenerze sprzątanie `pylib` (zostaje najnowszy; dowiązania usuwane jako dowiązania), reset pamięci `GET /system/status`.
+  - Stan w tabeli `update_state` (migracja `006`); instalacja przerwana restartem zgłaszana jako błąd.
+  - API: `GET /system/update` (stan, tylko odczyt), `POST /system/update` z `{"action": "install"}` (domyślnie) albo `{"action": "check"}`; 409 `busy` / `no_update` / `up_to_date`.
+  - UI (`update.js`, `update.css`): banner w slocie `app.banner` („Jest nowa wersja yt-dlp…”, „Aktualizuj”, ✕ ukrywa do następnej wersji, w `localStorage`), karta „Aktualizacje yt-dlp” w slocie `settings.sections` (zainstalowana, w kontenerze z dopiskiem skąd; najnowsza w PyPI; data sprawdzenia; „Aktualizuj yt-dlp”, „Sprawdź teraz”; dymek `ui.info`). Podczas instalacji kręciołek i odpytywanie co 3 s jako zapas dla SSE; toast po końcu.
+- Odchylenia od specyfikacji i dlaczego:
+  - (założenie) Natywnie instaluję wersję przypiętą (`==X`) i z extra `secretstorage` (jak `pyproject.toml`) zamiast gołego `-U "yt-dlp[default]"`: zainstalowana jest dokładnie wersja pokazana w UI, a `secretstorage` nie wypada z wymagań. Parę z yt-dlp-ejs i tak dobiera pip.
+  - (założenie) Pierwsze sprawdzenie 30 s po starcie, nie od razu: start aplikacji i puli procesów nie czeka na sieć; banner przychodzi przez SSE.
+- Otwarte sprawy / potrzeby od innych zadań:
+  - Kontrakt 4.4 ma jeden typ zdarzenia `system.update_available`. Obejście: zdarzenie zawsze niesie pełny stan (`GET /system/update`), także o przebiegu instalacji (`status`: idle | installing | done | error). Koordynator może dopisać to do kontraktu.
+  - `POST /system/update` z polem `action` (sprawdzenie na żądanie) — rozszerzenie wewnątrz własnej ścieżki; warto dopisać do 4.5.
+  - Do `docs/decyzje.md` (nie mój plik) warto przenieść dwa założenia z punktu wyżej.
+- Jak sprawdzić ręcznie:
+  - Serwer na folderze próbnym (przepis w `TESTY_RECZNE.md`), w bazie `UPDATE update_state SET latest='2099.1.1'` i odświeżenie strony: banner nad ekranem i karta w Ustawieniach pokazują nową wersję; ✕ chowa banner do następnej wersji. „Sprawdź teraz” wraca do prawdziwej wersji z PyPI i pokazuje „Masz najnowszą wersję”.
+  - Pełna aktualizacja (prawdziwy pip) tylko w trybie kontenerowym na folderze próbnym: po „Aktualizuj” w `pylib/` zostaje jeden folder z nową wersją, a w Narzędziach wersja yt-dlp zmienia się po zakończeniu trwających zadań.
+  - Sprawdzone w podglądzie (komputer i 375 px, bez poziomego przewijania): banner, karta, ✕; prawdziwe zapytanie do PyPI rozpoznało parę 2026.12.6 + yt-dlp-ejs 0.9.0. Nie sprawdzono: kliknięcia „Aktualizuj” z prawdziwym pip (zakaz w zadaniu), testy to atrapa pip.
+
+## T23 Tryb kontenerowy — gotowe
+- Zrobione: `packaging/Containerfile` (python:3.12-slim, ffmpeg z apt, Deno z `denoland/deno:bin-2.9.9`, zależności z `pyproject.toml` przez `--only-binary=:all:`, `PYTHONDONTWRITEBYTECODE=1`, `DLAD_MODE=container`, uvicorn na `0.0.0.0:8765` w kontenerze); `packaging/compose.yaml` jeden dla `docker compose` i `podman compose` (`user: "${PUID}:${PGID}"`, `read_only`, `tmpfs: /tmp`, `cap_drop: [ALL]`, `no-new-privileges:true`, port tylko `127.0.0.1:${DLAD_PORT}:8765`, `DLAD_PORT`, `HOME` i `DENO_DIR` w folderze danych, montowania pod tymi samymi ścieżkami co na hoście). Gałąź kontenerowa w `dlad`: `install container`, `up`, `down`, `logs`, `update` (przebudowa `build --no-cache` i restart działającego kontenera), `doctor` (wersje z obrazu), `folder add|remove` (generuje `compose.override.yaml` w folderze konfiguracji i uruchamia działający kontener ponownie), `autostart on|off` (`restart: always`/`"no"` w override; Docker: sprawdza `docker.service` i pokazuje polecenie; Podman: `systemctl --user enable podman-restart.service`, bez linger), `uninstall` (kontener, obraz, override; o dane pyta osobno). Wykrywanie silnika (Docker, Podman, `docker` z podman-docker liczony jako Podman, wybór przez `DLAD_ENGINE`) i trybu bez roota (`docker info` SecurityOptions z `rootless`, `podman info` `.Host.Security.Rootless`); Podman z rootem i uruchomienie przez sudo są odrzucane. Testy `tests/test_compose.py` (23) na atrapach `docker`/`podman`.
+- Odchylenia od specyfikacji i dlaczego:
+  - Poza folderem danych i bibliotekami montowany jest też folder konfiguracji `~/.config/dlad` **tylko do odczytu**, bo `app/config.py` czyta stamtąd `config.toml` (biblioteka, lista folderów).
+  - Dodatkowy plik `packaging/Containerfile.dockerignore` (spoza listy zadania): kontekst budowania to cały projekt, a obraz potrzebuje tylko `app/` i `pyproject.toml` (bez `.venv`, `.git`). Docker czyta go obok Containerfile; czy Podman/Buildah też — niesprawdzone, bez niego budowanie i tak działa, tylko wolniej.
+  - Silnik i autostart zapisane w `config.toml` jako dodatkowe klucze `container_engine` i `container_restart` (aplikacja wkłada je do `Config.extra` i ignoruje); kontrakt bez zmian.
+  - Folder z listy, którego nie ma (odłączony pendrive), jest pomijany w override z ostrzeżeniem, żeby kontener w ogóle wstał.
+  - W `dlad` wydzielona wspólna funkcja `ask_install_settings` (pytania o bibliotekę i kontakt MusicBrainz) i `open_app`; zachowanie trybu natywnego bez zmian (testy T07 zielone). `install container` wyłącza usługę natywną `dlad.service`, jeśli jest zainstalowana, żeby nie zajmowała portu.
+  - Zmieniony test T07 `test_install_container_not_available_yet` (sekcja `# == T23 ==` w `tests/test_dlad_script.py`), bo tryb kontenerowy już działa: teraz sprawdza komunikat o braku Dockera i Podmana.
+- Otwarte sprawy / potrzeby od innych zadań:
+  - T22: w kontenerze `pip install --target pylib/...` musi używać `sys.executable -m pip` (pip jest w obrazie, `PIP_NO_CACHE_DIR=1`, system plików obrazu tylko do odczytu, zapis tylko w folderze danych).
+  - T25: README — instalacja w kontenerze, `DLAD_ENGINE`, `loginctl enable-linger` dla startu bez logowania, Podman z `docker-compose` wymaga `podman.socket`.
+  - Na dystrybucjach z SELinux (Fedora) montowania mogą wymagać etykiet `:z`; na Archu nie dotyczy, nie dodane (opcja zmienia etykiety plików na hoście).
+- Jak sprawdzić ręcznie: `TESTY_RECZNE.md` → „Tryb kontenerowy (T23)” (Docker z rootem, Docker bez roota, Podman bez roota). Obraz nie był budowany ani uruchamiany w trakcie zadania.
