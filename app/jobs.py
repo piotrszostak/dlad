@@ -1371,8 +1371,7 @@ class JobManager:
 
     @staticmethod
     def _replaygain(files: list[str], spec: JobSpec, layout: LayoutMode) -> None:
-        results = {str(f): replaygain.measure_track(f) for f in files}
-        album = replaygain.measure_album(list(files)) if layout is LayoutMode.ALBUM else None
+        results, album = replaygain.measure(list(files), album=layout is LayoutMode.ALBUM)
         replaygain.apply(list(files), results, spec.format, layout, album=album)
 
     def _merged_titles(self, job_id: str, titles: dict[str, str]) -> dict[str, str]:

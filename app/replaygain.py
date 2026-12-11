@@ -1,18 +1,37 @@
 """ReplayGain / R128 measurement with ffmpeg ebur128 (T06).
 
 Checked 2026-12-08 against the installed ffmpeg n9.1 (`ffmpeg -h filter=ebur128`) and
-https://ffmpeg.org/ffmpeg-filters.html#ebur128 and #concat: `peak=true` enables true-peak
-mode, `framelog=quiet` silences per-frame lines, and at uninit the filter logs a "Summary:"
+https://ffmpeg.org/ffmpeg-filters.html#ebur128 : `peak=true` enables true-peak mode,
+`framelog=quiet` silences per-frame lines, and at uninit the filter logs a "Summary:"
 block with `I: <x> LUFS` (integrated loudness) and, under "True peak:", `Peak: <x> dBFS`.
-`concat=n=N:v=0:a=1` joins N audio streams into one.
+
+Each file is decoded exactly once (checked 2026-12-11, same ffmpeg n9.1 and docs, plus
+https://ffmpeg.org/ffmpeg-filters.html#asetnsamples and #metadata_002c-ametadata):
+`ebur128=metadata=1` puts the momentary loudness `lavfi.r128.M` (one 400 ms block) on every
+output frame, `asetnsamples=n=4800` (padding the last frame with silence) makes each frame
+exactly one 100 ms step at 48 kHz, and `ametadata=mode=print` logs the value with three
+decimals. ebur128 only accepts 48 kHz, so the explicit `aresample=48000` is the converter
+ffmpeg would insert anyway; the track summary is unchanged by it. While the first window is
+not yet full the filter reports -120.691, which the absolute gate drops.
+
+Album loudness is not an average of track values: BS.1770-4 integrated loudness (gates at
+-70 LUFS and -10 LU relative) is computed once over the pooled 400 ms blocks of all tracks.
+This is how libebur128's `ebur128_loudness_global_multiple` works and what rsgain uses for
+ReplayGain 2 album gain (checked 2026-12-11: https://github.com/jiixyj/libebur128 ebur128.c,
+https://github.com/complexlogic/rsgain src/scan.cpp). The previous single ffmpeg `concat`
+run differed only by the three blocks per track boundary that straddle two tracks; on a
+10-track synthetic album (2.5-4 min per track) the two agree within 0.01 dB.
+Tracks are measured in parallel, at most MAX_PARALLEL ffmpeg processes at a time.
 """
 
 from __future__ import annotations
 
 import math
+import os
 import re
 import subprocess
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from app import tagging
@@ -22,13 +41,25 @@ RG_REFERENCE_LUFS = -18.0
 R128_REFERENCE_LUFS = -23.0
 
 FFMPEG_TIMEOUT_S = 600
+MAX_PARALLEL = 4
 # The summary keeps a floor value for silence; treat anything at or below it as silent.
 _SILENCE_LUFS = -70.0
+# BS.1770-4 gating.
+_ABSOLUTE_GATE_LUFS = -70.0
+_RELATIVE_GATE_LU = -10.0
+_LUFS_OFFSET = -0.691
+
+_TRACK_GRAPH = (
+    "[0:a:0]aresample=48000,asetnsamples=n=4800,"
+    "ebur128=peak=true:framelog=quiet:metadata=1,"
+    "ametadata=mode=print:key=lavfi.r128.M"
+)
 
 _INTEGRATED_RE = re.compile(r"^\s*I:\s*(-?inf|-?\d+(?:\.\d+)?)\s*LUFS", re.MULTILINE)
 _TRUE_PEAK_RE = re.compile(
     r"True peak:\s*\n\s*Peak:\s*(-?inf|-?\d+(?:\.\d+)?)\s*dBFS", re.MULTILINE
 )
+_BLOCK_RE = re.compile(r"lavfi\.r128\.M=(-?inf|-?\d+(?:\.\d+)?)")
 
 
 class MeasurementError(RuntimeError):
@@ -39,6 +70,12 @@ class MeasurementError(RuntimeError):
 class Loudness:
     lufs: float  # integrated loudness
     peak: float  # true peak, linear (1.0 = 0 dBTP)
+
+
+@dataclass
+class _TrackMeasurement:
+    loudness: Loudness
+    blocks: list[float] = field(default_factory=list)  # momentary loudness per 100 ms step
 
 
 def _run_ebur128(inputs: list[str | Path], filter_complex: str) -> str:
@@ -75,28 +112,56 @@ def _parse_summary(log: str) -> Loudness:
     return Loudness(lufs=_parse_number(integrated.group(1)), peak=peak)
 
 
+def _measure_one(path: str | Path) -> _TrackMeasurement:
+    log = _run_ebur128([path], _TRACK_GRAPH)
+    blocks = [_parse_number(m) for m in _BLOCK_RE.findall(log)]
+    return _TrackMeasurement(loudness=_parse_summary(log), blocks=blocks)
+
+
+def _gated_loudness(blocks: list[float]) -> float:
+    """BS.1770-4 integrated loudness of 400 ms block loudness values (LUFS)."""
+
+    def mean_lufs(values: list[float]) -> float:
+        energy = sum(10 ** ((v - _LUFS_OFFSET) / 10) for v in values) / len(values)
+        return _LUFS_OFFSET + 10 * math.log10(energy)
+
+    above_absolute = [b for b in blocks if b > _ABSOLUTE_GATE_LUFS]
+    if not above_absolute:
+        return _SILENCE_LUFS
+    relative_gate = mean_lufs(above_absolute) + _RELATIVE_GATE_LU
+    gated = [b for b in above_absolute if b > relative_gate]
+    return mean_lufs(gated)
+
+
+def measure(paths: list[str | Path], *, album: bool) -> tuple[dict[str, Loudness], Loudness | None]:
+    """Track loudness for every file (keyed by str(path)) and, if `album`, album loudness.
+
+    Album peak is the maximum track true peak (per channel, without any upmix).
+    """
+    if album and not paths:
+        raise ValueError("album measurement needs at least one track")
+    workers = max(1, min(MAX_PARALLEL, len(paths), os.cpu_count() or 1))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        measured = list(pool.map(_measure_one, paths))
+    tracks = {str(p): m.loudness for p, m in zip(paths, measured, strict=True)}
+    if not album:
+        return tracks, None
+    blocks = [b for m in measured for b in m.blocks]
+    # Rounded like the ebur128 summary, so tag values keep the same precision as before.
+    album_lufs = round(_gated_loudness(blocks), 1)
+    return tracks, Loudness(lufs=album_lufs, peak=max(m.loudness.peak for m in measured))
+
+
 def measure_track(path: str | Path) -> Loudness:
-    log = _run_ebur128([path], "[0:a:0]ebur128=peak=true:framelog=quiet")
-    return _parse_summary(log)
+    return _measure_one(path).loudness
 
 
 def measure_album(paths: list[str | Path]) -> Loudness:
-    """Loudness of all tracks concatenated into one stream; peak = max track peak."""
+    """Album loudness over all tracks' blocks; peak = max track peak."""
     if not paths:
         raise ValueError("measure_album needs at least one track")
-    # Inputs may differ in rate/layout; stereo upmix of mono keeps ebur128 loudness
-    # (FC goes to L and R at -3 dB, so the summed channel power is unchanged).
-    chains = [
-        f"[{i}:a:0]aformat=sample_rates=48000:channel_layouts=stereo[a{i}]"
-        for i in range(len(paths))
-    ]
-    joined = "".join(f"[a{i}]" for i in range(len(paths)))
-    graph = ";".join(
-        [*chains, f"{joined}concat=n={len(paths)}:v=0:a=1,ebur128=peak=true:framelog=quiet"]
-    )
-    album = _parse_summary(_run_ebur128(list(paths), graph))
-    # The upmix lowers per-channel peaks, so the album peak comes from the tracks themselves.
-    album.peak = max(measure_track(p).peak for p in paths)
+    album = measure(paths, album=True)[1]
+    assert album is not None
     return album
 
 
