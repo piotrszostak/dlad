@@ -942,6 +942,411 @@ def _pick_cover(cands: list[CoverCandidate]) -> str | None:
 # == T18: cover sources ==
 
 # == T19: chapters, sponsorblock ==
+# Album in one video: when the pasted video has chapters that look like songs, every chapter
+# becomes a track (origin CHAPTER, key "<video_id>#c<n>", n counted from 1) of an album built
+# from the video; Deezer and MusicBrainz then run as for a YT Music album.
+# SponsorBlock: the segments of the pasted video are looked up through fetch.py (hash-prefix
+# API, the same request yt-dlp sends) and the seconds to cut are shown per track; tracks get
+# `sponsorblock_cut_s` only while SponsorBlock is on, so MusicBrainz compares cut lengths.
+# The data lives in sources[YOUTUBE]: "chapters" (album summary) and "sponsorblock"
+# ({"enabled", "categories", "status", "segments", "cuts", "total_s"}).
+#
+# This section has no call sites in the T14 code, so it rebinds module-level functions
+# defined above it (later callers look them up by name at run time): `_stage_video` (chapter
+# albums branch off after the full extraction), `_track_summary` / `_track_from_summary`
+# (chapter fields survive a restart) and `_remember` (a restored chapter preview gets its
+# album state back). See progress/T19.md.
+#
+# SponsorBlock API checked on 2026-12-10: https://wiki.sponsor.ajay.app/w/API_Docs
+# (GET /api/skipSegments/<sha256 prefix>?service=&categories=&actionTypes=, answer: list of
+# {videoID, segments: [{segment: [start, end], category, actionType, videoDuration}]}) and
+# yt-dlp 2026.12.06 postprocessor/sponsorblock.py (same request, 4 hash characters,
+# segments of a video with a different length are ignored).
+
+CHAPTERS_MIN = 3  # fewer chapters: an ordinary video (intro / song / outro)
+CHAPTER_ALBUM_MIN_S = 360.0
+CHAPTER_MIN_AVG_S = 60.0
+SPONSORBLOCK_API = "https://sponsor.ajay.app/api/skipSegments/"
+SPONSORBLOCK_DEFAULT = ("music_offtopic",)
+SPONSORBLOCK_NOT_CUT = frozenset({"chapter", "poi_highlight"})
+_CHAPTER_NUMBER_RE = re.compile(r"^\s*(?:track\s*)?(\d{1,3})\s*(?:[.):\-–—]\s*|\s+)(\S.*)$", re.I)
+_ALBUM_NOISE_RE = re.compile(
+    r"\s*[\(\[][^\)\]]*\b(?:full\s+(?:album|ep)|album\s+completo|ca[łl]y\s+album|"
+    r"pe[łl]ny\s+album|official\s+audio)\b[^\)\]]*[\)\]]|\s+[-–—|]?\s*full\s+(?:album|ep)\s*$",
+    re.IGNORECASE,
+)
+
+
+def album_chapters(info: dict) -> list[dict] | None:
+    """Chapters of a video that looks like a whole album, else None."""
+    raw = info.get("chapters")
+    if not isinstance(raw, list) or len(raw) < CHAPTERS_MIN:
+        return None
+    chapters: list[dict] = []
+    for ch in raw:
+        if not isinstance(ch, dict):
+            return None
+        start, end = ch.get("start_time"), ch.get("end_time")
+        if not isinstance(start, int | float) or not isinstance(end, int | float) or end <= start:
+            return None
+        chapters.append(
+            {"start": float(start), "end": float(end), "title": str(ch.get("title") or "")}
+        )
+    total = chapters[-1]["end"] - chapters[0]["start"]
+    if total < CHAPTER_ALBUM_MIN_S or total / len(chapters) < CHAPTER_MIN_AVG_S:
+        return None
+    return chapters
+
+
+def chapter_titles(titles: list[str]) -> list[tuple[str, str]]:
+    """(artist, title) per chapter; artist "" = the album artist.
+
+    "01. Title" numbering is dropped when every chapter is numbered in order (so "99 Problems"
+    alone keeps its number); "Artist - Title" is split when every chapter has that shape.
+    """
+    clean = [t.strip() for t in titles]
+    numbered = [_CHAPTER_NUMBER_RE.match(t) for t in clean]
+    if clean and all(numbered):
+        numbers = [int(m.group(1)) for m in numbered if m]
+        if numbers == list(range(numbers[0], numbers[0] + len(numbers))):
+            clean = [m.group(2).strip() for m in numbered if m]
+    dashed = [_DASH_TITLE_RE.match(t) for t in clean]
+    if clean and all(dashed):
+        return [(m.group(1), m.group(2)) for m in dashed if m]
+    return [("", t or f"Rozdział {i}") for i, t in enumerate(clean, 1)]
+
+
+def album_title(title: str) -> str:
+    """Video title without "(Full Album)" style noise."""
+    return _ALBUM_NOISE_RE.sub("", title).strip() or title.strip()
+
+
+def chapter_release(info: dict, video_id: str, chapters: list[dict]) -> ReleaseMeta:
+    """Album from a video with chapters: one CHAPTER track per chapter."""
+    artist, title = _artist_title(info)
+    year = info.get("release_year")
+    parsed = chapter_titles([ch["title"] for ch in chapters])
+    tracks = [
+        TrackMeta(
+            key=f"{video_id}#c{i}",
+            video_id=video_id,
+            chapter_index=i,
+            title=t_title,
+            artist=t_artist or artist,
+            duration_s=round(ch["end"] - ch["start"], 3),
+            track_number=i,
+            disc_number=None,
+            origin=AudioOrigin.CHAPTER,
+            chapter_start_s=ch["start"],
+            chapter_end_s=ch["end"],
+        )
+        for i, (ch, (t_artist, t_title)) in enumerate(zip(chapters, parsed, strict=True), 1)
+    ]
+    return ReleaseMeta(
+        album=album_title(title),
+        album_artist=artist,
+        release_year=year if isinstance(year, int) and 1000 < year < 3000 else None,
+        total_tracks=len(tracks),
+        total_discs=1,
+        compilation=False,
+        mb_release_id=None,
+        mb_release_group_id=None,
+        tracks=tracks,
+    )
+
+
+def merge_ranges(ranges: list[list[float]] | list[tuple[float, float]]) -> list[list[float]]:
+    """Sorted, non-overlapping [start, end] ranges."""
+    out: list[list[float]] = []
+    for start, end in sorted((float(s), float(e)) for s, e in ranges if e > s):
+        if out and start <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], end)
+        else:
+            out.append([start, end])
+    return out
+
+
+def cut_within(ranges: list[list[float]], start: float, end: float) -> float:
+    """Seconds of `ranges` (merged) that fall inside [start, end]."""
+    return round(sum(max(0.0, min(e, end) - max(s, start)) for s, e in ranges), 3)
+
+
+def sponsorblock_defaults() -> tuple[list[str], bool]:
+    """Categories to cut and whether SponsorBlock is on for a new download (settings)."""
+    try:
+        categories = list(settings_mod.get_settings().get("sponsorblock_categories") or [])
+        enabled = settings_mod.resolve_job_options(None)["sponsorblock"] is not None
+    except Exception:  # broken settings must not break the preview
+        log.exception("Reading SponsorBlock settings failed")
+        categories, enabled = [], True
+    categories = [c for c in categories if c not in SPONSORBLOCK_NOT_CUT]
+    return categories or list(SPONSORBLOCK_DEFAULT), enabled
+
+
+async def sponsor_segments(
+    video_id: str, duration: float | None, categories: list[str]
+) -> list[list[float]] | None:
+    """Merged segments to cut from a video; None when SponsorBlock could not be asked."""
+    import hashlib
+    import json
+
+    prefix = hashlib.sha256(video_id.encode("ascii", "replace")).hexdigest()[:4]
+    params = {
+        "service": "YouTube",
+        "categories": json.dumps(sorted(categories)),
+        "actionTypes": json.dumps(["skip"]),
+    }
+    try:
+        data = await fetch.get_json(SPONSORBLOCK_API + prefix, params=params, kind="search")
+    except fetch.FetchError as exc:
+        if exc.status == 404:  # the API answers 404 when it has no segments
+            return []
+        log.warning("SponsorBlock lookup for %s failed: %s", video_id, exc.message_pl)
+        return None
+    except Exception:
+        log.exception("SponsorBlock lookup for %s failed", video_id)
+        return None
+    found: list[list[float]] = []
+    for item in data if isinstance(data, list) else []:
+        if not isinstance(item, dict) or item.get("videoID") != video_id:
+            continue
+        for seg in item.get("segments") or []:
+            if not isinstance(seg, dict) or seg.get("category") not in categories:
+                continue
+            if seg.get("actionType", "skip") != "skip":
+                continue
+            span = seg.get("segment")
+            if not (isinstance(span, list) and len(span) == 2):
+                continue
+            if not all(isinstance(v, int | float) for v in span):
+                continue
+            start, end = float(span[0]), float(span[1])
+            known = seg.get("videoDuration")
+            if duration and isinstance(known, int | float) and known and abs(known - duration) > 5:
+                continue  # submitted for another version of the video (yt-dlp does the same)
+            if start <= 1:
+                start = 0.0
+            if duration:
+                end = duration if duration - end <= 1 else min(end, duration)
+            found.append([start, end])
+    return merge_ranges(found)
+
+
+def _sb_state(ctx: _Ctx) -> dict | None:
+    data = ctx.preview.sources.get(Source.YOUTUBE)
+    sb = data.get("sponsorblock") if isinstance(data, dict) else None
+    return sb if isinstance(sb, dict) else None
+
+
+def _video_tracks(ctx: _Ctx) -> list[TrackMeta]:
+    """Tracks whose audio is the pasted video (the video itself or its chapters)."""
+    out = [ctx.video_track] if ctx.video_track is not None else []
+    if ctx.yt is not None:
+        out += [t for t in ctx.yt.tracks if t.origin is AudioOrigin.CHAPTER]
+    return out
+
+
+def apply_sponsorblock(ctx: _Ctx) -> None:
+    """Seconds to cut per track (shown always, applied to tracks only when enabled)."""
+    sb = _sb_state(ctx)
+    if sb is None:
+        return
+    ranges = merge_ranges(sb.get("segments") or [])
+    cuts: dict[str, float] = {}
+    for t in _video_tracks(ctx):
+        if t.origin is AudioOrigin.CHAPTER:
+            cut = cut_within(ranges, t.chapter_start_s or 0.0, t.chapter_end_s or 0.0)
+        else:
+            cut = cut_within(ranges, 0.0, float("inf"))
+        cuts[t.key] = cut
+        t.sponsorblock_cut_s = cut if sb.get("enabled") else 0.0
+    sb["cuts"] = cuts
+    sb["total_s"] = cut_within(ranges, 0.0, float("inf"))
+    youtube = ctx.preview.sources.get(Source.YOUTUBE)
+    if isinstance(youtube, dict) and ctx.video_track is not None and "track" in youtube:
+        youtube["track"] = _track_summary(ctx.video_track)
+
+
+def _store_segments(ctx: _Ctx, segments: list[list[float]] | None) -> None:
+    sb = _sb_state(ctx)
+    if sb is None:
+        return
+    sb["status"] = "error" if segments is None else "ok"
+    sb["segments"] = segments or []
+    apply_sponsorblock(ctx)
+
+
+def _use_chapters(ctx: _Ctx, release: ReleaseMeta) -> None:
+    """Show the chapter album (call under ctx.lock); Deezer and MusicBrainz follow."""
+    ctx.yt = ctx.official_release = release
+    ctx.official_track = None
+    ctx.audio_reasons = None
+    ctx.version = "official"
+    ctx.preview.source_status.pop(Source.YTMUSIC, None)
+    ctx.preview.match = MatchResult("pending", Source.YTMUSIC, [], [])
+
+
+async def set_sponsorblock(preview_id: str, enabled: bool) -> Preview:
+    """Turn SponsorBlock on or off for one preview (switch in "Szczegóły").
+
+    Raises PreviewNotFound and PreviewError (preview without audio from a video).
+    """
+    ctx = await _ctx_for(preview_id)
+    async with ctx.lock:
+        sb = _sb_state(ctx)
+        if sb is None:
+            raise PreviewError("SponsorBlock działa tylko dla dźwięku z filmu.")
+        sb["enabled"] = bool(enabled)
+        apply_sponsorblock(ctx)
+        await _refresh(ctx)
+        return ctx.preview
+
+
+async def _stage_video(ctx: _Ctx) -> None:  # noqa: F811 - T19 version of the T14 stage
+    p = ctx.preview
+    result = await pool.get_pool().run(
+        "extract_full",
+        {
+            "url": ctx.link.url,
+            "cookiefile": _cookiefile(),
+            "cache_dir": str(get_config().cache_dir),
+        },
+        job_id=f"preview-{p.id}",
+        on_event=_ignore_event,
+    )
+    if "error" in result:
+        async with ctx.lock:
+            p.sources[Source.YOUTUBE] = {"error": _error_message(result)}
+            _fail_pending(ctx, _error_message(result))
+            await _refresh(ctx)
+        return
+    info = result.get("info") or {}
+    video_id = str(info.get("id") or ctx.link.video_id or "")
+    artist, title = _artist_title(info)
+    duration = _duration(info.get("duration"))
+    video_track = TrackMeta(
+        key=video_id,
+        video_id=video_id,
+        chapter_index=None,
+        title=title,
+        artist=artist,
+        duration_s=duration,
+        track_number=None,
+        disc_number=None,
+        origin=AudioOrigin.VIDEO,
+    )
+    chapters = album_chapters(info)
+    categories, enabled = sponsorblock_defaults()
+    lookup = asyncio.ensure_future(sponsor_segments(video_id, duration, categories))
+    segments = await lookup if chapters else None  # cut lengths go to MusicBrainz
+    async with ctx.lock:
+        ctx.video_track = video_track
+        p.full_info_path = result.get("info_path")
+        p.full_info_fetched_at = result.get("fetched_at")
+        p.source_status[Source.YOUTUBE] = "ok"
+        p.sources[Source.YOUTUBE] = {
+            "title": info.get("title"),
+            "uploader": info.get("uploader"),
+            "track": _track_summary(video_track),
+            "sponsorblock": {
+                "enabled": enabled,
+                "categories": categories,
+                "status": "pending",
+                "segments": [],
+                "cuts": {},
+                "total_s": 0.0,
+            },
+        }
+        thumb = info.get("thumbnail")
+        if isinstance(thumb, str) and _THUMB_HOST_RE.match(urlsplit(thumb).hostname or ""):
+            _add_cover(ctx, thumb, Source.YOUTUBE)
+        if chapters:
+            release = chapter_release(info, video_id, chapters)
+            p.sources[Source.YOUTUBE]["chapters"] = _summary(release)
+            _use_chapters(ctx, release)
+            _store_segments(ctx, segments)
+            _start_enrich(ctx)
+        await _refresh(ctx)
+    if chapters:
+        return
+
+    (track, release, match), segments = await asyncio.gather(
+        ytmusic.find_official(artist, title, duration, original_title=str(info.get("title") or "")),
+        lookup,
+    )
+    async with ctx.lock:
+        _store_segments(ctx, segments)
+        p.match = match
+        if track is None:
+            p.source_status[Source.YTMUSIC] = "empty"
+            p.sources[Source.YTMUSIC] = {"reasons": list(match.reasons)}
+        else:
+            if track.video_id != video_id:
+                track.original_video_id = video_id
+            track.key = video_id
+            ctx.official_track = track
+            ctx.official_release = release
+            p.source_status[Source.YTMUSIC] = "ok"
+            summary = _summary(release) if release is not None else {}
+            summary["track"] = _track_summary(track)
+            p.sources[Source.YTMUSIC] = summary
+            if match.status == "confident":
+                _set_version(ctx, {video_id: "official"})
+            else:
+                ctx.audio_reasons = list(match.reasons)
+        await _refresh(ctx)
+
+
+_t14_track_summary = _track_summary
+_t14_track_from_summary = _track_from_summary
+_t14_remember = _remember
+
+
+def _track_summary(t: TrackMeta) -> dict:  # noqa: F811 - T19 adds chapter fields
+    out = _t14_track_summary(t)
+    if t.chapter_index is not None:
+        out["chapter_index"] = t.chapter_index
+        out["chapter_start_s"] = t.chapter_start_s
+        out["chapter_end_s"] = t.chapter_end_s
+    if t.sponsorblock_cut_s:
+        out["sponsorblock_cut_s"] = t.sponsorblock_cut_s
+    return out
+
+
+def _track_from_summary(d: dict) -> TrackMeta:  # noqa: F811 - T19 restores chapter fields
+    t = _t14_track_from_summary(d)
+    if isinstance(d.get("chapter_index"), int):
+        t.chapter_index = d["chapter_index"]
+        t.chapter_start_s = d.get("chapter_start_s")
+        t.chapter_end_s = d.get("chapter_end_s")
+    cut = d.get("sponsorblock_cut_s")
+    t.sponsorblock_cut_s = float(cut) if isinstance(cut, int | float) else 0.0
+    return t
+
+
+def _remember(ctx: _Ctx) -> None:  # noqa: F811 - T19 restores chapter albums
+    _t14_remember(ctx)
+    p = ctx.preview
+    youtube = p.sources.get(Source.YOUTUBE)
+    chapters = youtube.get("chapters") if isinstance(youtube, dict) else None
+    if ctx.yt is not None or not isinstance(chapters, dict):
+        return
+    if not any(t.origin is AudioOrigin.CHAPTER for t in p.tracks):
+        return
+    release = _release_from_summary(chapters)
+    if release is None:
+        return
+    ctx.yt = ctx.official_release = release
+    ctx.official_track = None
+    ctx.audio_reasons = None
+    ctx.version = "official"
+    ctx.deezer = _release_from_summary(p.sources.get(Source.DEEZER))
+    ctx.mb = _release_from_summary(p.sources.get(Source.MUSICBRAINZ))
+    ctx.deezer_ref = (p.sources.get(Source.DEEZER) or {}).get("ref")
+    apply_sponsorblock(ctx)
+
+
+# == end T19 ==
 
 
 # --------------------------------------------------------------------------- recompute
