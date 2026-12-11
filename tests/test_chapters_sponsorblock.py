@@ -344,3 +344,44 @@ async def test_set_sponsorblock_needs_video(world: World) -> None:  # noqa: F811
     p = await settled()  # YT Music album
     with pytest.raises(pv.PreviewError):
         await pv.set_sponsorblock(p.id, True)
+
+
+# ---------------------------------------------------------------- album artist (2026-12-11)
+
+
+def test_chapter_release_album_by_artist_in_title() -> None:
+    # Real case: "MIEJSKI BLEND TAPE by MARKSIOBIT" on channel DziadziorTV.
+    info = {
+        "title": "MIEJSKI BLEND TAPE by MARKSIOBIT",
+        "uploader": "DziadziorTV",
+        "tags": ["donguralesko", "marksiobit", "blend tape"],
+    }
+    chapters = pv.album_chapters({"chapters": _chapters("1. RAPNAPAD", "2. POURVILLE", "3. CZAS")})
+    assert chapters is not None
+    rel = pv.chapter_release(info, VIDEO_ID, chapters)
+    assert (rel.album, rel.album_artist) == ("MIEJSKI BLEND TAPE", "MARKSIOBIT")
+    assert {t.artist for t in rel.tracks} == {"MARKSIOBIT"}
+
+
+def test_chapter_release_by_in_title_needs_tag_or_description() -> None:
+    # "Stand by Me" must not become album "Stand" by "Me".
+    info = {"title": "Stand by Me (Full Album)", "uploader": "Oldies Channel", "tags": ["oldies"]}
+    chapters = pv.album_chapters({"chapters": _chapters("a", "b", "c")})
+    assert chapters is not None
+    rel = pv.chapter_release(info, VIDEO_ID, chapters)
+    assert (rel.album, rel.album_artist) == ("Stand by Me", "Oldies Channel")
+    described = {**info, "title": "Night Drive by Kavinsky", "tags": [], "description": "@Kavinsky"}
+    rel = pv.chapter_release(described, VIDEO_ID, chapters)
+    assert (rel.album, rel.album_artist) == ("Night Drive", "Kavinsky")
+
+
+async def test_album_artist_edit_moves_track_artists(world: World, segments: list) -> None:  # noqa: F811
+    world.pool.results["extract_full"] = _chapter_video()
+    world.deezer_found = False
+    p = await settled(VIDEO_URL)
+    old = p.release.album_artist
+    assert {t.artist for t in p.tracks} == {old}
+    release = {"album": p.release.album, "album_artist": "donGURALesko", "release_year": None}
+    p = await pv.patch_preview(p.id, {"release": release})
+    assert p.release.album_artist == "donGURALesko"
+    assert {t.artist for t in p.tracks} == {"donGURALesko"}

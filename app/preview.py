@@ -54,7 +54,7 @@ import logging
 import re
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -1135,9 +1135,44 @@ def album_title(title: str) -> str:
     return _ALBUM_NOISE_RE.sub("", title).strip() or title.strip()
 
 
+_BY_TITLE_RE = re.compile(r"^\s*(.+?)\s+by\s+(.+?)\s*$", re.IGNORECASE)
+_MIN_BY_ARTIST_LEN = 3
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\W+", "", text.casefold())
+
+
+def _album_by_artist(info: dict, title: str) -> tuple[str, str] | None:
+    """("Album", "Artist") from a title "Album by Artist" (user decision 2026-12-11).
+
+    Only when the artist also appears in the video tags or description, so that a title
+    like "Stand by Me" is not split.
+    """
+    m = _BY_TITLE_RE.match(album_title(title))
+    if not m:
+        return None
+    album, artist = m.group(1).strip(), m.group(2).strip()
+    key = _squash(artist)
+    if len(key) < _MIN_BY_ARTIST_LEN:
+        return None
+    tags = {_squash(str(t)) for t in info.get("tags") or []}
+    words = {_squash(w) for w in str(info.get("description") or "").split()}
+    return (album, artist) if key in tags or key in words else None
+
+
 def chapter_release(info: dict, video_id: str, chapters: list[dict]) -> ReleaseMeta:
-    """Album from a video with chapters: one CHAPTER track per chapter."""
+    """Album from a video with chapters: one CHAPTER track per chapter.
+
+    Artist: video artist fields, "Artist - Album" title, "Album by Artist" title, else the
+    channel.
+    """
     artist, title = _artist_title(info)
+    raw_title = str(info.get("title") or "")
+    if title == raw_title and not (info.get("artists") or info.get("artist")):
+        by = _album_by_artist(info, raw_title)
+        if by is not None:
+            title, artist = by
     year = info.get("release_year")
     parsed = chapter_titles([ch["title"] for ch in chapters])
     tracks = [
@@ -1348,6 +1383,13 @@ def _rebuild(ctx: _Ctx) -> None:
             if rel is not None:
                 setattr(merged, name, getattr(rel, name))
         for name, value in ctx.release_patch.items():
+            if name == "album_artist" and value != merged.album_artist:
+                # Tracks credited to the album artist follow a manual change of it (user
+                # decision 2026-12-11); guests and other artists stay.
+                merged.tracks = [
+                    replace(t, artist=value) if t.artist == merged.album_artist else t
+                    for t in merged.tracks
+                ]
             setattr(merged, name, value)
         tracks = merged.tracks
         if ctx.link.kind is LinkKind.VIDEO and ctx.official_track is not None:
