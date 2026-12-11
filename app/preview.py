@@ -224,13 +224,35 @@ def _default_options() -> dict:
 
 def _remember(ctx: _Ctx) -> None:
     _ctxs[ctx.preview.id] = ctx
-    if len(_ctxs) <= MAX_IN_MEMORY:
+    if len(_ctxs) > MAX_IN_MEMORY:
+        for pid, old in sorted(_ctxs.items(), key=lambda kv: kv[1].preview.created_at):
+            if len(_ctxs) <= MAX_IN_MEMORY:
+                break
+            if old.settled.is_set() and pid != ctx.preview.id:
+                del _ctxs[pid]
+    _restore_chapter_album(ctx)
+
+
+def _restore_chapter_album(ctx: _Ctx) -> None:
+    """A restored chapter preview (T19) gets its album state back."""
+    p = ctx.preview
+    youtube = p.sources.get(Source.YOUTUBE)
+    chapters = youtube.get("chapters") if isinstance(youtube, dict) else None
+    if ctx.yt is not None or not isinstance(chapters, dict):
         return
-    for pid, old in sorted(_ctxs.items(), key=lambda kv: kv[1].preview.created_at):
-        if len(_ctxs) <= MAX_IN_MEMORY:
-            break
-        if old.settled.is_set() and pid != ctx.preview.id:
-            del _ctxs[pid]
+    if not any(t.origin is AudioOrigin.CHAPTER for t in p.tracks):
+        return
+    release = _release_from_summary(chapters)
+    if release is None:
+        return
+    ctx.yt = ctx.official_release = release
+    ctx.official_track = None
+    ctx.audio_reasons = None
+    ctx.version = "official"
+    ctx.deezer = _release_from_summary(p.sources.get(Source.DEEZER))
+    ctx.mb = _release_from_summary(p.sources.get(Source.MUSICBRAINZ))
+    ctx.deezer_ref = (p.sources.get(Source.DEEZER) or {}).get("ref")
+    apply_sponsorblock(ctx)
 
 
 def _spawn(ctx: _Ctx, coro: Any) -> None:
@@ -257,6 +279,13 @@ def _track_summary(t: TrackMeta) -> dict:
         out["origin"] = t.origin.value
     if t.original_video_id:
         out["original_video_id"] = t.original_video_id
+    # T19: chapter and SponsorBlock fields survive a restart
+    if t.chapter_index is not None:
+        out["chapter_index"] = t.chapter_index
+        out["chapter_start_s"] = t.chapter_start_s
+        out["chapter_end_s"] = t.chapter_end_s
+    if t.sponsorblock_cut_s:
+        out["sponsorblock_cut_s"] = t.sponsorblock_cut_s
     return out
 
 
@@ -276,7 +305,7 @@ def _summary(rel: ReleaseMeta, ref: str | None = None) -> dict:
 
 
 def _track_from_summary(d: dict) -> TrackMeta:
-    return TrackMeta(
+    t = TrackMeta(
         key=d.get("key") or "",
         video_id=d.get("video_id") or "",
         chapter_index=None,
@@ -289,6 +318,14 @@ def _track_from_summary(d: dict) -> TrackMeta:
         origin=AudioOrigin(d.get("origin") or AudioOrigin.OFFICIAL),
         original_video_id=d.get("original_video_id"),
     )
+    # T19: chapter and SponsorBlock fields
+    if isinstance(d.get("chapter_index"), int):
+        t.chapter_index = d["chapter_index"]
+        t.chapter_start_s = d.get("chapter_start_s")
+        t.chapter_end_s = d.get("chapter_end_s")
+    cut = d.get("sponsorblock_cut_s")
+    t.sponsorblock_cut_s = float(cut) if isinstance(cut, int | float) else 0.0
+    return t
 
 
 def _release_from_summary(d: dict | None) -> ReleaseMeta | None:
@@ -631,6 +668,10 @@ async def _stage_video(ctx: _Ctx) -> None:
         disc_number=None,
         origin=AudioOrigin.VIDEO,
     )
+    chapters = album_chapters(info)
+    categories, enabled = sponsorblock_defaults()
+    lookup = asyncio.ensure_future(sponsor_segments(video_id, duration, categories))
+    segments = await lookup if chapters else None  # cut lengths go to MusicBrainz
     async with ctx.lock:
         ctx.video_track = video_track
         p.full_info_path = result.get("info_path")
@@ -640,16 +681,34 @@ async def _stage_video(ctx: _Ctx) -> None:
             "title": info.get("title"),
             "uploader": info.get("uploader"),
             "track": _track_summary(video_track),
+            "sponsorblock": {
+                "enabled": enabled,
+                "categories": categories,
+                "status": "pending",
+                "segments": [],
+                "cuts": {},
+                "total_s": 0.0,
+            },
         }
         thumb = info.get("thumbnail")
         if isinstance(thumb, str) and _THUMB_HOST_RE.match(urlsplit(thumb).hostname or ""):
             _add_cover(ctx, thumb, Source.YOUTUBE)
+        if chapters:
+            release = chapter_release(info, video_id, chapters)
+            p.sources[Source.YOUTUBE]["chapters"] = _summary(release)
+            _use_chapters(ctx, release)
+            _store_segments(ctx, segments)
+            _start_enrich(ctx)
         await _refresh(ctx)
+    if chapters:
+        return
 
-    track, release, match = await ytmusic.find_official(
-        artist, title, duration, original_title=str(info.get("title") or "")
+    (track, release, match), segments = await asyncio.gather(
+        ytmusic.find_official(artist, title, duration, original_title=str(info.get("title") or "")),
+        lookup,
     )
     async with ctx.lock:
+        _store_segments(ctx, segments)
         p.match = match
         if track is None:
             p.source_status[Source.YTMUSIC] = "empty"
@@ -863,6 +922,18 @@ def _mb_reference(ctx: _Ctx) -> tuple[ReleaseMeta, Source]:
 
 
 async def _enrich_musicbrainz(ctx: _Ctx) -> None:
+    # T18: the cover search after the match counts as a pending cover from the start, so
+    # the low-res issue and auto_ready wait for it
+    async with ctx.lock:
+        ctx.covers_pending += 1
+        ctx.settled.clear()
+    try:
+        await _match_musicbrainz(ctx)
+    finally:
+        _spawn(ctx, _more_covers(ctx))
+
+
+async def _match_musicbrainz(ctx: _Ctx) -> None:
     p = ctx.preview
     async with ctx.lock:
         reference, fallback = _mb_reference(ctx)
@@ -921,44 +992,20 @@ def _big(c: CoverCandidate) -> bool:
 
 
 def _pick_cover(cands: list[CoverCandidate]) -> str | None:
-    """Deezer when ≥ 600 px, else the largest ≥ 600 px, else YT Music, else the largest.
+    """First cover ≥ 600 px in the cover source order from the settings, else the largest."""
+    from app import cover_sources
 
-    Only Deezer and YT Music (and the video thumbnail) are known here; T18 adds the others.
-    """
-    if not cands:
-        return None
-    big = [c for c in cands if _big(c)]
-    deezer_big = [c for c in big if c.source is Source.DEEZER]
-    if deezer_big:
-        return deezer_big[0].id
-    if big:  # the shorter side decides: a 16:9 thumbnail is cropped to a square
-        return max(big, key=lambda c: min(c.width, c.height)).id
-    ytm = [c for c in cands if c.source is Source.YTMUSIC]
-    if ytm:
-        return ytm[0].id
-    return max(cands, key=lambda c: c.width * c.height).id
+    return cover_sources.default_choice(cands, cover_sources.source_order())
 
 
 # == T18: cover sources ==
 # After the MusicBrainz match an album also gets covers from Cover Art Archive (by the
 # matched release id) and iTunes (YT Music and Deezer covers are registered above). The
-# default cover follows the cover source order from the settings. Both hooks replace
-# module-level names that the code above looks up when it runs (_enrich and
-# _register_cover), so no other section changes. The low-res issue and auto_ready wait for
-# the search: it counts as a pending cover from the start of the MusicBrainz stage.
+# default cover follows the cover source order from the settings (`_pick_cover`). The
+# search starts from `_enrich_musicbrainz` and counts as a pending cover from the start of
+# the MusicBrainz stage, so the low-res issue and auto_ready wait for it.
 
 T18_SOURCES = ("coverartarchive", "itunes")
-_enrich_musicbrainz_t14 = _enrich_musicbrainz
-
-
-async def _enrich_musicbrainz(ctx: _Ctx) -> None:  # noqa: F811 -- T18 hook, see above
-    async with ctx.lock:
-        ctx.covers_pending += 1
-        ctx.settled.clear()
-    try:
-        await _enrich_musicbrainz_t14(ctx)
-    finally:
-        _spawn(ctx, _more_covers(ctx))
 
 
 async def _more_covers(ctx: _Ctx) -> None:
@@ -983,13 +1030,6 @@ async def _more_covers(ctx: _Ctx) -> None:
         ctx.covers_pending -= 1
         _merge_covers(ctx, found or [])
         await _refresh(ctx, with_paths=False)
-
-
-def _pick_cover(cands: list[CoverCandidate]) -> str | None:  # noqa: F811 -- T18 hook
-    """First cover ≥ 600 px in the cover source order from the settings, else the largest."""
-    from app import cover_sources
-
-    return cover_sources.default_choice(cands, cover_sources.source_order())
 
 
 def _merge_covers(ctx: _Ctx, found: list[CoverCandidate], choose: str | None = None) -> None:
@@ -1026,11 +1066,10 @@ async def add_covers(
 # The data lives in sources[YOUTUBE]: "chapters" (album summary) and "sponsorblock"
 # ({"enabled", "categories", "status", "segments", "cuts", "total_s"}).
 #
-# This section has no call sites in the T14 code, so it rebinds module-level functions
-# defined above it (later callers look them up by name at run time): `_stage_video` (chapter
-# albums branch off after the full extraction), `_track_summary` / `_track_from_summary`
-# (chapter fields survive a restart) and `_remember` (a restored chapter preview gets its
-# album state back). See progress/T19.md.
+# Hooks in the code above: `_stage_video` (chapter albums branch off after the full
+# extraction), `_track_summary` / `_track_from_summary` (chapter fields survive a restart)
+# and `_remember` (a restored chapter preview gets its album state back). See
+# progress/T19.md.
 #
 # SponsorBlock API checked on 2026-12-10: https://wiki.sponsor.ajay.app/w/API_Docs
 # (GET /api/skipSegments/<sha256 prefix>?service=&categories=&actionTypes=, answer: list of
@@ -1275,150 +1314,6 @@ async def set_sponsorblock(preview_id: str, enabled: bool) -> Preview:
         apply_sponsorblock(ctx)
         await _refresh(ctx)
         return ctx.preview
-
-
-async def _stage_video(ctx: _Ctx) -> None:  # noqa: F811 - T19 version of the T14 stage
-    p = ctx.preview
-    result = await pool.get_pool().run(
-        "extract_full",
-        {
-            "url": ctx.link.url,
-            "cookiefile": _cookiefile(),
-            "cache_dir": str(get_config().cache_dir),
-        },
-        job_id=f"preview-{p.id}",
-        on_event=_ignore_event,
-    )
-    if "error" in result:
-        async with ctx.lock:
-            p.sources[Source.YOUTUBE] = {"error": _error_message(result)}
-            _fail_pending(ctx, _error_message(result))
-            await _refresh(ctx)
-        return
-    info = result.get("info") or {}
-    video_id = str(info.get("id") or ctx.link.video_id or "")
-    artist, title = _artist_title(info)
-    duration = _duration(info.get("duration"))
-    video_track = TrackMeta(
-        key=video_id,
-        video_id=video_id,
-        chapter_index=None,
-        title=title,
-        artist=artist,
-        duration_s=duration,
-        track_number=None,
-        disc_number=None,
-        origin=AudioOrigin.VIDEO,
-    )
-    chapters = album_chapters(info)
-    categories, enabled = sponsorblock_defaults()
-    lookup = asyncio.ensure_future(sponsor_segments(video_id, duration, categories))
-    segments = await lookup if chapters else None  # cut lengths go to MusicBrainz
-    async with ctx.lock:
-        ctx.video_track = video_track
-        p.full_info_path = result.get("info_path")
-        p.full_info_fetched_at = result.get("fetched_at")
-        p.source_status[Source.YOUTUBE] = "ok"
-        p.sources[Source.YOUTUBE] = {
-            "title": info.get("title"),
-            "uploader": info.get("uploader"),
-            "track": _track_summary(video_track),
-            "sponsorblock": {
-                "enabled": enabled,
-                "categories": categories,
-                "status": "pending",
-                "segments": [],
-                "cuts": {},
-                "total_s": 0.0,
-            },
-        }
-        thumb = info.get("thumbnail")
-        if isinstance(thumb, str) and _THUMB_HOST_RE.match(urlsplit(thumb).hostname or ""):
-            _add_cover(ctx, thumb, Source.YOUTUBE)
-        if chapters:
-            release = chapter_release(info, video_id, chapters)
-            p.sources[Source.YOUTUBE]["chapters"] = _summary(release)
-            _use_chapters(ctx, release)
-            _store_segments(ctx, segments)
-            _start_enrich(ctx)
-        await _refresh(ctx)
-    if chapters:
-        return
-
-    (track, release, match), segments = await asyncio.gather(
-        ytmusic.find_official(artist, title, duration, original_title=str(info.get("title") or "")),
-        lookup,
-    )
-    async with ctx.lock:
-        _store_segments(ctx, segments)
-        p.match = match
-        if track is None:
-            p.source_status[Source.YTMUSIC] = "empty"
-            p.sources[Source.YTMUSIC] = {"reasons": list(match.reasons)}
-        else:
-            if track.video_id != video_id:
-                track.original_video_id = video_id
-            track.key = video_id
-            ctx.official_track = track
-            ctx.official_release = release
-            p.source_status[Source.YTMUSIC] = "ok"
-            summary = _summary(release) if release is not None else {}
-            summary["track"] = _track_summary(track)
-            p.sources[Source.YTMUSIC] = summary
-            if match.status == "confident":
-                _set_version(ctx, {video_id: "official"})
-            else:
-                ctx.audio_reasons = list(match.reasons)
-        await _refresh(ctx)
-
-
-_t14_track_summary = _track_summary
-_t14_track_from_summary = _track_from_summary
-_t14_remember = _remember
-
-
-def _track_summary(t: TrackMeta) -> dict:  # noqa: F811 - T19 adds chapter fields
-    out = _t14_track_summary(t)
-    if t.chapter_index is not None:
-        out["chapter_index"] = t.chapter_index
-        out["chapter_start_s"] = t.chapter_start_s
-        out["chapter_end_s"] = t.chapter_end_s
-    if t.sponsorblock_cut_s:
-        out["sponsorblock_cut_s"] = t.sponsorblock_cut_s
-    return out
-
-
-def _track_from_summary(d: dict) -> TrackMeta:  # noqa: F811 - T19 restores chapter fields
-    t = _t14_track_from_summary(d)
-    if isinstance(d.get("chapter_index"), int):
-        t.chapter_index = d["chapter_index"]
-        t.chapter_start_s = d.get("chapter_start_s")
-        t.chapter_end_s = d.get("chapter_end_s")
-    cut = d.get("sponsorblock_cut_s")
-    t.sponsorblock_cut_s = float(cut) if isinstance(cut, int | float) else 0.0
-    return t
-
-
-def _remember(ctx: _Ctx) -> None:  # noqa: F811 - T19 restores chapter albums
-    _t14_remember(ctx)
-    p = ctx.preview
-    youtube = p.sources.get(Source.YOUTUBE)
-    chapters = youtube.get("chapters") if isinstance(youtube, dict) else None
-    if ctx.yt is not None or not isinstance(chapters, dict):
-        return
-    if not any(t.origin is AudioOrigin.CHAPTER for t in p.tracks):
-        return
-    release = _release_from_summary(chapters)
-    if release is None:
-        return
-    ctx.yt = ctx.official_release = release
-    ctx.official_track = None
-    ctx.audio_reasons = None
-    ctx.version = "official"
-    ctx.deezer = _release_from_summary(p.sources.get(Source.DEEZER))
-    ctx.mb = _release_from_summary(p.sources.get(Source.MUSICBRAINZ))
-    ctx.deezer_ref = (p.sources.get(Source.DEEZER) or {}).get("ref")
-    apply_sponsorblock(ctx)
 
 
 # == end T19 ==
