@@ -1,0 +1,593 @@
+"""Library (T20): scan, hints, duplicates, move, refresh, completeness, archive, audio, open.
+
+Audio files are generated sine files (conftest), MusicBrainz data comes from the fixtures
+in tests/fixtures/musicbrainz (no network). File names run through the real naming code
+(helper function called in-process).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import shutil
+import subprocess
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from PIL import Image
+
+from app import config, covers, db, library, pool, preview, tagging
+from app.metadata import musicbrainz
+from app.models import BasicTags, Preview, Source, TrackMeta
+from app.worker import entry
+from tests.api_client import api_client
+
+MB_FIXTURES = Path(__file__).parent / "fixtures" / "musicbrainz"
+RELEASE_ID = "2f1af2dd-854f-5eab-bda6-22e350e96776"  # "Two Rooms", Nora Bright, 2 discs
+
+
+class HelperPool:
+    """Only the helper process: runs naming in-process."""
+
+    async def helper(self, fn: str, payload: dict) -> dict:
+        return await asyncio.to_thread(entry.run_helper, fn, payload)
+
+
+@pytest.fixture
+def lib(database: config.Config, monkeypatch: pytest.MonkeyPatch) -> Iterator[config.Config]:
+    pool.set_pool(HelperPool())  # type: ignore[arg-type]
+
+    async def fetch_release(mbid: str):
+        data = json.loads((MB_FIXTURES / f"release_{mbid}.json").read_text(encoding="utf-8"))
+        return musicbrainz.release_from_json(data)
+
+    monkeypatch.setattr(musicbrainz, "fetch_release", fetch_release)
+    yield database
+    pool.set_pool(None)
+
+
+def _put(
+    src: Path,
+    dst: Path,
+    *,
+    title: str,
+    artist: str = "nora bright",
+    album: str = "Two Rooms",
+    track: int | None = None,
+    cover: bytes | None = None,
+) -> Path:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    tags = BasicTags(
+        title=title,
+        artist=artist,
+        album=album,
+        album_artist=artist,
+        track_number=track,
+        total_tracks=3 if track else None,
+        disc_number=None,
+        total_discs=None,
+        release_year=None,
+    )
+    tagging.write_tags(dst, tags, cover)
+    return dst
+
+
+def _jpeg(color: str = "red", size: int = 64) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (size, size), color).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def _two_rooms(lib_root: Path, sine: dict[str, Path]) -> Path:
+    folder = lib_root / "nora bright" / "Two Rooms"
+    _put(sine["opus"], folder / "01 - room one.opus", title="room one", track=1)
+    _put(sine["opus"], folder / "02 - Hall.opus", title="Hall", track=2)
+    _put(sine["mp3"], folder / "01 - room one.mp3", title="room one", track=1)
+    (folder / "cover.jpg").write_bytes(_jpeg())
+    return folder
+
+
+def _scan() -> dict:
+    return asyncio.run(library.scan())
+
+
+def _album_id(folder: Path) -> int:
+    row = db.query_one("SELECT id FROM library_albums WHERE folder_path = ?", (str(folder),))
+    assert row is not None
+    return int(row["id"])
+
+
+# ---------------------------------------------------------------- scan
+
+
+def test_scan_reads_tags_one_entry_per_folder(lib: config.Config, sine_files) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    tmp = lib.library / ".dlad-tmp" / "job1"
+    _put(sine_files["opus"], tmp / "x.opus", title="partial")
+    _put(sine_files["mp3"], lib.library / "loose.mp3", title="loose")
+
+    stats = _scan()
+
+    assert stats["state"] == "done"
+    assert stats["files"] == 3 and stats["added"] == 3
+    albums = db.query("SELECT * FROM library_albums")
+    assert len(albums) == 1
+    a = albums[0]
+    assert a["folder_path"] == str(folder)
+    assert a["origin"] == "scan" and a["layout"] == "album"
+    assert a["album_artist"] == "nora bright" and a["album"] == "Two Rooms"
+    assert json.loads(a["formats"]) == ["opus", "mp3"]
+    assert a["cover_path"] == str(folder / "cover.jpg")
+    titles = sorted(r["title"] for r in db.query("SELECT title FROM library_tracks"))
+    assert titles == ["Hall", "room one", "room one"]
+
+
+def test_scan_is_incremental_and_drops_missing_files(lib: config.Config, sine_files) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    again = _scan()
+    assert again["added"] == 0
+    assert db.query_one("SELECT COUNT(*) AS n FROM library_tracks")["n"] == 3
+
+    (folder / "02 - Hall.opus").unlink()
+    stats = _scan()
+    assert stats["removed"] == 1
+    assert db.query_one("SELECT COUNT(*) AS n FROM library_tracks")["n"] == 2
+
+    for f in folder.iterdir():
+        f.unlink()
+    _scan()
+    assert db.query("SELECT * FROM library_albums") == []
+
+
+def test_scan_layouts_for_singles_and_playlists(lib: config.Config, sine_files) -> None:
+    _put(sine_files["opus"], lib.library / "Artist" / "Single" / "Song.opus", title="Song")
+    _put(sine_files["opus"], lib.library / "Playlisty" / "Mix" / "01 - A - B.opus", title="B")
+    _scan()
+    layouts = {
+        Path(r["folder_path"]).name: r["layout"]
+        for r in db.query("SELECT folder_path, layout FROM library_albums")
+    }
+    assert layouts == {"Single": "single", "Mix": "playlist"}
+
+
+def test_first_start_scan_runs_in_background(lib: config.Config, sine_files) -> None:
+    _two_rooms(lib.library, sine_files)
+    assert library.needs_first_scan()
+
+    async def run() -> None:
+        library.start_scan()
+        assert library.scan_running()
+        await library.stop_scan()  # waits for the task
+
+    asyncio.run(run())
+    status = library.scan_status()
+    assert status is not None and status["state"] in ("done", "cancelled")
+
+
+# ---------------------------------------------------------------- hints, duplicates
+
+
+def test_folder_suggestions_offer_exact_artist_spelling(lib: config.Config, sine_files) -> None:
+    _put(sine_files["opus"], lib.library / "The Beatles" / "Abbey Road" / "01.opus", title="x")
+    _put(sine_files["opus"], lib.library / "Radiohead" / "OK Computer" / "01.opus", title="y")
+    _scan()
+
+    items = library.folder_suggestions("beatles/Help!")
+    assert items[0] == {"path": "The Beatles/Help!", "kind": "artist"}
+
+    paths = [i["path"] for i in library.folder_suggestions("radio")]
+    assert "Radiohead" in paths and "Radiohead/OK Computer" in paths
+    assert library.folder_suggestions("") == []
+
+
+def test_folders_endpoint(lib: config.Config, sine_files) -> None:
+    _put(sine_files["opus"], lib.library / "Radiohead" / "OK Computer" / "01.opus", title="y")
+    _scan()
+    r = api_client().get("/api/library/folders", params={"q": "ok comp"})
+    assert r.status_code == 200
+    assert r.json()["items"] == [{"path": "Radiohead/OK Computer", "kind": "folder"}]
+
+
+def test_find_duplicate_by_mb_id_and_by_name(lib: config.Config, sine_files) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    assert library.find_duplicate("Nora Bright", "two rooms", None)["folder_path"] == str(folder)
+    assert library.find_duplicate("The Nora Bright", "Two Rooms!", None) is not None
+    assert library.find_duplicate("Nora Bright", "Three Rooms", None) is None
+
+    db.execute("UPDATE library_albums SET mb_release_id = ?", (RELEASE_ID,))
+    found = library.find_duplicate("Someone", "Else", RELEASE_ID)
+    assert found is not None and found["formats"] == ["opus", "mp3"]
+
+
+# ---------------------------------------------------------------- listing
+
+
+def test_list_search_filter_cursor_and_cover(lib: config.Config, sine_files) -> None:
+    _two_rooms(lib.library, sine_files)
+    for i in range(3):
+        _put(
+            sine_files["opus"],
+            lib.library / "Other" / f"Album {i}" / "01.opus",
+            title="t",
+            album=f"Album {i}",
+        )
+    _scan()
+    db.execute("UPDATE library_albums SET needs_review = 1 WHERE album = 'Two Rooms'")
+    client = api_client()
+
+    first = client.get("/api/library", params={"limit": 2}).json()
+    assert len(first["items"]) == 2 and first["next_cursor"]
+    second = client.get("/api/library", params={"limit": 2, "cursor": first["next_cursor"]})
+    ids = [i["id"] for i in first["items"]] + [i["id"] for i in second.json()["items"]]
+    assert len(set(ids)) == 4 and second.json()["next_cursor"] is None
+
+    found = client.get("/api/library", params={"q": "two"}).json()["items"]
+    assert [i["album"] for i in found] == ["Two Rooms"]
+    assert found[0]["cover_thumb_url"].startswith("/api/covers/")
+    review = client.get("/api/library", params={"filter": "review"}).json()
+    assert [i["album"] for i in review["items"]] == ["Two Rooms"] and review["review_count"] == 1
+
+    album = client.get(f"/api/library/{found[0]['id']}").json()
+    assert len(album["tracks"]) == 3 and all(t["exists"] for t in album["tracks"])
+    assert client.get("/api/library/999").status_code == 404
+
+
+# ---------------------------------------------------------------- move
+
+
+def test_move_moves_all_formats_cover_and_updates_archive(lib: config.Config, sine_files) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id = _album_id(folder)
+    old = str(folder / "01 - room one.opus")
+    db.execute(
+        "INSERT INTO archive (video_id, chapter_index, format, path, album_id, downloaded_at) "
+        "VALUES ('vid1', -1, 'opus', ?, ?, 0)",
+        (old, album_id),
+    )
+    (folder / "notes.txt").write_text("keep", encoding="utf-8")  # not ours: stays
+
+    r = api_client().post(
+        f"/api/library/{album_id}/move", json={"folder": "Nora Bright/Two Rooms: Live"}
+    )
+
+    assert r.status_code == 200, r.text
+    new = lib.library / "Nora Bright" / "Two Rooms： Live"
+    assert r.json()["folder_path"] == str(new)
+    assert sorted(f.name for f in new.iterdir()) == [
+        "01 - room one.mp3",
+        "01 - room one.opus",
+        "02 - Hall.opus",
+        "cover.jpg",
+    ]
+    assert (folder / "notes.txt").exists()
+    arch = db.query_one("SELECT path FROM archive WHERE video_id = 'vid1'")
+    assert arch["path"] == str(new / "01 - room one.opus")
+    row = db.query_one("SELECT * FROM library_albums WHERE id = ?", (album_id,))
+    assert row["cover_path"] == str(new / "cover.jpg")
+    paths_now = {r["path"] for r in db.query("SELECT path FROM library_tracks")}
+    assert all(p.startswith(str(new)) for p in paths_now)
+
+
+def test_move_empty_source_folders_are_removed(lib: config.Config, sine_files) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    r = api_client().post(f"/api/library/{_album_id(folder)}/move", json={"folder": "X/Y"})
+    assert r.status_code == 200
+    assert not folder.exists() and not folder.parent.exists()
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        ({"folder": "../outside"}, "bad_folder"),
+        ({"folder": "a/../../b"}, "bad_folder"),
+        ({"folder": "nora bright/Two Rooms"}, "same_folder"),
+        ({"folder": "A/B", "target_root": "/tmp"}, "folder_denied"),
+    ],
+)
+def test_move_rejects_unsafe_targets(lib: config.Config, sine_files, body, code) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    r = api_client().post(f"/api/library/{_album_id(folder)}/move", json=body)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == code
+    assert len(list(folder.iterdir())) == 4
+
+
+def test_move_to_other_allowed_root_and_collision(lib: config.Config, sine_files) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    extra = lib.folders[0]
+    _put(sine_files["opus"], extra / "A" / "B" / "02 - Hall.opus", title="other")
+    _scan()
+    album_id = _album_id(folder)
+    client = api_client()
+    r = client.post(
+        f"/api/library/{album_id}/move", json={"folder": "A/B", "target_root": str(extra)}
+    )
+    assert r.status_code == 409  # another library album already lives there
+    r = client.post(
+        f"/api/library/{album_id}/move", json={"folder": "A/C", "target_root": str(extra)}
+    )
+    assert r.status_code == 200
+    assert (extra / "A" / "C" / "02 - Hall.opus").is_file()
+
+
+# ---------------------------------------------------------------- refresh
+
+
+def _with_release(lib_root: Path, sine: dict[str, Path]) -> tuple[Path, int]:
+    folder = _two_rooms(lib_root, sine)
+    _scan()
+    album_id = _album_id(folder)
+    db.execute("UPDATE library_albums SET mb_release_id = ? WHERE id = ?", (RELEASE_ID, album_id))
+    return folder, album_id
+
+
+def test_refresh_diff_lists_changes_without_touching_files(lib: config.Config, sine_files):
+    folder, album_id = _with_release(lib.library, sine_files)
+    before = sorted(f.name for f in folder.iterdir())
+
+    r = api_client().post(f"/api/library/{album_id}/refresh")
+
+    assert r.status_code == 200, r.text
+    diff = r.json()
+    assert diff["has_changes"]
+    assert {c["field"]: (c["old"], c["new"]) for c in diff["album"]} == {
+        "album_artist": ("nora bright", "Nora Bright"),
+        "release_year": (None, 2018),
+    }
+    by_name = {t["old_name"]: t for t in diff["tracks"]}
+    one = by_name["nora bright/Two Rooms/01 - room one.opus"]
+    assert one["new_name"] == "Nora Bright/Two Rooms/1-01 - Room One.opus"
+    assert {c["field"] for c in one["changes"]} == {"title", "artist", "disc"}
+    assert by_name["nora bright/Two Rooms/01 - room one.mp3"]["new_name"].endswith(".mp3")
+    assert sorted(f.name for f in folder.iterdir()) == before
+
+
+def test_refresh_apply_rewrites_tags_and_names(lib: config.Config, sine_files) -> None:
+    folder, album_id = _with_release(lib.library, sine_files)
+    db.execute(
+        "INSERT INTO archive (video_id, chapter_index, format, path, album_id, downloaded_at) "
+        "VALUES ('vid2', -1, 'opus', ?, ?, 0)",
+        (str(folder / "02 - Hall.opus"), album_id),
+    )
+
+    r = api_client().post(f"/api/library/{album_id}/refresh/apply")
+
+    assert r.status_code == 200, r.text
+    new = lib.library / "Nora Bright" / "Two Rooms"
+    assert sorted(f.name for f in new.iterdir()) == [
+        "1-01 - Room One.mp3",
+        "1-01 - Room One.opus",
+        "1-02 - Hall.opus",
+        "cover.jpg",
+    ]
+    assert not folder.exists()
+    tags = tagging.read_tags(new / "1-01 - Room One.opus")
+    assert tags["title"] == "Room One" and tags["album_artist"] == "Nora Bright"
+    assert (tags["disc_number"], tags["total_discs"], tags["release_year"]) == (1, 2, 2018)
+    row = db.query_one("SELECT * FROM library_albums WHERE id = ?", (album_id,))
+    assert row["folder_path"] == str(new) and row["album_artist"] == "Nora Bright"
+    assert db.query_one("SELECT path FROM archive")["path"] == str(new / "1-02 - Hall.opus")
+    again = api_client().post(f"/api/library/{album_id}/refresh").json()
+    assert not again["has_changes"]
+
+
+def test_refresh_without_mb_id_and_no_match(lib: config.Config, sine_files, monkeypatch) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+
+    async def no_match(reference, **_kw):
+        from app.models import MatchResult
+
+        return MatchResult("not_found", Source.YTMUSIC, [], ["Brak wyników."]), None
+
+    monkeypatch.setattr(musicbrainz, "match_release", no_match)
+    r = api_client().post(f"/api/library/{_album_id(folder)}/refresh")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "no_match"
+
+
+# ---------------------------------------------------------------- completeness
+
+
+def test_completeness_lists_missing_tracks_and_marks_review(lib: config.Config, sine_files):
+    _folder, album_id = _with_release(lib.library, sine_files)
+
+    r = api_client().post(f"/api/library/{album_id}/completeness")
+
+    assert r.status_code == 200, r.text
+    info = r.json()
+    assert info["total"] == 6 and info["present"] == 1
+    missing = {m["title"]: m["formats"] for m in info["missing"]}
+    assert missing == {
+        "Hall": ["mp3"],
+        "Stairs": ["opus", "mp3"],
+        "Room Two": ["opus", "mp3"],
+        "Attic": ["opus", "mp3"],
+        "Door": ["opus", "mp3"],
+    }
+    assert info["can_fetch_missing"] is False  # scanned album: no source link
+    row = db.query_one("SELECT * FROM library_albums WHERE id = ?", (album_id,))
+    assert row["needs_review"] == 1
+    assert json.loads(row["review_reasons"]) == ["Brakuje 5 utworów z wydania w MusicBrainz."]
+
+
+def test_fetch_missing_creates_preview_with_only_missing_selected(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    folder, album_id = _with_release(lib.library, sine_files)
+    for f in folder.glob("*.mp3"):
+        f.unlink()
+    _scan()
+    track_id = db.query_one("SELECT id FROM library_tracks WHERE title = 'Hall'")["id"]
+    db.execute("UPDATE library_tracks SET video_id = 'v2' WHERE id = ?", (track_id,))
+    db.execute(
+        "INSERT INTO previews (id, url, data, created_at, updated_at) VALUES ('p0', ?, '{}', 0, 0)",
+        ("https://music.youtube.com/playlist?list=OLAK5uy_x",),
+    )
+    db.execute(
+        "INSERT INTO jobs (id, preview_id, spec, state, created_at) "
+        "VALUES ('j0', 'p0', '{}', 'done', 0)"
+    )
+    db.execute("INSERT INTO job_tracks (job_id, track_key, state) VALUES ('j0', 'v2', 'done')")
+
+    def t(key: str, title: str, n: int) -> TrackMeta:
+        return TrackMeta(key, key, None, title, "Nora Bright", 200.0, n, None)
+
+    fake = Preview.__new__(Preview)
+    fake.tracks = [t("v1", "Room One", 1), t("v2", "Hall", 2), t("v3", "Stairs", 3)]
+    patches: list[dict] = []
+
+    async def create(url: str) -> str:
+        assert url.startswith("https://music.youtube.com/")
+        return "new"
+
+    async def patch(pid: str, body: dict) -> Any:
+        patches.append(body)
+        return fake
+
+    monkeypatch.setattr(preview, "create_preview", create)
+    monkeypatch.setattr(preview, "get_preview", lambda pid: fake)
+    monkeypatch.setattr(preview, "patch_preview", patch)
+
+    r = api_client().post(f"/api/library/{album_id}/completeness", json={"fetch_missing": True})
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"preview_id": "new", "selected": 1}
+    assert patches == [{"selected": {"v1": False, "v2": False, "v3": True}}]
+
+
+# ---------------------------------------------------------------- archive, cover
+
+
+def test_remove_from_archive(lib: config.Config, sine_files) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id = _album_id(folder)
+    for vid, path in (("a", folder / "02 - Hall.opus"), ("b", lib.library / "elsewhere.opus")):
+        db.execute(
+            "INSERT INTO archive (video_id, chapter_index, format, path, album_id, "
+            "downloaded_at) VALUES (?, -1, 'opus', ?, NULL, 0)",
+            (vid, str(path)),
+        )
+    r = api_client().delete(f"/api/library/{album_id}/archive")
+    assert r.status_code == 200 and r.json() == {"removed": 1}
+    assert [r["video_id"] for r in db.query("SELECT video_id FROM archive")] == ["b"]
+    assert folder.joinpath("02 - Hall.opus").exists()
+
+
+def test_change_cover_writes_cover_jpg_and_embeds(lib: config.Config, sine_files) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    (folder / "cover.jpg").unlink()
+    _scan()
+    album_id = _album_id(folder)
+    candidate = asyncio.run(covers.register_bytes(_jpeg("blue", 120), Source.USER))
+
+    r = api_client().post(f"/api/library/{album_id}/cover", json={"cover_id": candidate.id})
+
+    assert r.status_code == 200, r.text
+    assert r.json()["errors"] == []
+    assert (folder / "cover.jpg").is_file()
+    for f in folder.glob("*.opus"):
+        tags = tagging.read_tags(f)
+        assert tags["has_cover"] and tags["title"] in ("room one", "Hall")
+    assert r.json()["cover_thumb_url"].startswith("/api/covers/")
+    bad = api_client().post(f"/api/library/{album_id}/cover", json={"cover_id": "nope"})
+    assert bad.status_code == 404
+
+
+# ---------------------------------------------------------------- audio (Range)
+
+
+def test_audio_supports_range(lib: config.Config, sine_files) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id = _album_id(folder)
+    track = db.query_one("SELECT id, path FROM library_tracks WHERE path LIKE '%.opus' LIMIT 1")
+    url = f"/api/library/{album_id}/tracks/{track['id']}/audio"
+    size = Path(track["path"]).stat().st_size
+    client = api_client()
+
+    full = client.get(url)
+    assert full.status_code == 200 and full.headers["content-type"] == "audio/ogg"
+    assert full.headers["accept-ranges"] == "bytes" and len(full.content) == size
+
+    part = client.get(url, headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206
+    assert part.content == Path(track["path"]).read_bytes()[10:20]
+    assert part.headers["content-range"] == f"bytes 10-19/{size}"
+
+    assert client.get(url, headers={"Range": f"bytes={size + 5}-"}).status_code == 416
+    assert client.get(f"/api/library/{album_id + 1}/tracks/{track['id']}/audio").status_code == 404
+
+
+def test_audio_refuses_paths_outside_library(lib: config.Config, sine_files, tmp_path) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id = _album_id(folder)
+    outside = tmp_path / "secret.mp3"
+    outside.write_bytes(b"secret")
+    link = folder / "03 - link.mp3"
+    link.symlink_to(outside)
+    for path in (str(outside), str(link)):
+        cur = db.execute(
+            "INSERT INTO library_tracks (album_id, path, format) VALUES (?, ?, 'mp3')",
+            (album_id, path),
+        )
+        assert cur
+    client = api_client()
+    for row in db.query(
+        "SELECT id FROM library_tracks WHERE path IN (?, ?)", (str(outside), str(link))
+    ):
+        r = client.get(f"/api/library/{album_id}/tracks/{row['id']}/audio")
+        assert r.status_code == 403 and b"secret" not in r.content
+
+
+# ---------------------------------------------------------------- open folder
+
+
+def test_open_folder_uses_dbus_then_xdg_open(lib: config.Config, sine_files, monkeypatch) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id = _album_id(folder)
+    calls: list[list[str]] = []
+    results = iter([1, 0])
+
+    def run(args, **kw):
+        assert kw["timeout"] and "shell" not in kw
+        calls.append(list(args))
+        return subprocess.CompletedProcess(args, next(results), b"", b"")
+
+    monkeypatch.setattr(library.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(library.subprocess, "run", run)
+
+    r = api_client().post(f"/api/library/{album_id}/open")
+
+    assert r.status_code == 200 and r.json()["method"] == "xdg-open"
+    assert calls[0][:2] == ["/usr/bin/gdbus", "call"]
+    assert "org.freedesktop.FileManager1.ShowFolders" in calls[0]
+    assert calls[0][-2] == f"['{folder.as_uri()}']" and calls[0][-1] == ""
+    assert calls[1] == ["/usr/bin/xdg-open", str(folder)]
+
+
+def test_open_folder_refused_in_container_mode(lib: config.Config, sine_files, monkeypatch):
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    monkeypatch.setenv("DLAD_MODE", "container")
+    config.reset_config_cache()
+    r = api_client().post(f"/api/library/{_album_id(folder)}/open")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "container_mode"
+
+
+# ---------------------------------------------------------------- migration
+
+
+def test_migration_004_applied(database: config.Config) -> None:
+    names = {r["name"] for r in db.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert {"library_scan", "library_covers"} <= names
