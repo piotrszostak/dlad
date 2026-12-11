@@ -147,9 +147,14 @@ function addEntry(id, url) {
 function removeEntry(entry) {
   state.entries.delete(entry.id);
   entry.card.remove();
-  if (state.active === entry) state.active = [...state.entries.values()].pop() || null;
-  if (state.active) setActive(state.active);
-  else renderOptions();
+  if (state.active === entry) {
+    // Clear first: setActive skips the panel when the entry is already active, which left
+    // the removed entry's "W kolejce" button on screen for the next preview.
+    state.active = null;
+    const next = [...state.entries.values()].pop();
+    if (next) setActive(next);
+    else renderOptions();
+  }
   updateEmpty();
 }
 
