@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import hashlib
 import io
+import logging
 import os
 import re
 import sqlite3
@@ -28,6 +29,16 @@ THUMB_PX = 300
 THUMB_QUALITY = 80
 JPEG_QUALITY = 92
 COVER_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+# Expiry (PROMPT.md "Wydajność": cached covers expire after 90 days). Last use is the newest
+# of created_at and the file mtimes; serving or registering a cover again touches its files.
+COVER_MAX_AGE_DAYS = 90
+TMP_MAX_AGE_S = 86400.0  # leftovers of an interrupted _write_file
+PURGE_INTERVAL_S = 86400.0
+_ANY_ID_RE = re.compile(r"[0-9a-f]{32}")
+_ACTIVE_JOB_STATES = ("queued", "downloading", "processing", "tagging")  # models.JobState
+
+log = logging.getLogger(__name__)
 
 
 def covers_dir() -> Path:
@@ -192,6 +203,7 @@ def _cached(cover_id: str, source: Source) -> CoverCandidate | None:
         return None
     if not (_path(row["full_path"]).is_file() and _path(row["thumb_path"]).is_file()):
         return None
+    _touch(row)
     if row["source"] != str(source):
         db.execute("UPDATE covers SET source = ? WHERE id = ?", (str(source), cover_id))
         row = _row(cover_id)
@@ -229,6 +241,7 @@ async def _ensure_files(cover_id: str) -> sqlite3.Row:
     full = _path(row["full_path"])
     thumb = _path(row["thumb_path"])
     if full.is_file() and thumb.is_file():
+        await asyncio.to_thread(_touch, row)
         return row
     if full.is_file():
         data = await asyncio.to_thread(full.read_bytes)
@@ -257,3 +270,109 @@ async def thumb_image(cover_id: str) -> Path:
 def get_candidate(cover_id: str) -> CoverCandidate | None:
     row = _row(cover_id)
     return _candidate(row) if row is not None else None
+
+
+# --------------------------------------------------------------------------- expiry
+
+
+def _touch(row: sqlite3.Row) -> None:
+    """Mark a cover as used now (file mtime is its last-use time; no column for it)."""
+    for rel in (row["full_path"], row["thumb_path"]):
+        with contextlib.suppress(OSError, paths.PathError):
+            os.utime(_path(rel))
+
+
+def _last_used(row: sqlite3.Row) -> float:
+    newest = float(row["created_at"])
+    for rel in (row["full_path"], row["thumb_path"]):
+        with contextlib.suppress(OSError, paths.PathError):
+            newest = max(newest, _path(rel).stat().st_mtime)
+    return newest
+
+
+def _referenced_ids(cutoff: float) -> set[str]:
+    """Covers still in use: library grid, previews of unfinished jobs or used since cutoff,
+    and queue/history cards. Any 32-hex string counts (an extra match only keeps a file)."""
+    refs = {
+        r["cover_id"]
+        for r in db.query("SELECT cover_id FROM library_covers WHERE cover_id IS NOT NULL")
+    }
+    marks = ",".join("?" * len(_ACTIVE_JOB_STATES))
+    previews = db.query(
+        "SELECT data FROM previews WHERE updated_at >= ? OR id IN"
+        f" (SELECT preview_id FROM jobs WHERE state IN ({marks}))",
+        (cutoff, *_ACTIVE_JOB_STATES),
+    )
+    thumbs = db.query("SELECT cover_thumb AS data FROM job_meta WHERE cover_thumb IS NOT NULL")
+    for row in (*previews, *thumbs):
+        refs.update(_ANY_ID_RE.findall(row["data"] or ""))
+    return refs
+
+
+def _unlink_quiet(path: Path) -> None:
+    with contextlib.suppress(OSError, paths.PathError):
+        paths.safe_unlink(path)
+
+
+def purge_unused(now: float | None = None) -> int:
+    """Delete covers unused for COVER_MAX_AGE_DAYS and not referenced anywhere, plus old
+    files without a row. Returns the number of removed registrations. Runs in a thread."""
+    now = time.time() if now is None else now
+    cutoff = now - COVER_MAX_AGE_DAYS * 86400
+    referenced = _referenced_ids(cutoff)
+    removed = 0
+    for row in db.query("SELECT * FROM covers WHERE created_at < ?", (cutoff,)):
+        if row["id"] in referenced or _last_used(row) >= cutoff:
+            continue
+        db.execute("DELETE FROM covers WHERE id = ?", (row["id"],))
+        for rel in (row["full_path"], row["thumb_path"]):
+            _unlink_quiet(_path(rel))
+        removed += 1
+
+    root = covers_dir()
+    if not root.is_dir():
+        return removed
+    known = {r["id"] for r in db.query("SELECT id FROM covers")}
+    for sub in root.iterdir():
+        if not sub.is_dir() or sub.is_symlink():
+            continue
+        for entry in sub.iterdir():
+            with contextlib.suppress(OSError):
+                if not entry.is_file() or entry.is_symlink():
+                    continue
+                age = now - entry.stat().st_mtime
+                if entry.name.startswith(".tmp-"):
+                    if age > TMP_MAX_AGE_S:
+                        _unlink_quiet(entry)
+                elif entry.name.split(".", 1)[0] not in known and age > now - cutoff:
+                    _unlink_quiet(entry)
+    return removed
+
+
+_purge_task: asyncio.Task[None] | None = None
+
+
+async def _purge_loop() -> None:
+    while True:
+        try:
+            removed = await asyncio.to_thread(purge_unused)
+            log.info("Cover cache: %d unused covers removed", removed)
+        except Exception:
+            log.exception("Cover cache purge failed")
+        await asyncio.sleep(PURGE_INTERVAL_S)
+
+
+async def start_maintenance() -> None:
+    """App start (api/covers.py startup hook): purge now in the background, then daily."""
+    global _purge_task
+    if _purge_task is None or _purge_task.done():
+        _purge_task = asyncio.create_task(_purge_loop())
+
+
+async def stop_maintenance() -> None:
+    global _purge_task
+    task, _purge_task = _purge_task, None
+    if task is not None:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await task

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import io
+import os
+import time
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
-from app import config, covers, fetch
+from app import config, covers, db, fetch
 from app.models import Source
 
 URL = "https://i.ytimg.com/vi/abc/maxresdefault.jpg"
@@ -147,3 +149,133 @@ def test_endpoints(fake: FakeBytes) -> None:
         for bad in ("0" * 32, "nothex", "..%2F..%2Fdlad.sqlite3"):
             assert client.get(f"/api/covers/{bad}/thumb").status_code == 404
             assert client.get(f"/api/covers/{bad}/full").status_code == 404
+
+
+# --------------------------------------------------------------------------- expiry
+
+OLD = 200 * 86400.0  # well past covers.COVER_MAX_AGE_DAYS
+
+
+def _register(n: int) -> str:
+    data = fetch.verify_uploaded_image(_wide_image("PNG", (64 + n, 64 + n)))
+    return asyncio.run(covers.register_bytes(data, Source.USER)).id
+
+
+def _age(cover_id: str, seconds: float = OLD) -> None:
+    """Pretend the cover was registered and last used `seconds` ago."""
+    when = time.time() - seconds
+    db.execute("UPDATE covers SET created_at = ? WHERE id = ?", (when, cover_id))
+    row = db.query_one("SELECT full_path, thumb_path FROM covers WHERE id = ?", (cover_id,))
+    for rel in (row["full_path"], row["thumb_path"]):
+        os.utime(covers.covers_dir() / rel, (when, when))
+
+
+def _gone(cover_id: str) -> bool:
+    files = list(covers.covers_dir().glob(f"*/{cover_id}*"))
+    return covers.get_candidate(cover_id) is None and not files
+
+
+def _add_job(job_id: str, preview_data: str, state: str, preview_age: float = OLD) -> None:
+    when = time.time() - preview_age
+    db.execute(
+        "INSERT INTO previews (id, url, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        (f"p-{job_id}", "https://x", preview_data, when, when),
+    )
+    db.execute(
+        "INSERT INTO jobs (id, preview_id, spec, state, created_at) VALUES (?, ?, '{}', ?, ?)",
+        (job_id, f"p-{job_id}", state, when),
+    )
+
+
+def test_purge_removes_old_unreferenced_and_keeps_fresh(database: config.Config) -> None:
+    old, fresh = _register(1), _register(2)
+    _age(old)
+    assert covers.purge_unused() == 1
+    assert _gone(old)
+    assert covers.get_candidate(fresh) is not None
+    assert asyncio.run(covers.thumb_image(fresh)).is_file()
+
+
+def test_purge_keeps_cover_shown_in_library(database: config.Config) -> None:
+    cover_id = _register(1)
+    _age(cover_id)
+    db.execute(
+        "INSERT INTO library_albums (id, folder_path, layout, origin) VALUES (1, 'A', 'album', 'scan')"
+    )
+    db.execute(
+        "INSERT INTO library_covers (album_id, source_path, source_size, source_mtime, cover_id)"
+        " VALUES (1, '/a/cover.jpg', 1, 1.0, ?)",
+        (cover_id,),
+    )
+    assert covers.purge_unused() == 0
+    assert covers.get_candidate(cover_id) is not None
+
+
+def test_purge_keeps_covers_of_active_jobs_and_recent_previews(database: config.Config) -> None:
+    queued, done, recent, history = (_register(n) for n in range(4))
+    for cover_id in (queued, done, recent, history):
+        _age(cover_id)
+    _add_job("j1", f'{{"chosen_cover": "{queued}"}}', "queued")
+    _add_job("j2", f'{{"chosen_cover": "{done}"}}', "done")
+    _add_job("j3", f'{{"covers": [{{"id": "{recent}"}}]}}', "done", preview_age=3600)
+    _add_job("j4", "{}", "done")
+    db.execute(
+        "INSERT INTO job_meta (job_id, cover_thumb) VALUES ('j4', ?)",
+        (covers.thumb_url(history),),
+    )
+    assert covers.purge_unused() == 1
+    assert _gone(done)
+    for kept in (queued, recent, history):
+        assert covers.get_candidate(kept) is not None
+
+
+def test_serving_a_cover_counts_as_use(database: config.Config) -> None:
+    cover_id = _register(1)
+    _age(cover_id)
+    asyncio.run(covers.thumb_image(cover_id))
+    assert covers.purge_unused() == 0
+    assert covers.get_candidate(cover_id) is not None
+
+
+def test_registering_again_counts_as_use(database: config.Config) -> None:
+    cover_id = _register(1)
+    _age(cover_id)
+    assert _register(1) == cover_id
+    assert covers.purge_unused() == 0
+
+
+def test_purge_removes_old_orphan_files(database: config.Config) -> None:
+    sub = covers.covers_dir() / "ab"
+    sub.mkdir(parents=True, exist_ok=True)
+    orphan = sub / ("ab" + "0" * 30 + ".jpg")
+    tmp_left = sub / ".tmp-xyz"
+    fresh_tmp = sub / ".tmp-new"
+    for path in (orphan, tmp_left, fresh_tmp):
+        path.write_bytes(b"x")
+    when = time.time() - OLD
+    os.utime(orphan, (when, when))
+    os.utime(tmp_left, (when, when))
+    covers.purge_unused()
+    assert not orphan.exists()
+    assert not tmp_left.exists()
+    assert fresh_tmp.exists()
+
+
+def test_purge_without_cache_folder(database: config.Config) -> None:
+    assert covers.purge_unused() == 0
+
+
+def test_maintenance_purges_on_start(database: config.Config) -> None:
+    cover_id = _register(1)
+    _age(cover_id)
+
+    async def run() -> None:
+        await covers.start_maintenance()
+        for _ in range(100):
+            if covers.get_candidate(cover_id) is None:
+                break
+            await asyncio.sleep(0.01)
+        await covers.stop_maintenance()
+
+    asyncio.run(run())
+    assert _gone(cover_id)

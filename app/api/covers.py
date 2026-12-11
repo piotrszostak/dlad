@@ -14,6 +14,9 @@ from app import covers, fetch
 
 router = APIRouter()
 
+startup = covers.start_maintenance  # app start: purge unused covers, then daily
+shutdown = covers.stop_maintenance
+
 CACHE_CONTROL = "private, max-age=604800"
 
 
