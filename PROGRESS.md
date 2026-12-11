@@ -365,3 +365,34 @@ Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.
   - T25: README — instalacja w kontenerze, `DLAD_ENGINE`, `loginctl enable-linger` dla startu bez logowania, Podman z `docker-compose` wymaga `podman.socket`.
   - Na dystrybucjach z SELinux (Fedora) montowania mogą wymagać etykiet `:z`; na Archu nie dotyczy, nie dodane (opcja zmienia etykiety plików na hoście).
 - Jak sprawdzić ręcznie: `TESTY_RECZNE.md` → „Tryb kontenerowy (T23)” (Docker z rootem, Docker bez roota, Podman bez roota). Obraz nie był budowany ani uruchamiany w trakcie zadania.
+
+## T20 Biblioteka: backend — gotowe
+- Zrobione: `app/library.py`, `app/api/library.py`, migracja `004_library.sql` (stan skanu, pamięć podręczna okładek siatki), `tests/test_library.py` (testy bez sieci).
+  - Skan istniejącej kolekcji (mutagen przez `tagging.read_tags`): pomija `.dlad-tmp`, ukryte foldery i luźne pliki w korzeniu; działa przyrostowo, a `full` czyta wszystko od nowa; usuwa wpisy znikniętych plików i puste albumy. Startuje przy pierwszym uruchomieniu (hak `startup`) i na żądanie (`POST /library/scan`), w tle.
+  - Lista z kursorem, wyszukiwaniem i filtrem „Do sprawdzenia” (`?filter=review`). Okładki w siatce pochodzą z `cover.jpg` albo z okładki osadzonej w pierwszym utworze i są rejestrowane w `covers.py`.
+  - Podpowiedzi folderów i dokładnej pisowni wykonawcy (`beatles/X` → `The Beatles/X`).
+  - Prawdziwe `find_duplicate`: najpierw ID MusicBrainz, potem wykonawca + tytuł bez wielkości liter, akcentów i interpunkcji („The X” = „X”).
+  - Zmiana folderu: przenosi wszystkie pliki audio we wszystkich formatach i `cover.jpg`, wszystko albo nic. Człony nazwy idą przez `naming.sanitize_component`. Aktualizuje `library_tracks`, `archive` i `job_tracks.final_path`, sprząta puste foldery.
+  - Odśwież metadane: najpierw różnice (album, utwory, stare i nowe nazwy) bez zmian na dysku, potem zastosowanie: tagi (z zachowaniem okładki i ReplayGain) i nazwy przez `naming.build_paths` z globalnym szablonem.
+  - Sprawdź kompletność względem wydania w MusicBrainz: brakujące utwory z listą formatów, w których ich brak, i wpis „Brakuje N utworów…” w „Do sprawdzenia”. „Dobierz brakujące” (`{"fetch_missing": true}`) tworzy podgląd z linku, z którego album pobrano, z zaznaczonymi tylko brakującymi utworami.
+  - Zmiana okładki: `cover.jpg` tylko dla albumu, osadzenie w każdym pliku.
+  - Usuń z archiwum.
+  - Odsłuch z `Range` (`FileResponse` ze Starlette: 206 i 416). Serwuje tylko pliki audio z dozwolonych folderów, bez dowiązań prowadzących na zewnątrz.
+  - Otwórz folder: `gdbus … ShowFolders`, w zapasie `xdg-open`. Tylko w trybie natywnym; w kontenerowym odpowiedź 409 `container_mode`.
+- Odchylenia od specyfikacji i dlaczego:
+  - Odśwież metadane korzysta tylko z MusicBrainz, bo Deezer i YT Music wymagałyby linku źródłowego i całego potoku podglądu.
+  - Album bez ID MusicBrainz dostaje je z pewnego dopasowania (`match_release`); przy niepewnym zwracane jest 409 `no_match`.
+  - Albumy ze skanu nie mają linku źródłowego, więc „Dobierz brakujące” jest dla nich niedostępne (`can_fetch_missing: false`).
+  - Postęp skanu widać tylko w `GET /library` (pole `scan`), bez nowego typu zdarzenia SSE, żeby nie zmieniać kontraktu 4.4.
+- Otwarte sprawy / potrzeby od innych zadań:
+  - `app/preview.py` (T14) ma własne `_find_duplicate`, które porównuje tylko bez wielkości liter. Warto przełączyć je na `library.find_duplicate`; plik nie należy do T20.
+  - Kształty odpowiedzi dla T21 są opisane w docstringu `app/api/library.py` i w `app/library.py`.
+  - Kopiuj ścieżkę w trybie kontenerowym: `folder_path` jest w `GET /library/{id}` (to ścieżka wewnątrz kontenera).
+- Jak sprawdzić ręcznie:
+  1. Ustaw XDG w folderze tymczasowym (przepis w `TESTY_RECZNE.md`) z kilkoma albumami w bibliotece i uruchom aplikację.
+  2. `GET /api/library`: pole `scan.state = done`, albumy z okładkami.
+  3. `GET /api/library/folders?q=beatles`.
+  4. `POST /api/library/<id>/move {"folder": "X/Y"}`.
+  5. `POST /api/library/<id>/completeness` dla albumu pobranego przez dlad.
+  6. Odtwórz `audio_url` w przeglądarce; przewijanie wysyła zapytania Range.
+  7. `POST /api/library/<id>/open`.
