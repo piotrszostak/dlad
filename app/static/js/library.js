@@ -208,7 +208,8 @@ function renderCard(m, body, album) {
     panel.hidden = false;
     panel.replaceChildren(el('div', { class: 'lib-panel-head' }, el('h3', { text: heading }),
       button('', () => { panel.hidden = true; panel.replaceChildren(); }, { kind: 'ghost icon-only', iconName: 'x', title: 'Zamknij' })),
-    ...content);
+    // Optional parts come as null; replaceChildren would print them as the text "null".
+    ...content.filter((c) => c !== null && c !== undefined && c !== false));
   };
   ctx.showPanel = showPanel;
 
