@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from app import cover_sources, db, events, fetch
+from app import cover_sources, db, events, fetch, library
 from app import preview as pv
 from app.metadata import deezer, musicbrainz, ytmusic
 from app.models import (
@@ -426,6 +426,122 @@ async def test_fetch_missing_preview_has_no_duplicate_issue(world: World) -> Non
     pv._ctxs.clear()
     p = await pv.patch_preview(pid, {"selected": {p.tracks[0].key: True}})
     assert issue(p, "duplicate") is None and p.auto_ready
+
+
+def _album_in_library(library: str, p: pv.Preview, have: dict[str, int]) -> int:
+    """OK Computer in the library: the first `have[fmt]` tracks in each format, as files where
+    the preview would put them (so they collide), linked to a past job of the album link."""
+    album_id = db.execute(
+        "INSERT INTO library_albums (folder_path, layout, album_artist, album, mb_release_id, "
+        "formats, origin) VALUES (?, 'album', 'Radiohead', 'OK Computer', ?, ?, 'dlad')",
+        (str(Path(library) / "Radiohead" / "OK Computer"), MBID, json.dumps(list(have))),
+    )
+    for fmt, count in have.items():
+        for i, t in enumerate(p.tracks[:count]):
+            path = Path(library) / Path(p.paths[t.key].rel_path).with_suffix(f".{fmt}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+            db.execute(
+                "INSERT INTO library_tracks (album_id, path, format, disc, track, title, artist, "
+                "video_id, mb_recording_id) VALUES (?, ?, ?, 1, ?, ?, 'Radiohead', ?, ?)",
+                (album_id, str(path), fmt, i + 1, t.title, t.key, f"rec{i}"),
+            )
+    db.execute(
+        "INSERT INTO previews (id, url, data, created_at, updated_at) VALUES ('p0', ?, '{}', 0, 0)",
+        (ALBUM_URL,),
+    )
+    db.execute(
+        "INSERT INTO jobs (id, preview_id, spec, state, created_at) "
+        "VALUES ('j0', 'p0', '{}', 'done', 0)"
+    )
+    db.execute(
+        "INSERT INTO job_tracks (job_id, track_key, state) VALUES ('j0', ?, 'done')",
+        (p.tracks[0].key,),
+    )
+    return int(album_id)
+
+
+def _selected_titles(p: pv.Preview) -> set[str]:
+    return {t.title for t in p.tracks if t.selected}
+
+
+async def test_fetch_missing_selects_tracks_missing_in_chosen_format(
+    world: World, app_env: Any
+) -> None:
+    # Album in opus (3 of 12) and mp3 (2 of 12): "Subterranean Homesick Alien" is missing only
+    # in mp3, so an opus preview must not select it (its opus file is already there).
+    world.fetched[MBID] = mb_album()
+    plain = await settled()
+    album_id = _album_in_library(app_env.library, plain, {"opus": 3, "mp3": 2})
+    pv._ctxs.clear()
+
+    res = await library.fetch_missing(album_id)
+    pid = res["preview_id"]
+    p = await pv.wait_settled(pid, 5)
+    assert p is not None
+    await _drain(pid)
+    p = pv.get_preview(pid)
+    assert p is not None
+    assert res["selected"] == 9
+    assert len(_selected_titles(p)) == 9
+    assert "Subterranean Homesick Alien" not in _selected_titles(p)
+    assert issue(p, "collision") is None  # the existing opus files are not selected
+
+    p = await pv.patch_preview(pid, {"format": "mp3"})
+    assert len(_selected_titles(p)) == 10
+    assert "Subterranean Homesick Alien" in _selected_titles(p)
+    assert issue(p, "collision") is None
+
+    # After a restart the preview still follows the format.
+    pv._ctxs.clear()
+    p = await pv.patch_preview(pid, {"format": "opus"})
+    assert len(_selected_titles(p)) == 9 and "Subterranean Homesick Alien" not in (
+        _selected_titles(p)
+    )
+    pv._ctxs.clear()
+    p = await pv.patch_preview(pid, {"format": "mp3"})
+    assert len(_selected_titles(p)) == 10
+    # A format the album does not have: every track is missing.
+    p = await pv.patch_preview(pid, {"format": "m4a"})
+    assert len(_selected_titles(p)) == 12
+
+
+async def test_plain_preview_keeps_selection_on_format_change(world: World) -> None:
+    p = await settled()
+    key = p.tracks[2].key
+    p = await pv.patch_preview(p.id, {"selected": {key: False}})
+    p = await pv.patch_preview(p.id, {"format": "mp3"})
+    assert [t.key for t in p.tracks if not t.selected] == [key]
+    pv._ctxs.clear()
+    p = await pv.patch_preview(p.id, {"format": "opus"})
+    assert [t.key for t in p.tracks if not t.selected] == [key]
+
+
+async def test_collision_counts_only_selected_tracks(world: World, app_env: Any) -> None:
+    folder = Path(app_env.library) / "Radiohead" / "OK Computer"
+    folder.mkdir(parents=True)
+    (folder / "01 - Airbag.opus").write_bytes(b"x")
+    p = await settled()
+    key = p.tracks[0].key
+    assert "(1)" in issue(p, "collision").message
+    p = await pv.patch_preview(p.id, {"issue": {"id": "collision", "action": "overwrite"}})
+
+    # Only the unselected track collides: no issue, and the preview can start by itself.
+    p = await pv.patch_preview(p.id, {"selected": {key: False}})
+    assert issue(p, "collision") is None and p.auto_ready
+    assert p.paths[key].collision  # the track still shows that its file exists
+
+    # Selected again: the issue is back with its count and the earlier choice.
+    p = await pv.patch_preview(p.id, {"selected": {key: True}})
+    found = issue(p, "collision")
+    assert found is not None and "(1)" in found.message and found.resolved == "overwrite"
+
+    # The choice also survives a restart while the issue is hidden.
+    p = await pv.patch_preview(p.id, {"selected": {key: False}})
+    pv._ctxs.clear()
+    p = await pv.patch_preview(p.id, {"selected": {key: True}})
+    found = issue(p, "collision")
+    assert found is not None and found.resolved == "overwrite"
 
 
 async def test_duplicate_ignores_article_and_punctuation(world: World) -> None:
