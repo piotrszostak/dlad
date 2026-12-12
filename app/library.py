@@ -1259,15 +1259,24 @@ async def fetch_missing(album_id: int) -> dict:
         p = preview.get_preview(preview_id)
     if p is None or not p.tracks:
         return {"preview_id": preview_id, "selected": None}
-    recs = {m["mb_recording_id"] for m in info["missing"] if m["mb_recording_id"]}
-    titles = {_norm(m["title"]) for m in info["missing"]}
-    selected = {
-        t.key: bool((t.mb_recording_id and t.mb_recording_id in recs) or _norm(t.title) in titles)
-        for t in p.tracks
-    }
-    if any(selected.values()):
-        await preview.patch_preview(preview_id, {"selected": selected})
-    return {"preview_id": preview_id, "selected": sum(selected.values()) or None}
+    # The preview downloads one format at a time, so it selects the tracks missing in its
+    # format and follows format changes (a format the album lacks: every track is missing).
+    formats = set(db.loads(_album_row(album_id)["formats"], []))
+    formats.update(f for m in info["missing"] for f in m["formats"])
+    missing: dict[str, list[str]] = {}
+    for fmt in _sorted_formats(formats):
+        lacking = [m for m in info["missing"] if fmt in m["formats"]]
+        recs = {m["mb_recording_id"] for m in lacking if m["mb_recording_id"]}
+        titles = {_norm(m["title"]) for m in lacking}
+        missing[fmt] = [
+            t.key
+            for t in p.tracks
+            if (t.mb_recording_id and t.mb_recording_id in recs) or _norm(t.title) in titles
+        ]
+    if not any(missing.values()):
+        return {"preview_id": preview_id, "selected": None}
+    p = await preview.select_missing(preview_id, missing)
+    return {"preview_id": preview_id, "selected": sum(t.selected for t in p.tracks) or None}
 
 
 # --------------------------------------------------------------------------- archive, open

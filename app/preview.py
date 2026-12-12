@@ -39,7 +39,8 @@ How a preview is built (T14):
 Preview.sources holds per source the basic fields with the track list (album, album_artist,
 release_year, total_tracks, total_discs, compilation, mb ids, "ref", "tracks"), or
 {"error": message_pl}. Source.YOUTUBE describes the pasted video/playlist and Source.USER
-the user's own corrections ({"release": {...}, "cover": id, "allow_duplicate": true}). The data needed to continue
+the user's own corrections ({"release": {...}, "cover": id, "allow_duplicate": true,
+"missing": {format: [track_key]}, "collision": action}). The data needed to continue
 after a restart is rebuilt from these summaries and from resolved issues.
 A preview that failed as a whole (album not found, extraction error) has no tracks, its
 source marked "error" and the Polish reason in match.reasons.
@@ -91,6 +92,9 @@ MAX_EXISTING_FILES = 5000
 MAX_NAME_LEN = 200
 MAX_FOLDER_LEN = 400
 MAX_ALBUM_FIELD_LEN = 300
+# naming.build_paths marks a clash renamed under the "number" policy with this problem text
+# (naming.py cannot be imported here: it imports yt_dlp).
+NUMBERED_CLASH_PREFIX = "plik już istnieje, dodano numer"
 
 _MBID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _DEEZER_ID_RE = re.compile(r"^\d{1,20}$")
@@ -180,6 +184,9 @@ class _Ctx:
     covers_pending: int = 0
     duplicate: dict | None = None
     allow_duplicate: bool = False  # "Dobierz brakujące": the album is in the library by design
+    # "Dobierz brakujące": format -> keys of the tracks missing in it; the selection follows
+    # the chosen format (a format not listed: every track is missing). None: plain preview.
+    missing: dict[str, list[str]] | None = None
     # single video
     video_track: TrackMeta | None = None
     official_track: TrackMeta | None = None
@@ -193,6 +200,7 @@ class _Ctx:
     # user choices
     options: dict = field(default_factory=dict)  # format, template, target_root
     collision_policy: str = "skip"
+    collision_resolved: str | None = None  # kept while the collision issue is hidden
     field_choices: dict[str, Source] = field(default_factory=dict)
     release_patch: dict = field(default_factory=dict)
     selected: dict[str, bool] = field(default_factory=dict)
@@ -353,6 +361,10 @@ def _user_summary(ctx: _Ctx) -> dict:
         out["cover"] = ctx.preview.chosen_cover
     if ctx.allow_duplicate:
         out["allow_duplicate"] = True
+    if ctx.missing is not None:
+        out["missing"] = {fmt: list(keys) for fmt, keys in ctx.missing.items()}
+    if ctx.collision_resolved is not None:
+        out["collision"] = ctx.collision_resolved
     return out
 
 
@@ -413,6 +425,26 @@ async def create_preview(url: str, *, allow_duplicate: bool = False) -> str:
     return preview.id
 
 
+async def select_missing(preview_id: str, missing: dict[str, list[str]]) -> Preview:
+    """Library "Dobierz brakujące": select only the tracks missing in the preview's format,
+    now and after every format change. missing: format -> track keys (a format not listed:
+    every track is missing). Raises PreviewNotFound.
+    """
+    ctx = await _ctx_for(preview_id)
+    async with ctx.lock:
+        ctx.missing = {fmt: list(keys) for fmt, keys in missing.items()}
+        _select_missing(ctx)
+        await _refresh(ctx)
+        return ctx.preview
+
+
+def _select_missing(ctx: _Ctx) -> None:
+    assert ctx.missing is not None
+    keys = ctx.missing.get(ctx.options["format"])
+    for t in ctx.preview.tracks:
+        ctx.selected[t.key] = keys is None or t.key in keys
+
+
 def get_preview(preview_id: str) -> Preview | None:
     """Current preview (memory first, then database)."""
     ctx = _ctxs.get(preview_id)
@@ -461,6 +493,10 @@ async def patch_preview(preview_id: str, patch: dict) -> Preview:
 
         if release is not None:
             ctx.release_patch.update(release)
+        format_changed = options.get("format", ctx.options["format"]) != ctx.options["format"]
+        ctx.options.update(options)
+        if format_changed and ctx.missing is not None:
+            _select_missing(ctx)
         if selected is not None:
             ctx.selected.update(selected)
         if names is not None:
@@ -476,7 +512,6 @@ async def patch_preview(preview_id: str, patch: dict) -> Preview:
             ctx.user_cover = True
         if versions:
             _set_version(ctx, versions)
-        ctx.options.update(options)
         if issue is not None:
             await _apply_issue(ctx, *issue)
         await _refresh(ctx)
@@ -1591,23 +1626,32 @@ def _issues(ctx: _Ctx) -> list[Issue]:
                 )
             )
 
-    collisions = [k for k, r in p.paths.items() if r.collision]
+    # Only selected tracks count (also those already renamed by "Dodaj numer"); an unselected
+    # one still shows "plik już istnieje" in its row.
+    selected = {t.key for t in p.tracks if t.selected}
+    collisions = [
+        k
+        for k, r in p.paths.items()
+        if k in selected
+        and (r.collision or any(x.startswith(NUMBERED_CLASH_PREFIX) for x in r.problems))
+    ]
     if collisions:
-        add(
-            Issue(
-                id="collision",
-                kind="collision",
-                message=(
-                    f"Pliki już istnieją albo mają tę samą nazwę ({len(collisions)}). "
-                    "Domyślnie zostaną pominięte."
-                ),
-                actions=[
-                    IssueAction("skip", "Pomiń"),
-                    IssueAction("overwrite", "Nadpisz"),
-                    IssueAction("number", "Dodaj numer"),
-                ],
-            )
+        collision = Issue(
+            id="collision",
+            kind="collision",
+            message=(
+                f"Pliki już istnieją albo mają tę samą nazwę ({len(collisions)}). "
+                "Domyślnie zostaną pominięte."
+            ),
+            actions=[
+                IssueAction("skip", "Pomiń"),
+                IssueAction("overwrite", "Nadpisz"),
+                IssueAction("number", "Dodaj numer"),
+            ],
         )
+        add(collision)
+        if collision.resolved is None:  # the issue was hidden while its tracks were unselected
+            collision.resolved = ctx.collision_resolved
 
     if album and ctx.duplicate is not None:
         add(
@@ -1641,7 +1685,11 @@ def _issues(ctx: _Ctx) -> list[Issue]:
             add(Issue(id="cover_low_res", kind="cover_low_res", message=message, actions=actions))
 
     ids = {i.id for i in out}
-    out += [i for i in p.issues if i.resolved is not None and i.id not in ids]
+    # A resolved issue stays listed when its cause is gone; not the collision, whose count
+    # follows the selection (its choice is kept in ctx.collision_resolved).
+    out += [
+        i for i in p.issues if i.resolved is not None and i.id not in ids and i.kind != "collision"
+    ]
     return out
 
 
@@ -1839,7 +1887,7 @@ async def _apply_issue(ctx: _Ctx, issue: Issue, action: str, value: Any) -> None
     elif issue.kind == "mismatch":
         ctx.field_choices[issue.id.split(":", 1)[1]] = Source(action.split(":", 1)[1])
     elif issue.kind == "collision":
-        ctx.collision_policy = action
+        ctx.collision_policy = ctx.collision_resolved = action
     elif issue.kind == "cover_low_res" and action == "choose":
         if value is not None:
             p.chosen_cover = _check_cover(p, value)
@@ -1929,6 +1977,11 @@ def _restore(p: Preview) -> _Ctx:
     ctx.release_patch = dict(user.get("release") or {})
     ctx.user_cover = bool(user.get("cover"))
     ctx.allow_duplicate = bool(user.get("allow_duplicate"))
+    missing = user.get("missing")
+    if isinstance(missing, dict):
+        ctx.missing = {str(f): [str(k) for k in keys] for f, keys in missing.items()}
+    if user.get("collision") in {"skip", "overwrite", "number"}:
+        ctx.collision_policy = ctx.collision_resolved = user["collision"]
     for t in p.tracks:
         ctx.selected[t.key] = t.selected
         if t.name_override:
@@ -1941,6 +1994,6 @@ def _restore(p: Preview) -> _Ctx:
         if issue.kind == "mismatch":
             ctx.field_choices[issue.id.split(":", 1)[1]] = Source(issue.resolved.split(":", 1)[1])
         elif issue.kind == "collision":
-            ctx.collision_policy = issue.resolved
+            ctx.collision_policy = ctx.collision_resolved = issue.resolved
     ctx.settled.set()
     return ctx

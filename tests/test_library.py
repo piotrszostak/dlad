@@ -442,26 +442,29 @@ def test_fetch_missing_creates_preview_with_only_missing_selected(
 
     fake = Preview.__new__(Preview)
     fake.tracks = [t("v1", "Room One", 1), t("v2", "Hall", 2), t("v3", "Stairs", 3)]
-    patches: list[dict] = []
+    calls: list[dict] = []
 
     async def create(url: str, *, allow_duplicate: bool = False) -> str:
         assert url.startswith("https://music.youtube.com/")
         assert allow_duplicate  # the album is in the library by design
         return "new"
 
-    async def patch(pid: str, body: dict) -> Any:
-        patches.append(body)
+    async def select_missing(pid: str, missing: dict[str, list[str]]) -> Any:
+        assert pid == "new"
+        calls.append(missing)
+        for track in fake.tracks:  # the preview's format: opus
+            track.selected = track.key in missing["opus"]
         return fake
 
     monkeypatch.setattr(preview, "create_preview", create)
     monkeypatch.setattr(preview, "get_preview", lambda pid: fake)
-    monkeypatch.setattr(preview, "patch_preview", patch)
+    monkeypatch.setattr(preview, "select_missing", select_missing)
 
     r = api_client().post(f"/api/library/{album_id}/completeness", json={"fetch_missing": True})
 
     assert r.status_code == 200, r.text
     assert r.json() == {"preview_id": "new", "selected": 1}
-    assert patches == [{"selected": {"v1": False, "v2": False, "v3": True}}]
+    assert calls == [{"opus": ["v3"]}]
 
 
 # ---------------------------------------------------------------- archive, cover
