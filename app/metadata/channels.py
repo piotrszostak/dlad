@@ -36,13 +36,17 @@ _THUMB_HOST_RE = re.compile(
 )
 
 
+ERR_NOT_FOUND = "Nie znaleziono kanału. Sprawdź link."
+
+
 class ChannelError(Exception):
     """The channel could not be listed; `message_pl` goes to the UI."""
 
-    def __init__(self, message_pl: str, *, status: int = 502) -> None:
+    def __init__(self, message_pl: str, *, status: int = 502, code: str | None = None) -> None:
         super().__init__(message_pl)
         self.message_pl = message_pl
         self.status = status
+        self.code = code
 
 
 # ------------------------------------------------------------------ ytmusicapi client
@@ -209,6 +213,8 @@ async def _from_worker(link: links.ParsedLink) -> dict:
     )
     if "error" in result:
         error = result.get("error") or {}
+        if error.get("code") == "unavailable":  # the worker's message speaks of a video
+            raise ChannelError(ERR_NOT_FOUND, status=404, code="not_found")
         raise ChannelError(str(error.get("message_pl") or "Nie udało się odczytać kanału."))
     return result
 
