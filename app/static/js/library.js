@@ -204,12 +204,20 @@ function renderCard(m, body, album) {
   };
   ctx.update = update;
 
+  // Every new panel content gets a fresh token, so a late answer can tell whether its panel
+  // is still the one on screen (see mbRequest).
+  const leavePanel = () => {
+    clearTimeout(ctx.panelTimer);
+    ctx.panelToken = {};
+  };
   const showPanel = (heading, ...content) => {
+    leavePanel();
     panel.hidden = false;
     panel.replaceChildren(el('div', { class: 'lib-panel-head' }, el('h3', { text: heading }),
-      button('', () => { panel.hidden = true; panel.replaceChildren(); }, { kind: 'ghost icon-only', iconName: 'x', title: 'Zamknij' })),
+      button('', () => { leavePanel(); panel.hidden = true; panel.replaceChildren(); }, { kind: 'ghost icon-only', iconName: 'x', title: 'Zamknij' })),
     // Optional parts come as null; replaceChildren would print them as the text "null".
     ...content.filter((c) => c !== null && c !== undefined && c !== false));
+    return ctx.panelToken;
   };
   ctx.showPanel = showPanel;
 
@@ -263,8 +271,8 @@ function actions(ctx) {
     folderBtn,
     button('Zmień okładkę', () => changeCover(ctx), { kind: 'small', iconName: 'image' }),
     button('Zmień folder', () => moveForm(ctx), { kind: 'small', iconName: 'folder' }),
-    button('Odśwież metadane', () => refreshDiff(ctx), { kind: 'small', iconName: 'rotate-ccw' }),
-    button('Sprawdź kompletność', () => completeness(ctx), { kind: 'small', iconName: 'list-ordered' }),
+    mbButton(ctx, button('Odśwież metadane', () => refreshDiff(ctx), { kind: 'small', iconName: 'rotate-ccw' })),
+    mbButton(ctx, button('Sprawdź kompletność', () => completeness(ctx), { kind: 'small', iconName: 'list-ordered' })),
     again,
     button('Usuń z archiwum', () => removeFromArchive(ctx), { kind: 'small ghost', iconName: 'trash-2' }));
 }
@@ -395,16 +403,58 @@ function change(c) {
     el('span', { class: 'lib-new', text: c.new === null || c.new === undefined || c.new === '' ? '—' : String(c.new) }));
 }
 
+// ---------------------------------------------------------------- MusicBrainz requests
+// "Odśwież metadane" and "Sprawdź kompletność" ask MusicBrainz, which can take 18 s and more
+// when it is overloaded (503, the server retries). One such request per album card at a time:
+// both buttons stay disabled until it settles, also across card re-renders (state on the modal).
+const SLOW_MB_MS = 5000;
+const SLOW_MB_TEXT = 'MusicBrainz odpowiada wolno, czekam…';
+
+function mbButton(ctx, btn) {
+  btn.classList.add('lib-mb-action');
+  btn.disabled = Boolean(ctx.m.mbBusy);
+  return btn;
+}
+
+function setMbBusy(ctx, busy) {
+  ctx.m.mbBusy = busy;
+  for (const b of ctx.m.el.querySelectorAll('.lib-mb-action')) b.disabled = busy;
+}
+
+// Shows the spinner, posts and returns {data} or {error}; null when the user closed the panel,
+// opened another one or closed the card meanwhile, so a late answer never replaces it.
+async function mbRequest(ctx, heading, waitText, url) {
+  if (ctx.m.mbBusy) return null;
+  const label = el('span', { text: waitText });
+  const token = ctx.showPanel(heading, el('p', { class: 'muted lib-wait' }, icon('loader', 'icon spin'), label));
+  ctx.panelTimer = setTimeout(() => { label.textContent = SLOW_MB_TEXT; }, SLOW_MB_MS);
+  const timer = ctx.panelTimer;
+  const stopTimer = () => clearTimeout(timer);
+  ctx.m.el.addEventListener('close', stopTimer, { once: true });
+  setMbBusy(ctx, true);
+  let result;
+  try {
+    result = { data: await api.post(url) };
+  } catch (err) {
+    result = { error: err };
+  } finally {
+    stopTimer();
+    ctx.m.el.removeEventListener('close', stopTimer);
+    setMbBusy(ctx, false);
+  }
+  const current = ctx.panelToken === token && ctx.panel.isConnected && ctx.m.el.isConnected;
+  return current ? result : { ...result, stale: true };
+}
+
 async function refreshDiff(ctx) {
   const { album } = ctx;
-  ctx.showPanel('Odśwież metadane', spinner('Pobieram dane z MusicBrainz…'));
-  let diff;
-  try {
-    diff = await api.post(`/library/${album.id}/refresh`);
-  } catch (err) {
-    ctx.showPanel('Odśwież metadane', el('p', { class: 'lib-error', text: api.errorMessage(err, 'Nie udało się pobrać danych z MusicBrainz.') }));
+  const res = await mbRequest(ctx, 'Odśwież metadane', 'Pobieram dane z MusicBrainz…', `/library/${album.id}/refresh`);
+  if (!res || res.stale) return;
+  if (res.error) {
+    ctx.showPanel('Odśwież metadane', el('p', { class: 'lib-error', text: api.errorMessage(res.error, 'Nie udało się pobrać danych z MusicBrainz.') }));
     return;
   }
+  const diff = res.data;
   const rel = diff.release || {};
   const source = el('p', { class: 'muted small', text: `Wydanie w MusicBrainz: ${[rel.album_artist, rel.album, rel.release_year].filter(Boolean).join(' · ')}` });
   const changed = (diff.tracks || []).filter((t) => (t.changes || []).length || t.renamed);
@@ -436,15 +486,16 @@ async function refreshDiff(ctx) {
 
 async function completeness(ctx) {
   const { album } = ctx;
-  ctx.showPanel('Sprawdź kompletność', spinner('Porównuję z wydaniem w MusicBrainz…'));
-  let info;
-  try {
-    info = await api.post(`/library/${album.id}/completeness`);
-  } catch (err) {
-    ctx.showPanel('Sprawdź kompletność', el('p', { class: 'lib-error', text: api.errorMessage(err, 'Nie udało się sprawdzić kompletności.') }));
+  const res = await mbRequest(ctx, 'Sprawdź kompletność', 'Porównuję z wydaniem w MusicBrainz…', `/library/${album.id}/completeness`);
+  if (!res) return;
+  // The check may change the album's review flags, so the tile follows even if the panel moved on.
+  if (res.data) refreshAlbum(ctx);
+  if (res.stale) return;
+  if (res.error) {
+    ctx.showPanel('Sprawdź kompletność', el('p', { class: 'lib-error', text: api.errorMessage(res.error, 'Nie udało się sprawdzić kompletności.') }));
     return;
   }
-  refreshAlbum(ctx);
+  const info = res.data;
   const missing = info.missing || [];
   if (!missing.length) {
     ctx.showPanel('Sprawdź kompletność', el('p', { text: `Album jest kompletny: ${info.present} z ${info.total} utworów.` }));
