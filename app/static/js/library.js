@@ -450,10 +450,8 @@ async function completeness(ctx) {
     return;
   }
   const multi = (album.formats || []).length > 1;
-  const fetch = info.can_fetch_missing && album.source_url ? button('Dobierz brakujące', () => {
-    ctx.m.close();
-    openInDownload(album.source_url, `Podgląd albumu jest na ekranie Pobierz. Brakuje: ${missing.length}; utwory, które już masz, aplikacja pominie przy pobieraniu.`);
-  }, { kind: 'primary small', iconName: 'download' }) : null;
+  const fetch = info.can_fetch_missing && album.source_url
+    ? button('Dobierz brakujące', () => fetchMissing(ctx, fetch), { kind: 'primary small', iconName: 'download' }) : null;
   ctx.showPanel('Sprawdź kompletność',
     el('p', { text: `Masz ${info.present} z ${info.total} utworów. Brakuje:` }),
     el('ul', { class: 'lib-missing' }, missing.map((t) => el('li', {},
@@ -462,6 +460,32 @@ async function completeness(ctx) {
       el('span', { class: 'small faint lib-track-time', text: clock(t.duration_s) })))),
     fetch ? el('div', { class: 'lib-panel-foot' }, fetch)
       : el('p', { class: 'faint small', text: 'Nie wiadomo, skąd pobrano ten album: wklej jego link na ekranie Pobierz.' }));
+}
+
+// The server builds the preview with only the missing tracks selected; the download screen
+// opens it by id (#/download?preview=<id>, download.js) and leaves the start to the user.
+async function fetchMissing(ctx, btn) {
+  btn.disabled = true;
+  const label = btn.querySelector('span');
+  if (label) label.textContent = 'Szukam brakujących…';
+  let res;
+  try {
+    res = await api.post(`/library/${ctx.album.id}/completeness`, { fetch_missing: true });
+  } catch (err) {
+    ui.toast(api.errorMessage(err, 'Nie udało się przygotować podglądu.'), { kind: 'error' });
+    btn.disabled = false;
+    if (label) label.textContent = 'Dobierz brakujące';
+    return;
+  }
+  ctx.m.close();
+  location.hash = `#/download?preview=${encodeURIComponent(res.preview_id)}`;
+  if (res.selected) {
+    const n = res.selected;
+    const what = plural(n, 'brakujący utwór', 'brakujące utwory', 'brakujących utworów');
+    ui.toast(`Zaznaczono ${what}. Sprawdź i kliknij „Pobierz”.`, { kind: 'ok', timeout: 8000 });
+  } else {
+    ui.toast('Nie udało się dopasować brakujących utworów: zaznacz je ręcznie i kliknij „Pobierz”.', { timeout: 10000 });
+  }
 }
 
 async function refreshAlbum(ctx) {

@@ -125,9 +125,10 @@ function showChannel(url) {
 }
 
 // ---------------------------------------------------------------- entries
-function addEntry(id, url) {
+// `manual`: a preview opened by id (Library "Dobierz brakujące") never starts by itself.
+function addEntry(id, url, { manual = false } = {}) {
   const entry = {
-    id, url, preview: null, card: el('article', { class: 'pcard' }), opts: defaultOptions(),
+    id, url, manual, preview: null, card: el('article', { class: 'pcard' }), opts: defaultOptions(),
     jobId: null, submitting: false, lastIndex: null, detailsOpen: false, pendingRender: false,
   };
   entry.card.addEventListener('focusout', () => setTimeout(() => {
@@ -140,8 +141,33 @@ function addEntry(id, url) {
   renderCard(entry);
   api.get(`/preview/${encodeURIComponent(id)}`).then((p) => {
     if (p && p.id && !entry.preview) setPreview(entry, p);
-  }).catch(() => { /* data arrives via SSE */ });
+  }).catch((err) => {
+    // A pasted link's preview data arrives via SSE; a preview opened by id may have expired.
+    if (entry.manual && err.status === 404 && !entry.preview) {
+      removeEntry(entry);
+      ui.toast('Ten podgląd już wygasł. Otwórz go jeszcze raz.', { kind: 'error' });
+    }
+  });
   updateEmpty();
+}
+
+// Opens an existing preview (created by the server) by id, e.g. #/download?preview=<id>.
+function openPreview(id) {
+  const existing = state.entries.get(id);
+  if (existing) setActive(existing);
+  else addEntry(id, '', { manual: true });
+}
+
+const PREVIEW_ROUTE = /^#\/?download\?(?:.*&)?preview=([^&]+)/;
+
+function openFromHash() {
+  const m = location.hash.match(PREVIEW_ROUTE);
+  if (!m) return;
+  // Drop the parameter (no hashchange event), so a reload does not reopen the preview.
+  history.replaceState(null, '', '#/download');
+  try {
+    openPreview(decodeURIComponent(m[1]));
+  } catch { /* malformed id in a hand-typed address: nothing to open */ }
 }
 
 function removeEntry(entry) {
@@ -167,6 +193,7 @@ function setActive(entry) {
 
 function setPreview(entry, p) {
   entry.preview = p;
+  if (!entry.url && p.url) entry.url = p.url;
   renderCard(entry);
   if (state.active === entry) renderOptions();
   maybeAutoStart(entry);
@@ -174,7 +201,7 @@ function setPreview(entry, p) {
 
 function maybeAutoStart(entry) {
   const p = entry.preview;
-  if (!state.auto || entry.jobId || entry.submitting || !p) return;
+  if (!state.auto || entry.manual || entry.jobId || entry.submitting || !p) return;
   if (p.auto_ready && unresolved(p).length === 0) startJob(entry);
 }
 
@@ -682,4 +709,4 @@ function render(container) {
   textarea.focus();
 }
 
-ui.registerScreen('download', { render });
+ui.registerScreen('download', { render, onShow: openFromHash });
