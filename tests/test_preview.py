@@ -407,6 +407,27 @@ async def test_duplicate_issue(world: World) -> None:
     assert p.auto_ready is True
 
 
+async def test_fetch_missing_preview_has_no_duplicate_issue(world: World) -> None:
+    # "Dobierz brakujące" opens a preview of an album that is in the library by design.
+    db.execute(
+        "INSERT INTO library_albums (folder_path, layout, album_artist, album, origin, formats) "
+        "VALUES (?, 'album', ?, ?, 'scan', '[\"mp3\"]')",
+        ("/lib/Radiohead/OK Computer", "Radiohead", "OK Computer"),
+    )
+    assert issue(await settled(), "duplicate") is not None  # a plain paste still warns
+    pid = await pv.create_preview(ALBUM_URL, allow_duplicate=True)
+    p = await pv.wait_settled(pid, 5)
+    assert p is not None
+    await _drain(pid)
+    assert issue(p, "duplicate") is None and p.auto_ready
+    # Later recomputations (selection patch, restart) do not bring it back.
+    p = await pv.patch_preview(pid, {"selected": {p.tracks[0].key: False}})
+    assert issue(p, "duplicate") is None
+    pv._ctxs.clear()
+    p = await pv.patch_preview(pid, {"selected": {p.tracks[0].key: True}})
+    assert issue(p, "duplicate") is None and p.auto_ready
+
+
 async def test_duplicate_ignores_article_and_punctuation(world: World) -> None:
     # Same rule as the library (library.find_duplicate): "The X" == "X", punctuation ignored.
     db.execute(

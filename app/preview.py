@@ -39,7 +39,7 @@ How a preview is built (T14):
 Preview.sources holds per source the basic fields with the track list (album, album_artist,
 release_year, total_tracks, total_discs, compilation, mb ids, "ref", "tracks"), or
 {"error": message_pl}. Source.YOUTUBE describes the pasted video/playlist and Source.USER
-the user's own corrections ({"release": {...}, "cover": id}). The data needed to continue
+the user's own corrections ({"release": {...}, "cover": id, "allow_duplicate": true}). The data needed to continue
 after a restart is rebuilt from these summaries and from resolved issues.
 A preview that failed as a whole (album not found, extraction error) has no tracks, its
 source marked "error" and the Polish reason in match.reasons.
@@ -179,6 +179,7 @@ class _Ctx:
     enrich_started: bool = False
     covers_pending: int = 0
     duplicate: dict | None = None
+    allow_duplicate: bool = False  # "Dobierz brakujące": the album is in the library by design
     # single video
     video_track: TrackMeta | None = None
     official_track: TrackMeta | None = None
@@ -350,14 +351,18 @@ def _user_summary(ctx: _Ctx) -> dict:
         out["release"] = dict(ctx.release_patch)
     if ctx.user_cover and ctx.preview.chosen_cover:
         out["cover"] = ctx.preview.chosen_cover
+    if ctx.allow_duplicate:
+        out["allow_duplicate"] = True
     return out
 
 
 # --------------------------------------------------------------------------- public API
 
 
-async def create_preview(url: str) -> str:
+async def create_preview(url: str, *, allow_duplicate: bool = False) -> str:
     """Create a preview, return its id at once; data arrives via SSE (preview:<id>).
+
+    allow_duplicate: no "already in the library" issue (library "Dobierz brakujące").
 
     Raises links.LinkError (bad link) and ChannelLink.
     """
@@ -400,7 +405,7 @@ async def create_preview(url: str) -> str:
         created_at=time.time(),
     )
     options = _default_options()
-    ctx = _Ctx(preview=preview, link=link, options=options)
+    ctx = _Ctx(preview=preview, link=link, options=options, allow_duplicate=allow_duplicate)
     ctx.collision_policy = options["collision_policy"]
     _remember(ctx)
     await asyncio.to_thread(store_preview, preview)
@@ -1656,7 +1661,7 @@ async def _refresh(ctx: _Ctx, *, with_paths: bool = True) -> None:
     _rebuild(ctx)
     if with_paths or not p.paths:
         await _compute_paths(ctx)
-    if p.layout is LayoutMode.ALBUM and p.release is not None:
+    if p.layout is LayoutMode.ALBUM and p.release is not None and not ctx.allow_duplicate:
         ctx.duplicate = await asyncio.to_thread(_find_duplicate, p.release)
     else:
         ctx.duplicate = None
@@ -1923,6 +1928,7 @@ def _restore(p: Preview) -> _Ctx:
     user = p.sources.get(Source.USER) or {}
     ctx.release_patch = dict(user.get("release") or {})
     ctx.user_cover = bool(user.get("cover"))
+    ctx.allow_duplicate = bool(user.get("allow_duplicate"))
     for t in p.tracks:
         ctx.selected[t.key] = t.selected
         if t.name_override:
