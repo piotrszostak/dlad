@@ -253,7 +253,8 @@ function toolsCard() {
   const tools = Object.entries(st.tools || {}).map(([k, t]) => el('li', {}, dot(t.ok),
     el('span', { class: 's-grow', text: TOOL_LABELS[k] || k }),
     el('span', { class: 'muted small', text: t.version ? `${t.version}${!t.ok && t.min ? ` (wymagane ${t.min})` : ''}` : 'brak' })));
-  const versions = Object.entries(st.versions || {}).filter(([, v]) => typeof v === 'string').map(([k, v]) => el('li', {},
+  // `source` (base | pylib) is shown in words on the update card, not here (user decision 2026-12-12).
+  const versions = Object.entries(st.versions || {}).filter(([k, v]) => k !== 'source' && typeof v === 'string').map(([k, v]) => el('li', {},
     dot(true), el('span', { class: 's-grow', text: k }), el('span', { class: 'muted small', text: k === 'yt_dlp' ? ui.formatDateVersion(v) : v })));
   if (!st.versions) versions.push(el('li', {}, dot(false), el('span', { class: 's-grow', text: 'yt-dlp' }), el('span', { class: 'muted small', text: 'nie udało się sprawdzić' })));
   const mode = st.mode === 'container' ? 'kontenerowy' : st.mode === 'native' ? 'natywny' : (st.mode || '?');
