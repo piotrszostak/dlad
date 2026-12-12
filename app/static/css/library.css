@@ -1,0 +1,80 @@
+/* Screen "Biblioteka" (owner: T21). */
+.screen-library { display: flex; flex-direction: column; gap: 18px; }
+.lib-top, .lib-bar, .lib-filters { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lib-top { justify-content: space-between; }
+.lib-search { flex: 1 1 260px; width: auto; min-width: 0; }
+.lib-scan, .lib-wait { display: flex; align-items: center; gap: 8px; }
+.lib-error, .lib-job-err { color: var(--error); }
+
+/* Album grid */
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 22px 18px; }
+.lib-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; color: inherit; }
+.lib-cover { position: relative; display: block; margin-bottom: 8px; }
+.lib-img { display: flex; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); background: var(--bg-3); align-items: center; justify-content: center; color: var(--fg-3); transition: filter 0.15s; }
+.lib-tile:hover .lib-img { filter: brightness(1.12); }
+.lib-tile.review .lib-img { outline: 2px solid var(--warn); outline-offset: -2px; }
+.lib-flag { position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / 72%); color: var(--warn); font-size: 0.75rem; }
+.lib-flag .icon { width: 14px; height: 14px; }
+.lib-artist, .lib-album { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-album { font-weight: 600; }
+.lib-artist { color: var(--fg-2); font-size: 0.85rem; }
+.lib-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--fg-3); font-size: 0.75rem; }
+.lib-formats { letter-spacing: 0.04em; }
+
+/* History */
+.lib-history { display: flex; flex-direction: column; gap: 8px; }
+.lib-job { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); }
+.lib-job-cover { flex: none; width: 52px; height: 52px; border-radius: var(--radius-s); object-fit: cover; background: var(--bg-3); display: flex; align-items: center; justify-content: center; color: var(--fg-3); }
+.lib-job-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lib-job-title, .lib-job-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-state { flex: none; padding: 2px 10px; border-radius: 999px; background: var(--bg-3); color: var(--fg-2); font-size: 0.8rem; }
+.lib-state.st-done { color: var(--ok); }
+.lib-state.st-error { color: var(--error); }
+.lib-state.st-queued, .lib-state.st-downloading, .lib-state.st-processing, .lib-state.st-tagging { color: var(--accent); }
+
+/* Album card */
+.lib-card { display: flex; flex-direction: column; gap: 18px; }
+.lib-card-head { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; align-items: start; }
+.lib-card-cover { display: flex; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); background: var(--bg-3); align-items: center; justify-content: center; color: var(--fg-3); }
+.lib-card-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.lib-card-artist { color: var(--fg-2); }
+.lib-card-album { font-size: 1.35rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.lib-path { overflow-wrap: anywhere; }
+.lib-review { display: flex; gap: 8px; margin-top: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: var(--radius-s); color: var(--warn); }
+.lib-review ul { margin: 4px 0 0; padding-left: 18px; color: var(--fg-2); }
+.lib-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.lib-panel { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-3); }
+.lib-panel .btn-row { align-self: flex-start; }
+.lib-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lib-panel-foot { display: flex; justify-content: flex-end; }
+.lib-hints { display: flex; flex-wrap: wrap; gap: 6px; }
+.lib-hint { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-2); color: var(--fg-2); cursor: pointer; font-size: 0.85rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-hint:hover { color: var(--fg); background: var(--bg-4); }
+.lib-hint.artist { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.lib-diffs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lib-diff-track { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.lib-diff-track .lib-diffs { padding-left: 12px; }
+.lib-old { color: var(--fg-3); text-decoration: line-through; }
+.lib-new { color: var(--ok); }
+.lib-missing { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.lib-missing li { display: flex; align-items: baseline; gap: 6px; }
+.lib-player { display: flex; flex-direction: column; gap: 4px; }
+.lib-audio { width: 100%; }
+.lib-tracks-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.lib-tracks { list-style: none; margin: 0; padding: 0; }
+.lib-track { display: flex; align-items: center; gap: 8px; padding: 2px 0; border-top: 1px solid var(--line); }
+.lib-track.playing .lib-track-title { color: var(--accent); }
+.lib-track.missing .lib-track-title { color: var(--fg-3); }
+.lib-track-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lib-track-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-track-time { flex: none; margin-left: auto; padding-left: 8px; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 640px) {
+  .lib-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+  .lib-filters { flex: 1 1 100%; justify-content: space-between; }
+  .lib-card-head { grid-template-columns: minmax(0, 1fr); }
+  .lib-card-cover { max-width: 140px; }
+  .lib-job { flex-wrap: wrap; gap: 10px; }
+  .lib-job-body { flex-basis: calc(100% - 66px); }
+  .lib-state { margin-left: 62px; }
+}
