@@ -684,6 +684,31 @@ async def test_list_search_and_cursor(manager: jobs.JobManager, fake_pool: FakeP
     assert len(db.query("SELECT * FROM archive")) == 1  # archive stays
 
 
+def test_api_job_follows_collision_choice_from_preview(fake_pool: FakePool) -> None:
+    """'Nadpisz' chosen in the preview's collision issue wins over the settings' policy."""
+    with api_client() as client:
+        issue = Issue(
+            id="collision", kind="collision", message="", actions=[], resolved="overwrite"
+        )
+        p = asyncio.run(make_preview(1, issues=[issue]))
+        existing = config.get_config().library / "Artist A" / "Album X" / "01 - Song 1.opus"
+        existing.parent.mkdir(parents=True)
+        existing.write_bytes(b"not mine")
+        r = client.post(
+            "/api/jobs", json={"preview_id": p.id, "preset_id": "album-opus", "format": "opus"}
+        )
+        assert r.status_code == 201, r.text
+        job_id = r.json()["id"]
+        deadline = time.monotonic() + 20
+        job = client.get(f"/api/jobs/{job_id}").json()
+        while job["state"] not in TERMINAL and time.monotonic() < deadline:
+            time.sleep(0.05)
+            job = client.get(f"/api/jobs/{job_id}").json()
+        assert job["state"] == "done"
+        assert job["tracks"][0]["state"] == "done"
+        assert existing.read_bytes() != b"not mine"
+
+
 def test_api_flow(fake_pool: FakePool) -> None:
     with api_client() as client:
         p = asyncio.run(make_preview(2))

@@ -70,6 +70,10 @@ async def post_jobs(body: JobCreate) -> JSONResponse:
     if found is None:
         _raise(JobError("preview_not_found", "Nie znaleziono podglądu. Wklej link ponownie."))
     overrides = dict(body.overrides)
+    # The choice made in the preview's collision issue wins over the preset's policy.
+    chosen = next((i.resolved for i in found.issues if i.kind == "collision" and i.resolved), None)
+    if chosen is not None and "collision_policy" not in overrides:
+        overrides["collision_policy"] = chosen
     if body.format is not None:
         overrides["format"] = body.format.value
     if body.target_root is not None:
