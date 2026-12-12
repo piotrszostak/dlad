@@ -444,8 +444,9 @@ def test_fetch_missing_creates_preview_with_only_missing_selected(
     fake.tracks = [t("v1", "Room One", 1), t("v2", "Hall", 2), t("v3", "Stairs", 3)]
     patches: list[dict] = []
 
-    async def create(url: str) -> str:
+    async def create(url: str, *, allow_duplicate: bool = False) -> str:
         assert url.startswith("https://music.youtube.com/")
+        assert allow_duplicate  # the album is in the library by design
         return "new"
 
     async def patch(pid: str, body: dict) -> Any:

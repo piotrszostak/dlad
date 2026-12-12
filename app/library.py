@@ -1251,7 +1251,7 @@ async def fetch_missing(album_id: int) -> dict:
         raise LibraryError(
             "no_source", "Nie wiadomo, skąd pobrano ten album. Wklej link na ekranie Pobierz.", 409
         )
-    preview_id = await preview.create_preview(url)
+    preview_id = await preview.create_preview(url, allow_duplicate=True)
     deadline = time.monotonic() + FETCH_MISSING_WAIT_S
     p = preview.get_preview(preview_id)
     while p is not None and not p.tracks and time.monotonic() < deadline:
