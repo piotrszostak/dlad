@@ -12,6 +12,7 @@
 .upd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .upd-busy { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-2); }
 .upd-ver { text-align: right; white-space: normal; }
+.upd-nowrap { white-space: nowrap; }
 .upd-ok { display: flex; align-items: center; gap: 8px; color: var(--ok); }
 .upd-body { display: flex; flex-direction: column; gap: 10px; }
 .upd-body p { margin: 0; }

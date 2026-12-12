@@ -334,3 +334,15 @@ export function toast(message, { kind = '', timeout = 5000, action = null } = {}
   if (timeout) setTimeout(close, timeout);
   return close;
 }
+
+// == fix: version format ==
+// yt-dlp versions are dates: YYYY.MM.DD on GitHub ("2026.12.06"), PEP 440-normalised on PyPI ("2026.12.6");
+// nightly builds add a part ("2026.12.10.232943.dev0"). Source: github.com/yt-dlp/yt-dlp/releases and
+// pypi.org/project/yt-dlp/#history, checked 2026-12-12. Shown as an ISO date (user decision 2026-12-12,
+// docs/decyzje.md); the extra part goes in brackets; anything else is shown unchanged.
+export function formatDateVersion(v) {
+  const m = typeof v === 'string' ? /^(\d{4})\.(\d{1,2})\.(\d{1,2})(?:\.(.+))?$/.exec(v) : null;
+  if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31) return v;
+  const date = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  return m[4] ? `${date} (.${m[4]})` : date;
+}
