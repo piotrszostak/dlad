@@ -398,6 +398,32 @@ async def test_channel_errors(ytm: FakeYTM, monkeypatch: pytest.MonkeyPatch) -> 
     assert failed.value.message_pl == "Kanał nie istnieje."
 
 
+async def test_missing_channel_is_not_found(ytm: FakeYTM, monkeypatch: pytest.MonkeyPatch) -> None:
+    unavailable = {"error": {"code": "unavailable", "message_pl": "Film jest niedostępny."}}
+    monkeypatch.setattr(channels.pool, "get_pool", lambda: WorkerPool(unavailable))
+    with pytest.raises(channels.ChannelError) as missing:
+        await channels.channel_overview("https://www.youtube.com/@nosuchband")
+    assert missing.value.status == 404
+    assert missing.value.message_pl == "Nie znaleziono kanału. Sprawdź link."
+    with api_client() as client:
+        r = client.post("/api/channels", json={"url": "https://www.youtube.com/@nosuchband"})
+    assert r.status_code == 404
+    assert r.json()["detail"] == {
+        "code": "not_found",
+        "message_pl": "Nie znaleziono kanału. Sprawdź link.",
+    }
+
+
+async def test_other_channel_errors_keep_worker_message(
+    ytm: FakeYTM, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    network = {"error": {"code": "network", "message_pl": "Błąd sieci."}}
+    monkeypatch.setattr(channels.pool, "get_pool", lambda: WorkerPool(network))
+    with pytest.raises(channels.ChannelError) as failed:
+        await channels.channel_overview("https://www.youtube.com/@someband")
+    assert (failed.value.status, failed.value.message_pl) == (502, "Błąd sieci.")
+
+
 def test_channels_api(ytm: FakeYTM) -> None:
     with api_client() as client:
         r = client.post("/api/channels", json={"url": f"https://www.youtube.com/channel/{CHANNEL}"})

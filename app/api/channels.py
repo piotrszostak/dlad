@@ -1,8 +1,8 @@
 """Channels and the SponsorBlock switch of a preview (T19).
 
 - POST /channels {"url"} -> 200 {"name": str|None, "items": [{"id", "kind", "title", "year",
-  "url", "cover"}]}; 400 bad_link (not a channel), 404 empty, 502 failure ({"code",
-  "message_pl"}).
+  "url", "cover"}]}; 400 bad_link (not a channel), 404 not_found (no such channel),
+  404 empty, 502 failure ({"code", "message_pl"}).
 - PUT /sponsorblock/{preview_id} {"enabled": bool} -> 200 to_dict(Preview). The PATCH
   /preview contract has no SponsorBlock key, so the switch in "Szczegóły" uses this path
   (owner T19); POST /jobs then follows the preview's choice.
@@ -36,7 +36,10 @@ async def post_channels(body: Annotated[dict[str, Any], Body()]) -> dict:
     except channels.ChannelError as exc:
         raise HTTPException(
             status_code=exc.status,
-            detail={"code": _CODES.get(exc.status, "channel_failed"), "message_pl": exc.message_pl},
+            detail={
+                "code": exc.code or _CODES.get(exc.status, "channel_failed"),
+                "message_pl": exc.message_pl,
+            },
         ) from None
 
 
