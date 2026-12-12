@@ -17,7 +17,7 @@ function setState(next) {
   state = next;
   if (prev && prev.status === 'installing' && next.status === 'done') {
     const v = next.current && next.current.yt_dlp;
-    ui.toast(v ? `Zaktualizowano yt-dlp do wersji ${v}.` : 'Zaktualizowano yt-dlp.', { kind: 'ok' });
+    ui.toast(v ? `Zaktualizowano yt-dlp do wersji ${ui.formatDateVersion(v)}.` : 'Zaktualizowano yt-dlp.', { kind: 'ok' });
   }
   if (prev && prev.status === 'installing' && next.status === 'error') {
     ui.toast(next.error || 'Aktualizacja nie powiodła się.', { kind: 'error' });
@@ -57,7 +57,12 @@ function watch(fn) {
 }
 
 function versionText(v) {
-  return v && v.yt_dlp ? v.yt_dlp : '?';
+  return v && v.yt_dlp ? ui.formatDateVersion(v.yt_dlp) : '?';
+}
+
+// Keeps "2026-12-06" on one line: browsers may break after a hyphen.
+function nowrap(text) {
+  return el('span', { class: 'upd-nowrap', text });
 }
 
 function when(ts) {
@@ -85,8 +90,9 @@ function renderBanner(container) {
     box.replaceChildren(
       icon(failed ? 'alert' : 'download', 'icon upd-icon'),
       el('span', { class: 'upd-text' },
-        el('span', { text: `Jest nowa wersja yt-dlp: ${latest}` }),
-        el('span', { class: 'muted', text: failed ? s.error : `Masz ${versionText(s.current)}. Aktualizacja często naprawia błędy pobierania.` })),
+        el('span', {}, 'Jest nowa wersja yt-dlp: ', nowrap(ui.formatDateVersion(latest))),
+        failed ? el('span', { class: 'muted', text: s.error })
+          : el('span', { class: 'muted' }, 'Masz ', nowrap(versionText(s.current)), '. Aktualizacja często naprawia błędy pobierania.')),
       el('span', { class: 'upd-actions' },
         button(failed ? 'Spróbuj ponownie' : 'Aktualizuj', install, { kind: 'primary small', iconName: 'download' }),
         button('', () => { localStorage.setItem(DISMISS_KEY, latest); box.hidden = true; },
@@ -114,7 +120,7 @@ function renderCard(container) {
     const checked = when(s.checked_at);
     const rows = [
       ['Zainstalowana', s.current ? `${versionText(s.current)}${source}` : 'nie udało się sprawdzić'],
-      ['Najnowsza w PyPI', latest || (s.check_error ? 'nie udało się sprawdzić' : 'jeszcze nie sprawdzono')],
+      ['Najnowsza w PyPI', ui.formatDateVersion(latest) || (s.check_error ? 'nie udało się sprawdzić' : 'jeszcze nie sprawdzono')],
     ];
     const notes = [];
     if (checked) notes.push(el('p', { class: 'faint small', text: `Sprawdzono: ${checked}` }));

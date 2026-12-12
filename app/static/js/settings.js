@@ -254,7 +254,7 @@ function toolsCard() {
     el('span', { class: 's-grow', text: TOOL_LABELS[k] || k }),
     el('span', { class: 'muted small', text: t.version ? `${t.version}${!t.ok && t.min ? ` (wymagane ${t.min})` : ''}` : 'brak' })));
   const versions = Object.entries(st.versions || {}).filter(([, v]) => typeof v === 'string').map(([k, v]) => el('li', {},
-    dot(true), el('span', { class: 's-grow', text: k }), el('span', { class: 'muted small', text: v })));
+    dot(true), el('span', { class: 's-grow', text: k }), el('span', { class: 'muted small', text: k === 'yt_dlp' ? ui.formatDateVersion(v) : v })));
   if (!st.versions) versions.push(el('li', {}, dot(false), el('span', { class: 's-grow', text: 'yt-dlp' }), el('span', { class: 'muted small', text: 'nie udało się sprawdzić' })));
   const mode = st.mode === 'container' ? 'kontenerowy' : st.mode === 'native' ? 'natywny' : (st.mode || '?');
   return card({ title: 'Narzędzia', iconName: 'wrench' },
