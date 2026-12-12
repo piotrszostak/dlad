@@ -595,4 +595,17 @@ function render(root) {
   loadSystem();
 }
 
-ui.registerScreen('library', { render, onShow: () => { if (els) refreshStatus(); } });
+// Windows opened here (album card, cover picker, confirmations) are modal, so any open dialog
+// belongs to the Library; a hash change (link, "Back") must not leave them over another screen.
+let shown = false;
+window.addEventListener('hashchange', () => {
+  if (!shown || location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] === 'library') return;
+  shown = false;
+  for (const dialog of document.querySelectorAll('dialog[open]')) {
+    for (const audio of dialog.querySelectorAll('audio')) audio.pause();
+    dialog.close();
+    dialog.remove();
+  }
+});
+
+ui.registerScreen('library', { render, onShow: () => { shown = true; if (els) refreshStatus(); } });
