@@ -44,6 +44,10 @@ _OPEN = ""
 _CLOSE = ""
 _PRIVATE_RE = re.compile(f"[{_OPEN}{_CLOSE}]")
 _WS_RE = re.compile(r"\s+")
+# Names only, tags keep the dots (user decision 2026-12-13, docs/decyzje.md):
+# 3+ dots become "…" so the Windows trailing-dot strip cannot empty a title.
+_DOTS_RE = re.compile(r"\.{3,}")
+_ELLIPSIS = "\u2026"
 _RESERVED = frozenset(
     {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
     | {f"{dev}{n}" for dev in ("COM", "LPT") for n in (*"0123456789", "¹", "²", "³")}
@@ -354,7 +358,8 @@ def _protect_template(template: str) -> tuple[str, list[int]]:
 
 
 def _normalize(text: str) -> str:
-    return _WS_RE.sub(" ", unicodedata.normalize("NFC", text)).strip()
+    text = _DOTS_RE.sub(_ELLIPSIS, unicodedata.normalize("NFC", text))
+    return _WS_RE.sub(" ", text).strip()
 
 
 def _clean_value(text: str) -> str:
@@ -365,7 +370,7 @@ def _clean_value(text: str) -> str:
 
 def _clean_component(component: str) -> tuple[str, bool]:
     """Windows rules for one path component; returns (component, reserved_name_fixed)."""
-    text = sanitize_filename(component) if component else ""
+    text = sanitize_filename(_DOTS_RE.sub(_ELLIPSIS, component)) if component else ""
     text = text.strip().strip(".").rstrip(" .")
     if not text:
         return "_", False
