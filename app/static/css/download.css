@@ -122,6 +122,9 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
   .track-no { display: none; }
   /* The file-name row keeps its number column, otherwise the input drops into the 40px number cell. */
   .name-row .track-no { display: block; }
+  /* File name may wrap so the problem tags ("plik już istnieje") stay readable instead of "plik …". */
+  .track-path { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; white-space: normal; overflow-wrap: anywhere; }
+  .track-path .tag { margin: 0; }
   .track-main { grid-column: 2; grid-row: 1; }
   /* Version icon next to the duration; the "Użyj filmu" switch, if any, on its own line below. */
   .track-version { display: contents; }

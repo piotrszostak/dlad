@@ -29,12 +29,13 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; font-size: 
 .s-cmd code { flex: 1; overflow-x: auto; white-space: nowrap; }
 .s-examples { display: flex; flex-direction: column; gap: 6px; min-height: 1.5em; }
 .s-ex { display: flex; flex-direction: column; }
-.s-ex code { color: var(--fg); word-break: break-all; }
+.s-ex code { color: var(--fg); overflow-wrap: anywhere; }
 .s-error { color: var(--error); }
 .s-error:empty { display: none; }
 .s-warn { align-items: flex-start; color: var(--warn); font-size: 0.9rem; }
 .s-warn .icon { margin-top: 2px; }
-.s-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+/* Two columns where labels fit, one on phones (labels must not touch the next toggle). */
+.s-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px 20px; }
 .s-num-input { width: 14ch; }
 .s-slot:empty { display: none; }
 
@@ -48,5 +49,4 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; font-size: 
 .s-facts .icon { flex: none; margin-top: 2px; color: var(--fg-3); }
 .s-links { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.88rem; }
 .s-doc { color: var(--accent); }
-.s-doc { display: inline-flex; align-items: center; gap: 4px; }
-.s-doc .icon { width: 14px; height: 14px; }
+.s-doc .icon { width: 14px; height: 14px; margin-left: 4px; vertical-align: -2px; }
