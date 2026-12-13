@@ -155,7 +155,7 @@ def _year(release_date: Any) -> int | None:
     return year if year > 0 else None
 
 
-def _plural_tracks(n: int) -> str:
+def plural_tracks(n: int) -> str:
     if n == 1:
         return "utwór"
     if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
@@ -180,7 +180,7 @@ def _differences(
     if want_tracks is not None and total_tracks != want_tracks:
         delta = total_tracks - want_tracks
         word = "więcej" if delta > 0 else "mniej"
-        diffs.append(f"{abs(delta)} {_plural_tracks(abs(delta))} {word}")
+        diffs.append(f"{abs(delta)} {plural_tracks(abs(delta))} {word}")
     return diffs
 
 
@@ -356,6 +356,31 @@ async def find_best(
     return to_candidate(
         best.ref, release, artist=artist, album=album, total_tracks=total_tracks
     ), release
+
+
+async def find_other_artist(
+    artist: str, album: str, total_tracks: int | None
+) -> ReleaseCandidate | None:
+    """The album credited to another artist, offered to the user instead of "not found".
+
+    Call after find_best gave None: its searches are cached, so this costs no requests.
+    Only the same title (also without edition suffixes) and the same track count qualify,
+    so Coma's 12-track "Czerwony album" is not offered for Abradab's 13-track one.
+    """
+    if not artist or total_tracks is None:
+        return None
+    for plain in (False, True):
+        for cand in await search_albums(artist, album, plain=plain):
+            same_title = _norm(cand.album) == _norm(album) or (
+                _norm_base(cand.album) == _norm_base(album) and bool(_norm_base(album))
+            )
+            if (
+                same_title
+                and cand.total_tracks == total_tracks
+                and not _same_artist(cand.album_artist, artist)
+            ):
+                return cand
+    return None
 
 
 async def find_album(

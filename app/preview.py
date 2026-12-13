@@ -75,6 +75,7 @@ from app.models import (
     MatchResult,
     PathResult,
     Preview,
+    ReleaseCandidate,
     ReleaseMeta,
     Source,
     TrackMeta,
@@ -178,6 +179,8 @@ class _Ctx:
     yt: ReleaseMeta | None = None  # whole YT Music album
     deezer: ReleaseMeta | None = None
     deezer_ref: str | None = None
+    # "deezer_artist": Deezer has the album only under another artist; used on the user's word
+    deezer_other: Issue | None = None
     mb: ReleaseMeta | None = None  # confident match, best or chosen candidate
     mismatches: list[dict] = field(default_factory=list)
     enrich_started: bool = False
@@ -812,6 +815,9 @@ async def _enrich_deezer(ctx: _Ctx) -> None:
     assert yt is not None
     try:
         found = await deezer.find_best(yt.album_artist, yt.album, yt.total_tracks)
+        other = None
+        if found is None:
+            other = await deezer.find_other_artist(yt.album_artist, yt.album, yt.total_tracks)
     except fetch.FetchError as exc:
         async with ctx.lock:
             p.source_status[Source.DEEZER] = "error"
@@ -821,6 +827,8 @@ async def _enrich_deezer(ctx: _Ctx) -> None:
     async with ctx.lock:
         if found is None:
             p.source_status[Source.DEEZER] = "empty"
+            if other is not None:
+                ctx.deezer_other = _deezer_other_issue(other)
         else:
             candidate, release = found
             ctx.deezer, ctx.deezer_ref = release, candidate.ref
@@ -829,6 +837,24 @@ async def _enrich_deezer(ctx: _Ctx) -> None:
             if release.cover_url:
                 _add_cover(ctx, release.cover_url, Source.DEEZER)
         await _refresh(ctx)
+
+
+def _deezer_other_issue(cand: ReleaseCandidate) -> Issue:
+    """Same title and track count under another artist: Deezer data only if the user agrees
+    (decision 2026-12-13 in docs/decyzje.md; Abradab vs Coma differ in track count)."""
+    return Issue(
+        id="deezer_artist",
+        kind="release_match",
+        message=(
+            f"Deezer ma album „{cand.album}” ({cand.total_tracks} "
+            f"{deezer.plural_tracks(cand.total_tracks)}) tylko pod innym wykonawcą: "
+            f"„{cand.album_artist}”. Użyć jego metadanych i okładki?"
+        ),
+        actions=[
+            IssueAction(f"use:{cand.ref}", "Użyj z Deezera"),
+            IssueAction("skip", "Pomiń Deezera"),
+        ],
+    )
 
 
 def _reference_length(ctx: _Ctx, track: TrackMeta) -> float | None:
@@ -1581,6 +1607,9 @@ def _issues(ctx: _Ctx) -> list[Issue]:
         )
 
     album = p.layout is LayoutMode.ALBUM and p.release is not None
+    if album and ctx.deezer_other is not None:
+        add(replace(ctx.deezer_other, resolved=None))
+
     if album and p.match.status == "uncertain" and p.match.candidates:
         fallback = Source.DEEZER if ctx.deezer is not None else Source.YTMUSIC
         actions = [
@@ -1912,6 +1941,8 @@ async def _use_ref(ctx: _Ctx, ref: str) -> None:
             ctx.deezer, ctx.deezer_ref = release, ref
             p.sources[Source.DEEZER] = _summary(release, ref)
             p.source_status[Source.DEEZER] = "ok"
+            if release.cover_url:
+                _add_cover(ctx, release.cover_url, Source.DEEZER)
         else:
             raise PreviewError("Nieprawidłowy identyfikator wydania.")
     except fetch.FetchError as exc:
@@ -1987,6 +2018,8 @@ def _restore(p: Preview) -> _Ctx:
     for issue in p.issues:
         if issue.id == "audio_match":  # single video (album tracks: ctx.album_audio)
             ctx.audio_reasons = []
+        if issue.id == "deezer_artist":
+            ctx.deezer_other = issue
         if issue.resolved is None:
             continue
         if issue.kind == "mismatch":

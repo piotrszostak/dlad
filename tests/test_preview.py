@@ -111,6 +111,8 @@ class World:
         )
         self.deezer_found = True
         self.deezer_gate: asyncio.Event | None = None
+        # Deezer album credited to another artist (asked about when find_best finds nothing).
+        self.deezer_other: ReleaseCandidate | None = None
         self.pool = FakePool()
         self.fetched: dict[str, ReleaseMeta] = {}
         self.official: tuple[TrackMeta | None, ReleaseMeta | None, MatchResult] | None = None
@@ -144,6 +146,12 @@ def world(database: Any, monkeypatch: pytest.MonkeyPatch) -> World:
             return None
         rel = deezer_album()
         return deezer.to_candidate("14879699", rel), rel
+
+    async def find_other_artist(artist: str, album: str, total: int | None) -> Any:
+        return copy.deepcopy(w.deezer_other)
+
+    async def get_album(album_id: str) -> ReleaseMeta:
+        return deezer_album()
 
     async def match_release(reference: ReleaseMeta, *, fallback_source: Source) -> Any:
         w.mb_references.append(copy.deepcopy(reference))
@@ -180,6 +188,8 @@ def world(database: Any, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(ytmusic, "find_official", find_official)
     monkeypatch.setattr(ytmusic, "track_release", track_release)
     monkeypatch.setattr(deezer, "find_best", find_best)
+    monkeypatch.setattr(deezer, "find_other_artist", find_other_artist)
+    monkeypatch.setattr(deezer, "get_album", get_album)
     monkeypatch.setattr(musicbrainz, "match_release", match_release)
     monkeypatch.setattr(musicbrainz, "fetch_release", fetch_release)
     monkeypatch.setattr(pv.covers, "register_remote", register_remote)
@@ -272,6 +282,50 @@ async def test_deezer_missing_and_musicbrainz_not_found(world: World) -> None:
     assert p.source_status[Source.MUSICBRAINZ] == "empty"
     assert p.auto_ready is True
     assert [c.source for c in p.covers] == [Source.YTMUSIC]
+
+
+def _deezer_other_artist(world: World) -> None:
+    world.deezer_found = False
+    world.deezer_other = ReleaseCandidate(
+        Source.DEEZER, "14879699", "OK Computer", "Various Artists", None, 12, 1, []
+    )
+    world.mb = (MatchResult("not_found", Source.YTMUSIC, [], ["MusicBrainz nie zna."]), None)
+
+
+async def test_deezer_album_of_another_artist_is_a_question(world: World) -> None:
+    _deezer_other_artist(world)
+    p = await settled()
+    found = issue(p, "deezer_artist")
+    assert found is not None and found.kind == "release_match" and found.resolved is None
+    assert "„Various Artists”" in found.message and "„OK Computer”" in found.message
+    assert [a.id for a in found.actions] == ["use:14879699", "skip"]
+    assert p.source_status[Source.DEEZER] == "empty"
+    assert not p.auto_ready  # nothing is taken from it until the user says so
+    assert Source.DEEZER not in {c.source for c in p.covers}
+    assert Source.DEEZER not in p.sources
+
+
+async def test_deezer_album_of_another_artist_use(world: World) -> None:
+    _deezer_other_artist(world)
+    p = await settled()
+    p = await pv.patch_preview(p.id, {"issue": {"id": "deezer_artist", "action": "use:14879699"}})
+    await _drain(p.id)
+    p = pv._ctxs[p.id].preview
+    assert issue(p, "deezer_artist").resolved == "use:14879699"
+    assert p.source_status[Source.DEEZER] == "ok"
+    assert p.release is not None and p.release.release_year == 1997  # from Deezer
+    assert Source.DEEZER in {c.source for c in p.covers}
+    assert p.auto_ready
+
+
+async def test_deezer_album_of_another_artist_skip_after_restart(world: World) -> None:
+    _deezer_other_artist(world)
+    p = await settled()
+    pv._ctxs.clear()  # server restart: the question comes back from the stored preview
+    p = await pv.patch_preview(p.id, {"issue": {"id": "deezer_artist", "action": "skip"}})
+    assert issue(p, "deezer_artist").resolved == "skip"
+    assert p.source_status[Source.DEEZER] == "empty"
+    assert p.auto_ready
 
 
 async def test_ytmusic_album_error(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

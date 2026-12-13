@@ -217,6 +217,37 @@ def test_same_title_picks_the_right_artist(fake: FakeDeezer) -> None:
     assert found is not None and found[0].ref == "2"
 
 
+def test_other_artist_with_another_track_count_is_not_offered(fake: FakeDeezer) -> None:
+    # Abradab's "Czerwony album" has 13 tracks; Coma's has 12: not the same album.
+    fake.overrides[deezer.SEARCH_URL] = {"data": [_search_hit(1, "Czerwony album", "Coma", 12)]}
+    assert asyncio.run(deezer.find_other_artist("Abradab", "Czerwony album", 13)) is None
+
+
+def test_other_artist_with_same_title_and_track_count_is_offered(fake: FakeDeezer) -> None:
+    # A compilation credited on YouTube Music to its compiler, on Deezer to Various Artists.
+    fake.overrides[deezer.SEARCH_URL] = {
+        "data": [
+            _search_hit(1, "Hity lata", "Różni wykonawcy", 15),
+            _search_hit(2, "Hity lata 2", "Różni wykonawcy", 18),
+        ]
+    }
+    found = asyncio.run(deezer.find_other_artist("Jan Kowalski", "Hity lata", 15))
+    assert found is not None
+    assert (found.ref, found.album_artist, found.album) == ("1", "Various Artists", "Hity lata")
+    assert all(url == deezer.SEARCH_URL for url, _ in fake.calls)  # nothing fetched yet
+
+
+def test_other_artist_needs_a_known_track_count(fake: FakeDeezer) -> None:
+    fake.overrides[deezer.SEARCH_URL] = {"data": [_search_hit(1, "Czerwony album", "Coma", 12)]}
+    assert asyncio.run(deezer.find_other_artist("Abradab", "Czerwony album", None)) is None
+
+
+def test_other_artist_ignores_the_same_artist(fake: FakeDeezer) -> None:
+    # Same artist but rejected for another reason: no "another artist" question.
+    fake.overrides[deezer.SEARCH_URL] = {"data": [_search_hit(1, "Czerwony album", "Abradab", 13)]}
+    assert asyncio.run(deezer.find_other_artist("Abradab", "Czerwony album", 13)) is None
+
+
 def test_empty_artist_does_not_reject_candidates(fake: FakeDeezer) -> None:
     fake.overrides[deezer.SEARCH_URL] = {"data": [_search_hit(1, "Czerwony album", "Coma", 12)]}
     _serve_album(fake, 1, "Czerwony album", "Coma", 12)
