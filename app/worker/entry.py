@@ -360,6 +360,8 @@ def helper_main(pylib_dir: str | None, conn: Connection) -> None:
     """Body of the persistent helper: answers ("call", fn, payload) until EOF."""
     os.setsid()
     select_ytdlp(pylib_dir)
+    # Start-up is over: the pool starts timing calls only after this.
+    _send(conn, ("ready", None))
     while True:
         try:
             message = conn.recv()

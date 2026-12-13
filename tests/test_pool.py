@@ -14,6 +14,7 @@ import sys
 import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -88,6 +89,13 @@ def helper_crash(payload: dict) -> dict:
 def helper_sleep(payload: dict) -> dict:
     time.sleep(30)
     return {}
+
+
+def slow_helper_bootstrap(pylib_dir: str | None, conn: Any) -> None:
+    # A helper whose start-up (interpreter + imports) is slower than the call limit,
+    # as in a cold container.
+    time.sleep(1.0)
+    entry.helper_main(pylib_dir, conn)
 
 
 # ---------------------------------------------------------------- fixtures
@@ -274,6 +282,33 @@ async def test_helper_timeout() -> None:
         result = await wp.helper(f"{ME}:helper_sleep", {})
         assert result["error"]["code"] == "worker_crashed"
         assert "pid" in await wp.helper(f"{ME}:helper_pid", {})
+    finally:
+        await wp.stop()
+
+
+async def test_helper_timeout_excludes_start_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tests.test_pool as this
+
+    monkeypatch.setattr(pool, "_helper_bootstrap", this.slow_helper_bootstrap)
+    wp = pool.WorkerPool(helper_timeout=0.5)
+    try:
+        assert "pid" in await wp.helper(f"{ME}:helper_pid", {})
+        result = await wp.helper(f"{ME}:helper_sleep", {})
+        assert result["error"]["code"] == "worker_crashed"
+        assert "pid" in await wp.helper(f"{ME}:helper_pid", {})  # restarted helper is slow too
+    finally:
+        await wp.stop()
+
+
+async def test_helper_start_up_has_its_own_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tests.test_pool as this
+
+    monkeypatch.setattr(pool, "_helper_bootstrap", this.slow_helper_bootstrap)
+    monkeypatch.setattr(pool, "HELPER_START_TIMEOUT_S", 0.3)
+    wp = pool.WorkerPool(helper_timeout=5)
+    try:
+        result = await wp.helper(f"{ME}:helper_pid", {})
+        assert result["error"]["code"] == "worker_crashed"
     finally:
         await wp.stop()
 

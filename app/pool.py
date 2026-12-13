@@ -74,7 +74,8 @@ _CTX = multiprocessing.get_context("spawn")
 
 KILL_GRACE_S = 3.0
 PROGRESS_INTERVAL_S = 0.25  # at most 4 progress events per second per track
-HELPER_TIMEOUT_S = 60.0
+HELPER_TIMEOUT_S = 60.0  # one call, counted after the helper said "ready"
+HELPER_START_TIMEOUT_S = 60.0  # spawn + imports, kept apart from the call limit
 
 
 # ---------------------------------------------------------------- process bootstraps
@@ -278,6 +279,14 @@ class WorkerPool:
                 log.warning("Helper process died; restarting")
             await self._stop_helper()
             self._start_helper()
+            assert self._helper_conn is not None
+            try:
+                tag, _ = await _recv(self._helper_conn, HELPER_START_TIMEOUT_S)
+                if tag != "ready":
+                    raise RuntimeError(f"unexpected helper message {tag!r}")
+            except BaseException:
+                await self._stop_helper()
+                raise
         assert self._helper_conn is not None
         return self._helper_conn
 
