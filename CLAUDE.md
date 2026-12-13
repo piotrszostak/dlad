@@ -92,6 +92,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - `preview_start` odmawia portu, który ma wpis z innej rozmowy, nawet gdy proces już nie żyje: daj wpisowi nową nazwę i port.
 - Równoległe gałęzie dopisujące na końcu `docs/decyzje.md` kolidują przy scalaniu: zostaw oba wpisy.
 - Serwer z atrapą źródła (skrypt podmieniający np. `deezer.find_best` i wołający `uvicorn.run`): kod w `if __name__ == "__main__":`, bo pula procesów startuje przez spawn i bez tego proces pomocniczy pada (`build_paths failed: helper crashed`).
+- Bramka uruchamia `.venv/bin/…` ścieżką względną, a worktree nie ma `.venv`: na czas commitu dowiązanie `.venv` do głównej kopii, po commicie usuń.
 - Nagranie od użytkownika (`.webm`, bez dźwięku): klatki co 2 s z czasem (`ffmpeg … fps=1/2,drawtext`) zebrane w arkusze `tile=5x2`, wtedy 2 minuty to 6 obrazów.
 
 # Jak ze mną pracować
