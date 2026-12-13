@@ -1,6 +1,14 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "attribution": { "commit": "", "pr": "", "sessionUrl": false },
+  "skillOverrides": {
+    "prototyp": "user-invocable-only",
+    "drawing-board": "user-invocable-only",
+    "user-roleplay": "user-invocable-only",
+    "na-telefonie": "user-invocable-only",
+    "przeglad-zasad": "user-invocable-only",
+    "ocena-projektu": "user-invocable-only"
+  },
   "permissions": {
     "defaultMode": "default",
     "ask": [
