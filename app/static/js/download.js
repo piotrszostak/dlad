@@ -655,13 +655,11 @@ function notify(title, body, albumId = null) {
     ui.toast(`${title}: ${body}`, { kind: 'ok' });
     return;
   }
-  // `actions` (several buttons) comes with the toast change on a parallel branch; until it is
-  // merged ui.toast shows only `action`, the first of them.
   const actions = [
     { label: 'Biblioteka', iconName: 'library', onClick: () => showInLibrary(albumId) },
     { label: 'Otwórz folder', iconName: 'folder-open', onClick: () => openAlbumFolder(albumId) },
   ];
-  ui.toast(`${title}: ${body}`, { kind: 'ok', timeout: 10000, actions, action: actions[0] });
+  ui.toast(`${title}: ${body}`, { kind: 'ok', timeout: 10000, actions });
 }
 
 // ---------------------------------------------------------------- screen
