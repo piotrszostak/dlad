@@ -107,6 +107,7 @@ function templatePicker(initial, onValid) {
   const show = (choice) => {
     input.hidden = choice !== CUSTOM;
     tiles.el.hidden = choice !== TILES;
+    tiles.warnings.hidden = choice !== TILES;
   };
   const buttons = ui.buttonRow(options, choiceOf(initial), (v) => {
     show(v);
@@ -141,7 +142,7 @@ function templatePicker(initial, onValid) {
     schedule(input.value);
   });
   check(input.value);
-  return el('div', { class: 's-template' }, buttons.el, tiles.el, input, out);
+  return el('div', { class: 's-template' }, buttons.el, tiles.el, input, out, tiles.warnings);
 }
 
 // ---------------------------------------------------------------- sections
