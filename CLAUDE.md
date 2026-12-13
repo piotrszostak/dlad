@@ -72,3 +72,6 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Projekt nie ma narzędzia do testów JS: błąd ekranu odtwarzaj sekwencją kroków w podglądzie (`javascript_tool`: wklejenie linku przez `keydown` Enter, kliknięcia, odczyt `.options-foot`) przed poprawką i po niej, a w commicie opisz tę sekwencję.
 - Przeładowanie strony czyści wklejone podglądy na ekranie Pobierz: uprzedź użytkownika, gdy przeładowujesz w trakcie jego testów.
 - Karta podglądu w tle (albo ukryty panel podglądu) nie doładowuje siatki w Bibliotece ani list z `ui.lazyList`, bo nie dochodzą zdarzenia przewijania: przed testem wysuń kartę na wierzch (`tabs_select`) albo pobierz dane przez `api.js`. Subagenci z podglądem potrafią przestawić wspólną kartę na swój port: po ich pracy sprawdź `tabs_context`.
+- Style modułów nie są zamknięte w ekranie: `download.css` ma ogólne `.field`, które łapie każdy element z tą klasą, także w Ustawieniach. Nowy moduł nadaje klasom własny przedrostek (np. `tt-` w `template-tiles.js`).
+- `navigate` na ten sam adres różniący się tylko częścią po `#` nie przeładowuje strony, więc zostają stare JS i CSS: przeładuj przez `javascript_tool` (`location.reload()`).
+- Podgląd z kodu w worktree: wpis w `.claude/launch.json` z `uvicorn --app-dir <ścieżka worktree>` i własnym portem (`DLAD_PORT`), inaczej serwer wczyta kod z głównej kopii.
