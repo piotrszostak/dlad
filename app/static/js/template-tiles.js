@@ -227,10 +227,15 @@ export function tileEditor(initialKeys, onChange) {
       const current = line.querySelector(`[data-id="${it.id}"]`);
       if (current) current.classList.add('tt-dragging');
     };
+    // An interrupted drag from the palette (e.g. a system gesture on a phone) adds nothing.
+    const cancel = () => {
+      if (fromPalette) items = items.filter((x) => x !== it);
+      up();
+    };
     const up = () => {
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', up);
-      removeEventListener('pointercancel', up);
+      removeEventListener('pointercancel', cancel);
       if (ghost) {
         ghost.remove();
         draw();
@@ -245,7 +250,7 @@ export function tileEditor(initialKeys, onChange) {
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
-    addEventListener('pointercancel', up);
+    addEventListener('pointercancel', cancel);
   }
 
   // Over the template box, with some slack so a drop on its edge still counts.
