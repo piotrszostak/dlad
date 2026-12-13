@@ -4,6 +4,7 @@
 .q-top, .q-section-head, .q-head { justify-content: space-between; }
 .q-tools, .q-actions { flex-wrap: wrap; gap: 6px; }
 .q-actions { gap: 2px; justify-content: flex-end; }
+.q-actions .q-library { margin-right: auto; text-decoration: none; }
 .q-section { display: flex; flex-direction: column; gap: 12px; }
 .q-section h2 { display: flex; align-items: baseline; gap: 8px; }
 .q-n { color: var(--fg-3); font-weight: 400; font-size: 0.9rem; }

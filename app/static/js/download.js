@@ -2,6 +2,7 @@
 // Data: Preview = models.to_dict (app/preview.py), job = app/jobs.py, SSE envelope (api.js).
 import * as api from './api.js';
 import * as ui from './ui.js';
+import { openAlbumFolder, showInLibrary } from './albumlinks.js';
 
 const { el, icon, button } = ui;
 
@@ -635,7 +636,7 @@ function watchJob(entry, jobId) {
     const title = [job.artist, job.title].filter(Boolean).join(' — ') || 'Album';
     if (job.state === 'done') {
       stop();
-      notify('Pobrano album', title);
+      notify('Pobrano album', title, job.album_id);
     } else if (job.state === 'error' || job.state === 'cancelled') {
       stop();
       if (job.state === 'error') {
@@ -645,11 +646,21 @@ function watchJob(entry, jobId) {
   });
 }
 
-function notify(title, body) {
+function notify(title, body, albumId = null) {
   if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
     try { new Notification(title, { body, icon: '/static/icons.svg' }); return; } catch { /* fall back to toast */ }
   }
-  ui.toast(`${title}: ${body}`, { kind: 'ok' });
+  if (albumId == null) {
+    ui.toast(`${title}: ${body}`, { kind: 'ok' });
+    return;
+  }
+  // `actions` (several buttons) comes with the toast change on a parallel branch; until it is
+  // merged ui.toast shows only `action`, the first of them.
+  const actions = [
+    { label: 'Biblioteka', iconName: 'library', onClick: () => showInLibrary(albumId) },
+    { label: 'Otwórz folder', iconName: 'folder-open', onClick: () => openAlbumFolder(albumId) },
+  ];
+  ui.toast(`${title}: ${body}`, { kind: 'ok', timeout: 10000, actions, action: actions[0] });
 }
 
 // ---------------------------------------------------------------- screen

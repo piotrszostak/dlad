@@ -2,6 +2,7 @@
 // Job dict, GET /queue and events: app/jobs.py docstring; SSE envelope: api.js.
 import * as api from './api.js';
 import * as ui from './ui.js';
+import { libraryAlbumHash, openAlbumFolder } from './albumlinks.js';
 
 const { el, icon, button } = ui;
 
@@ -187,7 +188,12 @@ function buildCard(job) {
   const curLabel = el('span', { class: 'q-cur-label muted small' });
   const cur = el('div', { class: 'q-cur' }, curLabel, curBar.el);
   const id = encodeURIComponent(job.id);
+  const inLibrary = job.state === 'done' && job.album_id != null;
   const actions = el('div', { class: 'q-actions' },
+    inLibrary ? el('a', { class: 'btn ghost small q-library', attrs: { href: libraryAlbumHash(job.album_id), title: 'Pokaż album w Bibliotece' } },
+      icon('library'), el('span', { text: 'W bibliotece' })) : null,
+    inLibrary ? button('', () => openAlbumFolder(job.album_id),
+      { kind: 'ghost icon-only', iconName: 'folder-open', title: 'Otwórz folder' }) : null,
     ACTIVE.has(job.state)
       ? button('', () => act(api.post(`/jobs/${id}/cancel`)), { kind: 'icon-only', iconName: 'x', title: 'Anuluj' }) : null,
     job.state === 'error' || job.state === 'cancelled'
