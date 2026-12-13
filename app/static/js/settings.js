@@ -2,6 +2,7 @@
 // cookies: GET /system/status (app/api/system.py). Extra sections via slot "settings.sections".
 import * as api from './api.js';
 import * as ui from './ui.js';
+import { DEFAULT_TILES, joinTiles, parseTiles, tileEditor } from './template-tiles.js';
 
 const { el, icon, button } = ui;
 
@@ -17,6 +18,7 @@ const TEMPLATES = [
   { value: '%(album_artist)s - %(album)s/%(disc_number&{}-|)s%(track_number)02d %(title)s', label: 'Płaski', hint: 'Wykonawca - Album/01 Tytuł' },
 ];
 const CUSTOM = '__custom';
+const TILES = '__tiles';
 const EXAMPLE_LABELS = ['Album', 'Album dwupłytowy (płyta 2)', 'Album bez roku'];
 const COVER_LABELS = { coverartarchive: 'Cover Art Archive', itunes: 'iTunes', deezer: 'Deezer', youtube: 'YouTube' };
 const SB_CATEGORIES = [
@@ -88,20 +90,37 @@ function savingToggle(label, value, patchFor) {
   return t;
 }
 
-// Template chooser: built-in buttons + own field with a debounced live preview.
+// Template chooser: built-in buttons, tiles (template-tiles.js) and own field, with a debounced live preview.
 function templatePicker(initial, onValid) {
   const input = el('input', { class: 'input mono', attrs: { type: 'text', spellcheck: 'false', 'aria-label': 'Własny szablon nazwy' } });
   const out = el('div', { class: 's-examples', attrs: { 'aria-live': 'polite' } });
-  const options = [...TEMPLATES, { value: CUSTOM, label: 'Własny' }];
-  const choiceOf = (v) => (options.some((o) => o.value === v) ? v : CUSTOM);
-  const buttons = ui.buttonRow(options, choiceOf(initial), (v) => {
-    if (v === CUSTOM) { input.hidden = false; input.focus(); return; }
-    input.value = v;
-    input.hidden = true;
-    check(v);
-  }, { label: 'Szablon nazwy' });
+  const options = [...TEMPLATES, { value: TILES, label: 'Z kafelków' }, { value: CUSTOM, label: 'Własny' }];
+  const isBuiltin = (v) => TEMPLATES.some((o) => o.value === v);
+  const choiceOf = (v) => (isBuiltin(v) ? v : parseTiles(v) ? TILES : CUSTOM);
   let timer = null;
   let seq = 0;
+  const schedule = (v) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => check(v), 300);
+  };
+  const tiles = tileEditor(parseTiles(initial) || DEFAULT_TILES, (v) => { input.value = v; schedule(v); });
+  const show = (choice) => {
+    input.hidden = choice !== CUSTOM;
+    tiles.el.hidden = choice !== TILES;
+  };
+  const buttons = ui.buttonRow(options, choiceOf(initial), (v) => {
+    show(v);
+    if (v === CUSTOM) { input.focus(); return; }
+    if (v === TILES) {
+      const keys = parseTiles(input.value) || DEFAULT_TILES;
+      tiles.set(keys);
+      input.value = joinTiles(keys);
+      check(input.value);
+      return;
+    }
+    input.value = v;
+    check(v);
+  }, { label: 'Szablon nazwy' });
   async function check(v) {
     const n = ++seq;
     try {
@@ -116,14 +135,13 @@ function templatePicker(initial, onValid) {
     }
   }
   input.value = initial || TEMPLATES[0].value;
-  input.hidden = choiceOf(initial) !== CUSTOM;
+  show(choiceOf(input.value));
   input.addEventListener('input', () => {
-    clearTimeout(timer);
-    buttons.set(choiceOf(input.value));
-    timer = setTimeout(() => check(input.value), 300);
+    if (isBuiltin(input.value)) buttons.set(input.value);
+    schedule(input.value);
   });
-  check(initial || TEMPLATES[0].value);
-  return el('div', { class: 's-template' }, buttons.el, input, out);
+  check(input.value);
+  return el('div', { class: 's-template' }, buttons.el, tiles.el, input, out);
 }
 
 // ---------------------------------------------------------------- sections
