@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app import fetch, paths
+from app import fetch, paths, settings
 from app import preview as pv
 from app.models import AudioOrigin, LayoutMode, Source
 from app.worker import download
@@ -260,6 +260,15 @@ async def test_sponsor_segments_lookup(database: Any) -> None:
     assert len(url.path.rsplit("/", 1)[1]) == 4  # hash prefix, never the video id
     assert VIDEO_ID not in str(url)
     assert json.loads(url.params["categories"]) == ["music_offtopic"]
+
+
+def test_preview_defaults_cut_every_cuttable_category(database: Any) -> None:
+    categories, enabled = pv.sponsorblock_defaults()
+    assert categories == list(settings.SPONSORBLOCK_CUT_CATEGORIES)
+    assert "hook" in categories and "chapter" not in categories
+    assert enabled is True
+    settings.update_settings({"sponsorblock_categories": []})
+    assert pv.sponsorblock_defaults()[0] == list(settings.SPONSORBLOCK_CUT_CATEGORIES)
 
 
 async def test_sponsor_segments_none_and_error(database: Any) -> None:

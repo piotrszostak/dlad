@@ -126,7 +126,7 @@ ui.registerSlot('download.details', (container, { preview, api }) => {
     }
   });
   box.append(el('div', { class: 'sb-head' }, toggle.el,
-    ui.info('Wycina z filmu fragmenty bez muzyki (intro, rozmowy, zakończenie) według bazy SponsorBlock. Kategorie wybierasz w Ustawieniach.',
+    ui.info('Wycina z filmu fragmenty oznaczone w bazie SponsorBlock: reklamy, wstępy, zakończenia, rozmowy i inne fragmenty bez muzyki. Kategorie wybierasz w Ustawieniach.',
       { label: 'Co robi SponsorBlock' }).el));
 
   let status;

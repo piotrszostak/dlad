@@ -29,6 +29,20 @@ def test_defaults_and_update(database) -> None:
     assert settings.get_settings()["parallel_tracks"] == 3
 
 
+def test_sponsorblock_cuts_every_cuttable_category_by_default(database) -> None:
+    cuttable = settings.SPONSORBLOCK_CUT_CATEGORIES
+    assert set(cuttable) == set(settings.SPONSORBLOCK_CATEGORIES) - {"poi_highlight", "chapter"}
+    assert "hook" in cuttable and "music_offtopic" in cuttable
+    assert settings.get_settings()["sponsorblock_categories"] == list(cuttable)
+    opts = settings.resolve_job_options(None)
+    assert opts["sponsorblock"] == list(cuttable)
+
+
+def test_stored_sponsorblock_choice_survives_new_default(database) -> None:
+    settings.update_settings({"sponsorblock_categories": ["music_offtopic"]})
+    assert settings.get_settings()["sponsorblock_categories"] == ["music_offtopic"]
+
+
 @pytest.mark.parametrize(
     "patch",
     [
@@ -165,7 +179,7 @@ def test_resolve_job_options(database, app_env) -> None:
         "format": "opus",
         "template": TEMPLATE_DEFAULT,
         "target_root": str(app_env.library),
-        "sponsorblock": ["music_offtopic"],
+        "sponsorblock": list(settings.SPONSORBLOCK_CUT_CATEGORIES),
         "replaygain": True,
         "ydl_extra": {},
         "collision_policy": "skip",

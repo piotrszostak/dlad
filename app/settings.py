@@ -23,13 +23,36 @@ from app import db
 from app.config import get_config
 from app.models import TEMPLATE_DEFAULT, TEMPLATE_FLAT, Format
 
+COVER_SOURCES = ("coverartarchive", "itunes", "deezer", "youtube")
+# yt-dlp SponsorBlock categories (yt_dlp/postprocessor/sponsorblock.py, CATEGORIES,
+# yt-dlp 2026.12.06 source, checked 2026-12-08).
+SPONSORBLOCK_CATEGORIES = (
+    "sponsor",
+    "intro",
+    "outro",
+    "selfpromo",
+    "preview",
+    "filler",
+    "interaction",
+    "music_offtopic",
+    "hook",
+    "poi_highlight",
+    "chapter",
+)
+# yt-dlp marks these but never removes them from the audio.
+SPONSORBLOCK_NOT_CUT = frozenset({"poi_highlight", "chapter"})
+# Default: cut everything that can be cut (user decision 2026-12-13, docs/decyzje.md).
+SPONSORBLOCK_CUT_CATEGORIES = tuple(
+    c for c in SPONSORBLOCK_CATEGORIES if c not in SPONSORBLOCK_NOT_CUT
+)
+
 DEFAULT_SETTINGS: dict = {
     "default_format": "opus",
     "template": TEMPLATE_DEFAULT,
     "default_preset": "album-opus",
     "cover_sources_order": ["coverartarchive", "itunes", "deezer", "youtube"],
     "replaygain": True,
-    "sponsorblock_categories": ["music_offtopic"],
+    "sponsorblock_categories": list(SPONSORBLOCK_CUT_CATEGORIES),
     "parallel_albums": 1,  # 1 or 2
     "parallel_tracks": 3,
     "rate_limit_bps": None,
@@ -66,22 +89,6 @@ BUILTIN_PRESETS: list[dict] = [
     },
 ]
 
-COVER_SOURCES = ("coverartarchive", "itunes", "deezer", "youtube")
-# yt-dlp SponsorBlock categories (yt_dlp/postprocessor/sponsorblock.py, CATEGORIES,
-# yt-dlp 2026.12.06 source, checked 2026-12-08).
-SPONSORBLOCK_CATEGORIES = (
-    "sponsor",
-    "intro",
-    "outro",
-    "selfpromo",
-    "preview",
-    "filler",
-    "interaction",
-    "music_offtopic",
-    "hook",
-    "poi_highlight",
-    "chapter",
-)
 COLLISION_POLICIES = ("skip", "overwrite", "number")
 FALLBACK_PRESET = "album-opus"
 MAX_TEMPLATE_LEN = 500
