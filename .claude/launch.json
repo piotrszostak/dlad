@@ -21,6 +21,27 @@
       "port": 8788,
       "autoPort": false,
       "autoVerify": false
+    },
+    {
+      "name": "dlad-t24",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "DLAD_PORT=8790",
+        "XDG_CONFIG_HOME=/tmp/claude-1000/s/782262613813/scratchpad/t24/cfg",
+        "XDG_DATA_HOME=/tmp/claude-1000/s/782262613813/scratchpad/t24/data",
+        "XDG_CACHE_HOME=/tmp/claude-1000/s/782262613813/scratchpad/t24/cache",
+        "/home/ps/sandbox/dlad/.venv/bin/python",
+        "-m",
+        "uvicorn",
+        "--app-dir",
+        "/home/ps/sandbox/dlad/.claude/worktrees/T24",
+        "app.main:app",
+        "--port",
+        "8790"
+      ],
+      "port": 8790,
+      "autoPort": false,
+      "autoVerify": false
     }
   ]
 }
