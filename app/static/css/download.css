@@ -121,6 +121,8 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
   /* Track row: title and duration on the first line, version choice below. */
   .track { grid-template-columns: 24px minmax(0, 1fr) auto auto; row-gap: 2px; }
   .track-no { display: none; }
+  /* The file-name row keeps its number column, otherwise the input drops into the 40px number cell. */
+  .name-row .track-no { display: block; }
   .track-main { grid-column: 2; grid-row: 1; }
   /* Version icon next to the duration; the "Użyj filmu" switch, if any, on its own line below. */
   .track-version { display: contents; }
