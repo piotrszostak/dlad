@@ -298,7 +298,9 @@ def _score(cand: ReleaseCandidate, artist: str, album: str, total_tracks: int | 
         score += 1
     else:
         return -1
-    if _same_artist(cand.album_artist, artist):
+    if artist and not _same_artist(cand.album_artist, artist):
+        return -1  # same title by another artist (Abradab vs Coma), see docs/decyzje.md
+    if artist:
         score += 3
     if total_tracks is not None:
         score += (
