@@ -24,3 +24,7 @@ Projekt z centrali, dopasowany 2026-12-13 według wyborów startu (ścieżka szy
 Historia:
 - 2026-12-11: zdjęta blokada zapisu `CLAUDE.md` (był `chmod 444`) na prośbę użytkownika; poprawiona pułapka o starych modułach JS (pliki statyczne mają teraz `Cache-Control: no-cache`).
 - 2026-12-13: start z centrali (opis wyżej).
+
+## Zmiany z edytora
+
+- 2026-12-13: aktualizacja z centrali 7ce0c3c → 5f42e77, naniesione proste zmiany: 2 (dla agenta zostały: 2)
