@@ -11,7 +11,8 @@ API shapes (contract, coordinator):
      "needs_review": bool, "review_reasons": [str],
      "progress": {"done": int, "total": int, "percent": float},
      "tracks": [{"key", "title", "state": TrackState, "percent": float|None,
-                 "error_code": str|None, "error_message": str|None, "final_path": str|None}]}
+                 "error_code": str|None, "error_message": str|None, "final_path": str|None}],
+     "album_id": int|None (library album of the first placed track; derived, see decyzje.md)}
 - SSE topic "job:<id>": "job.state" (job dict), "job.progress" (to_dict(ProgressEvent)).
 - SSE topic "queue": "queue.changed" (JobManager.status()), "system.brake" on topic "system":
     {"reason": str (Polish), "until": float epoch} or {"reason": None, "until": None}.
@@ -106,6 +107,14 @@ _TRACK_WEIGHT = {
     TrackState.SKIPPED: 1.0,
     TrackState.ERROR: 1.0,
 }
+# Columns of a job row. album_id is derived at read time: the library album that holds the
+# job's first placed track (null for jobs without one, e.g. removed from the library).
+_JOB_COLUMNS = (
+    "j.*, m.title, m.artist, m.cover_thumb, m.folder, m.needs_review, m.review_reasons, "
+    "m.track_titles, (SELECT lt.album_id FROM job_tracks t "
+    "JOIN library_tracks lt ON lt.path = t.final_path "
+    "WHERE t.job_id = j.id ORDER BY t.rowid LIMIT 1) AS album_id"
+)
 
 # Interrupt reasons of a running job.
 _CANCEL = "cancel"
@@ -602,8 +611,7 @@ class JobManager:
             params.extend([created, cursor_id])
         order = "ASC" if ascending else "DESC"
         sql = (
-            "SELECT j.*, m.title, m.artist, m.cover_thumb, m.folder, m.needs_review, "
-            "m.review_reasons, m.track_titles FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id"
+            f"SELECT {_JOB_COLUMNS} FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id"
             + (" WHERE " + " AND ".join(where) if where else "")
             + f" ORDER BY j.created_at {order}, j.id {order} LIMIT ?"
         )
@@ -632,8 +640,7 @@ class JobManager:
 
     def _job_row(self, job_id: str) -> Any:
         return db.query_one(
-            "SELECT j.*, m.title, m.artist, m.cover_thumb, m.folder, m.needs_review, "
-            "m.review_reasons, m.track_titles FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id "
+            f"SELECT {_JOB_COLUMNS} FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id "
             "WHERE j.id = ?",
             (job_id,),
         )
@@ -710,6 +717,7 @@ class JobManager:
                 "percent": round(100 * weight / total, 1) if total else 0.0,
             },
             "tracks": track_items,
+            "album_id": row["album_id"],
         }
 
     # -------------------------------------------------------- persistence helpers

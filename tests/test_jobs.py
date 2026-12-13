@@ -295,6 +295,35 @@ async def test_album_with_one_failed_track_is_done_and_needs_review(
     assert len(db.query("SELECT * FROM archive WHERE format = 'opus'")) == 2
 
 
+async def test_done_job_links_to_its_library_album(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(2)
+    job_id = await manager.submit(make_spec(p))
+    job = await wait_job(manager, job_id)
+
+    album = db.query_one("SELECT id FROM library_albums")
+    assert job["album_id"] == album["id"]
+    listed = manager.list_jobs(state="done")["items"]
+    assert [j["album_id"] for j in listed] == [album["id"]]
+
+
+async def test_job_without_library_album_has_no_album_id(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    # Jobs from before the link, or whose album was removed from the library.
+    p = await make_preview(1)
+    job_id = await manager.submit(make_spec(p))
+    await wait_job(manager, job_id)
+    db.execute("DELETE FROM library_albums")
+
+    job = manager.get_job(job_id)
+    assert job is not None and job["state"] == "done"
+    assert job["album_id"] is None
+    queued = await jobs.JobManager().submit(make_spec(await make_preview(1)))
+    assert jobs.JobManager().get_job(queued)["album_id"] is None
+
+
 async def test_files_have_only_basic_tags_and_cover(
     manager: jobs.JobManager, fake_pool: FakePool
 ) -> None:
@@ -741,8 +770,11 @@ def test_api_flow(fake_pool: FakePool) -> None:
             "review_reasons",
             "progress",
             "tracks",
+            "album_id",
         }
         assert job["title"] == "Album X" and job["artist"] == "Artist A"
+        album = db.query_one("SELECT id FROM library_albums")
+        assert job["album_id"] == album["id"]
 
         listed = client.get("/api/jobs", params={"state": "done", "q": "artist"}).json()
         assert [j["id"] for j in listed["items"]] == [job_id]

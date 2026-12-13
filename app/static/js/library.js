@@ -684,4 +684,24 @@ window.addEventListener('hashchange', () => {
   }
 });
 
-ui.registerScreen('library', { render, onShow: () => { shown = true; if (els) refreshStatus(); } });
+// == fix/queue: album link ==
+// #/library/album/<id> (from the queue and the "Pobrano album" toast) opens that album's card.
+// app.js routes by the part before the first '/', so "#/library?album=<id>" would not reach here.
+const ALBUM_ROUTE = /^#\/?library\/album\/(\d+)$/;
+
+function openFromHash() {
+  const m = location.hash.match(ALBUM_ROUTE);
+  if (!m) return;
+  // Drop the id (no hashchange event), so a reload does not reopen the card.
+  history.replaceState(null, '', '#/library');
+  openAlbum(Number(m[1]));
+}
+
+ui.registerScreen('library', {
+  render,
+  onShow: () => {
+    shown = true;
+    if (els) refreshStatus();
+    openFromHash();
+  },
+});

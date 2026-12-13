@@ -2,6 +2,7 @@
 // Data: Preview = models.to_dict (app/preview.py), job = app/jobs.py, SSE envelope (api.js).
 import * as api from './api.js';
 import * as ui from './ui.js';
+import { openAlbumFolder, showInLibrary } from './albumlinks.js';
 
 const { el, icon, button } = ui;
 
@@ -36,6 +37,7 @@ const state = {
 let listEl;
 let optionsEl;
 let linkArea;
+let autoBox; // "Pobieraj bez klikania" with its hint, shown next to the "Pobierz" button
 
 // ---------------------------------------------------------------- helpers
 const unresolved = (p) => (p && p.issues ? p.issues.filter((i) => !i.resolved) : []);
@@ -590,7 +592,7 @@ function renderOptions() {
   const summary = !entry ? 'Wklej link, aby zobaczyć podgląd.'
     : !p ? 'Możesz pobierać od razu; nazwy i tagi dojdą później.'
       : `${selected} z ${p.tracks.length} utworów`;
-  panel.append(body, el('div', { class: 'options-foot' }, el('p', { class: 'muted small', text: summary }), go));
+  panel.append(body, el('div', { class: 'options-foot' }, el('p', { class: 'muted small', text: summary }), autoBox, go));
 }
 
 function setOption(entry, change, body) {
@@ -635,7 +637,7 @@ function watchJob(entry, jobId) {
     const title = [job.artist, job.title].filter(Boolean).join(' — ') || 'Album';
     if (job.state === 'done') {
       stop();
-      notify('Pobrano album', title);
+      notify('Pobrano album', title, job.album_id);
     } else if (job.state === 'error' || job.state === 'cancelled') {
       stop();
       if (job.state === 'error') {
@@ -645,11 +647,21 @@ function watchJob(entry, jobId) {
   });
 }
 
-function notify(title, body) {
+function notify(title, body, albumId = null) {
   if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
     try { new Notification(title, { body, icon: '/static/icons.svg' }); return; } catch { /* fall back to toast */ }
   }
-  ui.toast(`${title}: ${body}`, { kind: 'ok' });
+  if (albumId == null) {
+    ui.toast(`${title}: ${body}`, { kind: 'ok' });
+    return;
+  }
+  // `actions` (several buttons) comes with the toast change on a parallel branch; until it is
+  // merged ui.toast shows only `action`, the first of them.
+  const actions = [
+    { label: 'Biblioteka', iconName: 'library', onClick: () => showInLibrary(albumId) },
+    { label: 'Otwórz folder', iconName: 'folder-open', onClick: () => openAlbumFolder(albumId) },
+  ];
+  ui.toast(`${title}: ${body}`, { kind: 'ok', timeout: 10000, actions, action: actions[0] });
 }
 
 // ---------------------------------------------------------------- screen
@@ -687,6 +699,9 @@ function render(container) {
     localStorage.setItem(AUTO_KEY, v ? '1' : '0');
     if (v) for (const entry of state.entries.values()) maybeAutoStart(entry);
   });
+  autoBox = el('div', { class: 'auto-box' }, autoToggle.el,
+    ui.info('Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.',
+      { label: 'Co robi „Pobieraj bez klikania”' }).el);
   linkArea = el('div', { class: 'link-slot' });
   listEl = el('div', { class: 'previews empty' },
     el('div', { class: 'empty-note faint' }, icon('download', 'icon big'),
@@ -696,9 +711,7 @@ function render(container) {
   container.append(
     el('div', { class: 'dl-layout' },
       el('div', { class: 'dl-main' },
-        el('div', { class: 'link-bar' }, textarea, el('div', { class: 'auto-box' }, autoToggle.el,
-          ui.info('Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.',
-            { label: 'Co robi „Pobieraj bez klikania”' }).el)), linkArea, listEl),
+        el('div', { class: 'link-bar' }, textarea), linkArea, listEl),
       optionsEl));
   renderOptions();
   api.subscribe('preview:*', onPreviewEvent);
