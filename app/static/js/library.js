@@ -699,7 +699,8 @@ function openFromHash() {
 
 // The screen is rendered once and kept, so the grid (and history) would keep the albums from the
 // first visit: rebuild it on every later visit, and while it is shown, whenever a job ends
-// (fewer running jobs on the "queue" topic), because a finished job adds or extends an album.
+// (fewer running jobs on the "queue" topic) and the list is scrolled near the top, because a finished job adds or
+// extends an album.
 let justRendered = false;
 let lastActive = null;
 let reloadTimer = null;
@@ -711,7 +712,8 @@ api.subscribe('queue', (type, data) => {
   lastActive = active;
   if (!ended || !shown || !els) return;
   clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(() => { if (shown) showList(); }, 300);
+  // Only near the top, where new albums appear: a rebuild resets the list, so it must not yank a user scrolled down.
+  reloadTimer = setTimeout(() => { if (shown && window.scrollY < 200) showList(); }, 300);
 });
 
 ui.registerScreen('library', {
