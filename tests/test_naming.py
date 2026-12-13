@@ -285,15 +285,56 @@ def test_reserved_name_as_album_folder() -> None:
 def test_dot_dot_and_trailing_dots() -> None:
     assert naming.sanitize_component("..") == "_"
     assert naming.sanitize_component(".") == "_"
-    assert naming.sanitize_component("Demo...") == "Demo"
-    assert naming.sanitize_component("...And Justice for All") == "And Justice for All"
+    assert naming.sanitize_component("Demo..") == "Demo"
     t = track("..", "x")
     rel = make_release([t], album="..", album_artist="..")
     path = album_paths(rel)["k1"].rel_path
     assert ".." not in path.split("/")
     check_limits(path)
     no_year = album_paths(release("album_no_year.json"))["vid00000031"].rel_path
-    assert no_year == "Zespół/Demo/01 - CON.opus"
+    assert no_year == "Zespół/Demo…/01 - CON.opus"
+
+
+# User decision 2026-12-13 (docs/decyzje.md): a run of 3+ dots in a file or
+# folder name becomes "…" (U+2026) before the Windows trailing-dot strip.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("...", "…"),
+        ("... (Indios bravos remix)", "… (Indios bravos remix)"),
+        ("Wait....", "Wait…"),
+        ("...And Justice for All", "…And Justice for All"),
+        ("Demo...", "Demo…"),
+        ("A...B", "A…B"),
+        ("Demo..", "Demo"),
+    ],
+)
+def test_three_dots_become_ellipsis(text: str, expected: str) -> None:
+    assert naming.sanitize_component(text) == expected
+
+
+def test_ellipsis_title_in_track_file_name() -> None:
+    tracks = [
+        track("...", "Abradab", 13, key="t13"),
+        track("... (Indios bravos remix)", "Abradab", 8, key="t8"),
+    ]
+    rel = make_release(tracks, album="Czerwony album", album_artist="Abradab")
+    paths = album_paths(rel)
+    assert paths["t13"].rel_path == "Abradab/Czerwony album/13 - ….opus"
+    assert paths["t8"].rel_path == "Abradab/Czerwony album/08 - … (Indios bravos remix).opus"
+    assert "zamieniono niedozwolone znaki" not in paths["t13"].problems
+    assert tracks[0].title == "..."  # tags keep the original title
+
+
+def test_ellipsis_in_album_folder_and_template_literal() -> None:
+    rel = make_release([track()], album="...And Justice for All", album_artist="Metallica")
+    assert album_paths(rel)["k1"].rel_path == "Metallica/…And Justice for All/01 - Tytuł.opus"
+    literal = album_paths(make_release([track()]), "%(album)s.../%(title)s")["k1"].rel_path
+    assert literal == "Album…/Tytuł.opus"
+
+
+def test_preview_template_uses_ellipsis() -> None:
+    assert naming.preview_template("%(title)s...")[0] == "Tytuł utworu…"
 
 
 def test_hard_titles_are_safe() -> None:
