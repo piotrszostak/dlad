@@ -697,11 +697,32 @@ function openFromHash() {
   openAlbum(Number(m[1]));
 }
 
+// The screen is rendered once and kept, so the grid (and history) would keep the albums from the
+// first visit: rebuild it on every later visit, and while it is shown, whenever a job ends
+// (fewer running jobs on the "queue" topic), because a finished job adds or extends an album.
+let justRendered = false;
+let lastActive = null;
+let reloadTimer = null;
+
+api.subscribe('queue', (type, data) => {
+  if (type !== 'queue.changed' || !data) return;
+  const active = Number(data.active) || 0;
+  const ended = lastActive !== null && active < lastActive;
+  lastActive = active;
+  if (!ended || !shown || !els) return;
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(() => { if (shown) showList(); }, 300);
+});
+
 ui.registerScreen('library', {
-  render,
+  render: (root) => { justRendered = true; render(root); },
   onShow: () => {
     shown = true;
-    if (els) refreshStatus();
+    if (els) {
+      refreshStatus();
+      if (!justRendered) showList();
+    }
+    justRendered = false;
     openFromHash();
   },
 });
