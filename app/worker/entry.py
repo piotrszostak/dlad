@@ -140,7 +140,50 @@ def _disable_plugin_dirs() -> None:
     plugin_dirs = getattr(ytdlp_globals, "plugin_dirs", None)
     if plugin_dirs is not None:
         plugin_dirs.value = []
-    # == T24: PO token plugin ==
+        # == T24: PO token plugin ==
+        _enable_pot_plugin(plugin_dirs)
+
+
+def _enable_pot_plugin(plugin_dirs: Any) -> None:
+    """When `dlad pot on` is in effect, search plugins only in the checked pot folder.
+
+    An explicit directory replaces "default", so user, system and PYTHONPATH
+    plugin folders stay off (yt_dlp/plugins.py `candidate_plugin_paths`, read in
+    the 2026.12.12 source on 2026-12-13). app.pot.verify_plugin accepts only the
+    pinned bgutil-ytdlp-pot-provider files.
+    """
+    from app import config, pot
+
+    found = pot.worker_plugin(config.data_dir())
+    if found is None:
+        return
+    root, base_url = found
+    plugin_dirs.value = [str(root)]
+    if base_url != pot.DEFAULT_BASE_URL:
+        _default_pot_base_url(pot.PROVIDER_ARG_KEY, base_url)
+
+
+def _default_pot_base_url(arg_key: str, base_url: str) -> None:
+    """Give every YoutubeDL the token server address unless the options set one.
+
+    The plugin reads it only from extractor args (`youtubepot-bgutilhttp:base_url`);
+    the worker modules build their own options, so the default is added here.
+    """
+    yt_dlp = importlib.import_module("yt_dlp")
+    cls = yt_dlp.YoutubeDL
+    original = cls.__init__
+    if getattr(original, "_dlad_pot", False):
+        return
+
+    def init(self: Any, params: dict | None = None, *args: Any, **kwargs: Any) -> None:
+        params = dict(params or {})
+        extractor_args = {k: dict(v) for k, v in (params.get("extractor_args") or {}).items()}
+        extractor_args.setdefault(arg_key, {}).setdefault("base_url", [base_url])
+        params["extractor_args"] = extractor_args
+        original(self, params, *args, **kwargs)
+
+    init._dlad_pot = True  # type: ignore[attr-defined]
+    cls.__init__ = init
 
 
 def select_ytdlp(pylib_dir: str | None) -> dict:

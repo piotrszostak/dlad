@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
-from app import pool, settings
+from app import pool, pot, settings
 from app.config import APP_VERSION, get_config
 
 log = logging.getLogger("dlad.api.system")
@@ -132,4 +132,6 @@ async def get_system_status() -> dict:
         "versions": checks["versions"],
         "tools": checks["tools"],
         "cookies": {"present": settings.cookie_file() is not None},
+        # == T24: PO token gateway status (reads files only) ==
+        "pot": pot.status(cfg.data_dir),
     }

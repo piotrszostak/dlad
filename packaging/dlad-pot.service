@@ -1,0 +1,24 @@
+# Template for the PO token server (T24). `dlad pot on` fills in the @...@
+# placeholders and writes the result to ~/.config/systemd/user/dlad-pot.service.
+#
+# Run command as in the plugin README "Native" section and the server_deno
+# stage of server/Dockerfile (tag 2.0.2, checked 2026-12-13:
+# https://github.com/Brainicism/bgutil-ytdlp-pot-provider). The server listens
+# on localhost only; the plugin's default address is http://127.0.0.1:4416.
+# The service starts and stops together with dlad.service.
+[Unit]
+Description=dlad: serwer tokenów PO (bgutil-ytdlp-pot-provider)
+PartOf=dlad.service
+After=dlad.service
+
+[Service]
+Type=simple
+WorkingDirectory=@SERVER_DIR@
+Environment=@ENV_DENO_DIR@
+ExecStart=@DENO@ run --allow-env --allow-net @ALLOW_FFI@ @ALLOW_READ@ @MAIN@ --host 127.0.0.1 --port @PORT@
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=dlad.service

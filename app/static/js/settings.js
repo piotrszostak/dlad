@@ -283,16 +283,18 @@ function toolsCard() {
 }
 
 function potCard() {
-  const on = !!(state.status && state.status.pot && state.status.pot.enabled);
+  const pot = (state.status && state.status.pot) || {};
+  const on = !!pot.enabled;
+  const plugin = pot.plugin ? `${pot.plugin}${pot.version ? ` ${pot.version}` : ''}` : 'bgutil-ytdlp-pot-provider';
   return card({ title: 'Tokeny PO', iconName: 'key-round',
     hint: 'Token PO (Proof of Origin) to dowód, że zapytanie wysyła prawdziwa aplikacja YouTube. '
       + 'YouTube może go żądać przy pobieraniu.' },
     el('div', { class: 's-inline' }, dot(on), el('span', { text: on ? 'Włączone' : 'Wyłączone' })),
     el('ul', { class: 's-facts' },
+      // == T24: real status from GET /system/status (pot) ==
+      pot.problem ? fact('alert', `Włączone poleceniem, ale nieczynne: ${pot.problem}. Uruchom ponownie polecenie poniżej.`) : null,
       fact('alert', 'Włącz, gdy pobieranie kończy się błędem 403 albo komunikatem o tokenie PO, a aktualizacja yt-dlp nie pomogła.'),
-      fact('settings', 'Domyślnie wyłączone. Polecenie w terminalu dodaje wtyczkę bgutil-ytdlp-pot-provider i uruchamia lokalny serwer tokenów.'),
-      // == T24: drop this line once `dlad pot on` works ==
-      fact('loader', 'W tej wersji polecenie jeszcze nie działa; dojdzie w jednej z kolejnych.')),
+      fact('settings', `Domyślnie wyłączone. Polecenie w terminalu dodaje wtyczkę ${plugin} i uruchamia lokalny serwer tokenów; wyłącza je „dlad pot off”.`)),
     copyCommand('dlad pot on'),
     el('div', { class: 's-links' },
       // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide
