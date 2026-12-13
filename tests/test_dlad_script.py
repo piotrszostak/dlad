@@ -405,9 +405,3 @@ def test_update_reinstalls_and_restarts_running_service(env: Env) -> None:
     calls = env.calls()
     assert any("--only-binary=:all:" in c and "yt-dlp[default,secretstorage]" in c for c in calls)
     assert "systemctl --user restart dlad.service" in calls
-
-
-def test_pot_not_available_yet(env: Env) -> None:
-    result = env.run("pot", "status")
-    assert result.returncode == 1
-    assert "jeszcze niedostępne" in result.stderr

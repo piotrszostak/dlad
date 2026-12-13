@@ -39,6 +39,11 @@ readonly VENV_PY="$VENV_DIR/bin/python"
 readonly UNIT_DIR="$CONFIG_HOME/systemd/user"
 readonly UNIT_FILE="$UNIT_DIR/$SERVICE"
 readonly BIN_LINK="$HOME/.local/bin/dlad"
+readonly POT_SERVICE="dlad-pot.service"
+readonly POT_UNIT_FILE="$UNIT_DIR/$POT_SERVICE"
+readonly POT_DIR="$DATA_DIR/pot"
+readonly POT_FLAG="$POT_DIR/enabled"
+readonly POT_CONTAINER="dlad-pot"
 
 if [[ -t 1 && -z ${NO_COLOR-} ]]; then
 	readonly C_OK=$'\e[32m' C_ERR=$'\e[31m' C_WARN=$'\e[33m' C_OFF=$'\e[0m'
@@ -57,7 +62,6 @@ die() {
 status_ok() { printf '  %s[OK]%s    %s\n' "$C_OK" "$C_OFF" "$*"; }
 status_bad() { printf '  %s[BŁĄD]%s  %s\n' "$C_ERR" "$C_OFF" "$*"; }
 
-not_yet() { die "$1: jeszcze niedostępne."; }
 
 # Typed answers end the prompt line on a terminal; piped ones do not.
 end_prompt() { [[ -t 0 ]] || printf '\n' >&2; }
@@ -576,6 +580,11 @@ render_override() {
 			printf '        target: %s\n' "$(yaml_quote "$folder")"
 		done
 	fi
+	# == T24: the token server restarts like the app ==
+	if [[ -f $POT_FLAG ]]; then
+		printf '  pot:\n'
+		printf '    restart: "%s"\n' "$restart"
+	fi
 }
 
 write_override() {
@@ -589,6 +598,8 @@ write_override() {
 compose() {
 	local -a files=(-f "$COMPOSE_FILE")
 	[[ -f $OVERRIDE_FILE ]] && files+=(-f "$OVERRIDE_FILE")
+	# == T24: the token server (profile pot) follows the app while `dlad pot on` is in effect ==
+	[[ -f $POT_FLAG ]] && files+=(--profile pot)
 	PUID=$PUID PGID=$PGID DLAD_PORT=$cfg_port \
 		DLAD_DATA_HOME=$DATA_HOME DLAD_CONFIG_HOME=$CONFIG_HOME \
 		DLAD_DATA_DIR=$DATA_DIR DLAD_CONFIG_DIR=$CONFIG_DIR DLAD_LIBRARY=$cfg_library \
@@ -677,6 +688,11 @@ ctr_update() {
 	compose build --no-cache || die "Budowanie obrazu nie powiodło się."
 	if ctr_running; then
 		compose up -d --force-recreate || die "Nie udało się uruchomić kontenera z nowym obrazem."
+		# == T24: keep the pinned plugin while PO tokens are on ==
+		if [[ -f $POT_FLAG ]]; then
+			pot_load_pins
+			pot_plugin_install "$engine" exec "$CONTAINER_NAME" python
+		fi
 	fi
 	printf '%sZaktualizowano.%s\n' "$C_OK" "$C_OFF"
 }
@@ -809,6 +825,10 @@ ctr_uninstall() {
 		PUID=$(id -u) PGID=$(id -g)
 		compose down >/dev/null 2>&1 || true
 		"$engine" image rm "$IMAGE_NAME" >/dev/null 2>&1 || true
+		# == T24: token server container and image ==
+		"$engine" rm -f "$POT_CONTAINER" >/dev/null 2>&1 || true
+		pot_load_pins
+		"$engine" image rm "$pot_image" >/dev/null 2>&1 || true
 	fi
 	rm -f -- "$OVERRIDE_FILE"
 	if [[ -L $BIN_LINK && $(readlink -f -- "$BIN_LINK") == "$PROJECT_DIR/dlad" ]]; then
@@ -925,6 +945,7 @@ cmd_update() {
 	create_venv
 	pip_install_deps
 	install_unit
+	pot_sync_native
 	if service_active; then
 		user_systemctl restart "$SERVICE" || die "Nie udało się zrestartować $SERVICE."
 	fi
@@ -1089,6 +1110,10 @@ cmd_uninstall() {
 		ctr_uninstall
 	else
 		info "Usuwam aplikację dlad (muzyka w bibliotece zostaje nietknięta)…"
+		if [[ -f $POT_UNIT_FILE ]]; then
+			user_systemctl disable --now "$POT_SERVICE" >/dev/null 2>&1 || true
+			rm -f -- "$POT_UNIT_FILE"
+		fi
 		if [[ -f $UNIT_FILE ]]; then
 			user_systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
 			rm -f -- "$UNIT_FILE"
@@ -1101,6 +1126,7 @@ cmd_uninstall() {
 		info "Usunięto usługę i środowisko Pythona."
 	fi
 
+	rm -f -- "$POT_FLAG"
 	if confirm "Usunąć też dane aplikacji (historia, logi, cookies: $DATA_DIR) i konfigurację ($CONFIG_DIR)?"; then
 		[[ $DATA_DIR == */dlad && $CONFIG_DIR == */dlad ]] || die "Nieoczekiwana ścieżka danych; niczego nie usuwam."
 		rm -rf -- "$DATA_DIR" "$CONFIG_DIR"
@@ -1111,8 +1137,265 @@ cmd_uninstall() {
 	info "Folder projektu ($PROJECT_DIR) możesz usunąć ręcznie."
 }
 
+# ---------------------------------------------------------------- PO tokens (T24)
+#
+# Off by default (docs/decyzje.md 2026-12-13). `pot on` installs the one allowed
+# yt-dlp plugin (bgutil-ytdlp-pot-provider, version and wheel hash pinned in
+# app/pot.py) with pip into $POT_DIR/plugin, starts the token server and writes
+# $POT_FLAG with the server address; the worker reads both (app/worker/entry.py).
+# Native: user service dlad-pot.service built from the plugin's git tag with
+# Deno. Container: service `pot` (profile pot) in compose.yaml, no published port.
+# Sources (checked 2026-12-13): plugin README and server/Dockerfile at tag 2.0.2,
+# https://github.com/Brainicism/bgutil-ytdlp-pot-provider ; PyPI page
+# https://pypi.org/project/bgutil-ytdlp-pot-provider/ ; pip options as in
+# app/updates.py (--only-binary=:all:, --require-hashes, --target, --no-deps:
+# https://pip.pypa.io/en/stable/cli/pip_install/).
+
+pot_plugin="" pot_version="" pot_sha256="" pot_image="" pot_repo="" pot_commit="" pot_port=""
+
+# Pins live in app/pot.py, so the app and this script cannot disagree.
+pot_load_pins() {
+	local file="$PROJECT_DIR/app/pot.py" line
+	[[ -f $file ]] || die "Brak pliku $file."
+	while IFS= read -r line || [[ -n $line ]]; do
+		if [[ $line =~ ^(PLUGIN_NAME|PLUGIN_VERSION|PLUGIN_SHA256|SERVER_IMAGE|SERVER_REPO|SERVER_COMMIT)\ =\ \"([^\"]+)\"$ ]]; then
+			case ${BASH_REMATCH[1]} in
+			PLUGIN_NAME) pot_plugin=${BASH_REMATCH[2]} ;;
+			PLUGIN_VERSION) pot_version=${BASH_REMATCH[2]} ;;
+			PLUGIN_SHA256) pot_sha256=${BASH_REMATCH[2]} ;;
+			SERVER_IMAGE) pot_image=${BASH_REMATCH[2]} ;;
+			SERVER_REPO) pot_repo=${BASH_REMATCH[2]} ;;
+			SERVER_COMMIT) pot_commit=${BASH_REMATCH[2]} ;;
+			esac
+		elif [[ $line =~ ^SERVER_PORT\ =\ ([0-9]+)$ ]]; then
+			pot_port=${BASH_REMATCH[1]}
+		fi
+	done <"$file"
+	[[ -n $pot_plugin && -n $pot_version && -n $pot_sha256 && -n $pot_image && -n $pot_repo && -n $pot_commit && -n $pot_port ]] ||
+		die "Niepełne ustawienia wtyczki w $file."
+}
+
+pot_install_dir() { printf '%s' "$POT_DIR/plugin/$pot_plugin"; }
+pot_dist_info() { printf '%s' "$(pot_install_dir)/${pot_plugin//-/_}-$pot_version.dist-info"; }
+
+# Installed plugin version ("" when none).
+pot_installed_version() {
+	local d name
+	for d in "$(pot_install_dir)/${pot_plugin//-/_}"-*.dist-info; do
+		[[ -d $d ]] || continue
+		name=${d##*/}
+		name=${name%.dist-info}
+		printf '%s' "${name#"${pot_plugin//-/_}"-}"
+		return 0
+	done
+}
+
+# Install the pinned plugin into a fresh folder: wheel only, hash checked, no
+# dependencies (it needs only yt-dlp). $@ = python command (venv or container).
+pot_plugin_install() {
+	[[ -d $(pot_dist_info) ]] && return 0
+	local staging
+	mkdir -p -- "$POT_DIR"
+	staging=$(mktemp -d -- "$POT_DIR/.plugin.XXXXXX")
+	printf '%s==%s --hash=sha256:%s\n' "$pot_plugin" "$pot_version" "$pot_sha256" >"$staging/requirements.txt"
+	info "Instaluję wtyczkę $pot_plugin $pot_version…"
+	if ! "$@" -m pip install --disable-pip-version-check --no-input --only-binary=:all: \
+		--no-deps --require-hashes --target "$staging/$pot_plugin" -r "$staging/requirements.txt"; then
+		rm -rf -- "$staging"
+		die "Instalacja wtyczki $pot_plugin nie powiodła się."
+	fi
+	if [[ ! -d $staging/$pot_plugin/${pot_plugin//-/_}-$pot_version.dist-info ]]; then
+		rm -rf -- "$staging"
+		die "Po instalacji brakuje plików wtyczki $pot_plugin $pot_version."
+	fi
+	rm -rf -- "$POT_DIR/plugin"
+	mkdir -p -- "$POT_DIR/plugin"
+	mv -- "$staging/$pot_plugin" "$POT_DIR/plugin/"
+	rm -rf -- "$staging"
+}
+
+pot_server_dir() { printf '%s' "$POT_DIR/server"; }
+
+# Native server: the plugin's git tag, dependencies from its lockfile (Deno).
+pot_server_install() {
+	local src tmp head
+	src=$(pot_server_dir)
+	if [[ -f $src/.dlad-version && $(<"$src/.dlad-version") == "$pot_version" ]]; then
+		return 0
+	fi
+	has git || die "Brak programu git (sudo pacman -S --needed git)."
+	mkdir -p -- "$POT_DIR"
+	tmp=$(mktemp -d -- "$POT_DIR/.server.XXXXXX")
+	info "Pobieram serwer tokenów $pot_version (git) i jego zależności (Deno)…"
+	if ! git clone --quiet --depth 1 --single-branch --branch "$pot_version" \
+		-c advice.detachedHead=false -- "$pot_repo" "$tmp/src"; then
+		rm -rf -- "$tmp"
+		die "Nie udało się pobrać serwera tokenów z $pot_repo."
+	fi
+	head=$(git -C "$tmp/src" rev-parse HEAD 2>/dev/null || true)
+	if [[ $head != "$pot_commit"* ]]; then
+		rm -rf -- "$tmp"
+		die "Wersja $pot_version serwera tokenów ma inny commit (${head:-brak}) niż oczekiwany ($pot_commit); niczego nie instaluję."
+	fi
+	if ! (cd -- "$tmp/src/server" && DENO_DIR="$POT_DIR/deno" deno install --allow-scripts=npm:canvas --frozen); then
+		rm -rf -- "$tmp"
+		die "Instalacja zależności serwera tokenów (deno install) nie powiodła się."
+	fi
+	printf '%s\n' "$pot_version" >"$tmp/src/.dlad-version"
+	rm -rf -- "$src"
+	mv -- "$tmp/src" "$src"
+	rm -rf -- "$tmp"
+}
+
+render_pot_unit() {
+	local template="$PROJECT_DIR/packaging/$POT_SERVICE" text server deno modules
+	[[ -f $template ]] || die "Brak szablonu usługi: $template"
+	text=$(<"$template")
+	server="$(pot_server_dir)/server"
+	modules="$server/node_modules"
+	deno=$(command -v deno) || die "Nie znaleziono Deno (sudo pacman -S --needed deno)."
+	text=${text//@SERVER_DIR@/"${server//%/%%}"}
+	text=${text//@ENV_DENO_DIR@/"$(unit_quote "DENO_DIR=$POT_DIR/deno")"}
+	text=${text//@DENO@/"$(exec_arg "$deno")"}
+	text=${text//@ALLOW_FFI@/"$(exec_arg "--allow-ffi=$modules")"}
+	text=${text//@ALLOW_READ@/"$(exec_arg "--allow-read=$modules")"}
+	text=${text//@MAIN@/"$(exec_arg "$server/src/main.ts")"}
+	text=${text//@PORT@/"$pot_port"}
+	printf '%s\n' "$text"
+}
+
+# A quoted ExecStart argument: "$" is doubled there (systemd expands variables).
+exec_arg() {
+	local q
+	q=$(unit_quote "$1")
+	printf '%s' "${q//\$/\$\$}"
+}
+
+pot_write_flag() {
+	mkdir -p -- "$POT_DIR"
+	printf '%s\n' "$1" >"$POT_FLAG"
+}
+
+pot_on_native() {
+	require_installed
+	has deno || die "Nie znaleziono Deno (sudo pacman -S --needed deno)."
+	check_plain_text "Ścieżka danych" "$DATA_HOME"
+	pot_plugin_install "$VENV_PY"
+	pot_server_install
+	mkdir -p -- "$UNIT_DIR"
+	render_pot_unit >"$POT_UNIT_FILE"
+	user_systemctl daemon-reload || warn "systemctl --user daemon-reload nie powiodło się."
+	user_systemctl enable "$POT_SERVICE" >/dev/null 2>&1 || die "Nie udało się włączyć $POT_SERVICE."
+	if service_active; then
+		user_systemctl restart "$POT_SERVICE" || die "Nie udało się uruchomić $POT_SERVICE. Zobacz: journalctl --user -u $POT_SERVICE"
+	fi
+	pot_write_flag "http://127.0.0.1:$pot_port"
+}
+
+pot_on_container() {
+	ctr_require
+	ctr_running || die "Kontener dlad nie działa. Uruchom najpierw: dlad up"
+	pot_plugin_install "$engine" exec "$CONTAINER_NAME" python
+	pot_write_flag "http://pot:$pot_port"
+	write_override
+	if ! compose up -d pot; then
+		rm -f -- "$POT_FLAG"
+		write_override
+		die "Nie udało się uruchomić serwera tokenów (obraz $pot_image)."
+	fi
+}
+
+pot_off() {
+	if [[ $cfg_mode == container ]]; then
+		if (engine_detect) >/dev/null 2>&1; then
+			engine_detect
+			"$engine" rm -f "$POT_CONTAINER" >/dev/null 2>&1 || true
+		fi
+		rm -f -- "$POT_FLAG"
+		[[ -f $OVERRIDE_FILE ]] && write_override
+	else
+		if [[ -f $POT_UNIT_FILE ]]; then
+			user_systemctl disable --now "$POT_SERVICE" >/dev/null 2>&1 || warn "Nie udało się zatrzymać $POT_SERVICE."
+		fi
+		rm -f -- "$POT_FLAG"
+	fi
+}
+
+# "działa" / "zatrzymany" / "" (not installed).
+pot_server_state() {
+	if [[ $cfg_mode == container ]]; then
+		(engine_detect) >/dev/null 2>&1 || return 0
+		engine_detect
+		if [[ $("$engine" container inspect --format '{{.State.Running}}' "$POT_CONTAINER" 2>/dev/null || true) == true ]]; then
+			printf 'działa'
+		else
+			printf 'zatrzymany'
+		fi
+	elif [[ -f $POT_UNIT_FILE ]]; then
+		if user_systemctl is-active --quiet "$POT_SERVICE" 2>/dev/null; then
+			printf 'działa'
+		else
+			printf 'zatrzymany'
+		fi
+	fi
+}
+
+pot_status() {
+	local installed server
+	installed=$(pot_installed_version)
+	server=$(pot_server_state)
+	if [[ -f $POT_FLAG ]]; then
+		info "Tokeny PO: włączone (tryb: $cfg_mode)"
+	else
+		info "Tokeny PO: wyłączone (tryb: $cfg_mode)"
+	fi
+	if [[ -z $installed ]]; then
+		info "  wtyczka $pot_plugin: nie zainstalowana (wymagana wersja $pot_version)"
+	elif [[ $installed == "$pot_version" ]]; then
+		info "  wtyczka $pot_plugin: $installed"
+	else
+		info "  wtyczka $pot_plugin: $installed, wymagana $pot_version (uruchom: dlad pot on)"
+	fi
+	if [[ $cfg_mode == container ]]; then
+		info "  serwer tokenów (kontener $POT_CONTAINER, $pot_image): ${server:-nie zainstalowany}"
+	else
+		info "  serwer tokenów ($POT_SERVICE): ${server:-nie zainstalowany}"
+	fi
+	if [[ ! -f $POT_FLAG ]]; then
+		info "Włączanie: dlad pot on"
+	elif [[ $server != działa ]]; then
+		info "Serwer tokenów startuje razem z aplikacją: dlad up"
+	fi
+}
+
+# After `dlad update`: keep the pinned plugin and server while PO tokens are on.
+pot_sync_native() {
+	[[ -f $POT_FLAG ]] || return 0
+	pot_load_pins
+	pot_on_native
+}
+
 cmd_pot() {
-	not_yet "Tokeny PO (dlad pot)"
+	local action=${1-}
+	case $action in
+	on | off | status) ;;
+	*) die "Użycie: dlad pot on|off|status" ;;
+	esac
+	require_config
+	pot_load_pins
+	case $action in
+	status) pot_status ;;
+	off)
+		pot_off
+		info "Tokeny PO wyłączone. Pliki wtyczki zostają w $POT_DIR (nie są wczytywane)."
+		;;
+	on)
+		if [[ $cfg_mode == container ]]; then pot_on_container; else pot_on_native; fi
+		printf '%sTokeny PO włączone.%s Wtyczka %s %s działa od następnego pobrania.\n' \
+			"$C_OK" "$C_OFF" "$pot_plugin" "$pot_version"
+		info "Korzystasz na własną odpowiedzialność; wyłączanie: dlad pot off"
+		;;
+	esac
 }
 
 usage() {
@@ -1128,7 +1411,7 @@ Użycie: dlad <polecenie>
   folder add|remove <ścieżka>, folder list
                              foldery, w których aplikacja może zapisywać
   autostart on|off           start razem z sesją użytkownika
-  pot on|off|status          tokeny PO (jeszcze niedostępne)
+  pot on|off|status          tokeny PO (domyślnie wyłączone)
   uninstall                  usunięcie aplikacji (o dane pyta osobno)
 EOF
 }

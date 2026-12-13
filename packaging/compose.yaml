@@ -55,3 +55,25 @@ services:
       - type: bind
         source: "${DLAD_LIBRARY}"
         target: "${DLAD_LIBRARY}"
+
+  # == T24: PO token server, only with `dlad pot on` (profile pot) ==
+  # Official image with Deno, pinned tag (the same as SERVER_IMAGE in app/pot.py).
+  # It listens on 4416 inside its container; no port is published on the host,
+  # the dlad container reaches it as http://pot:4416 on the project network.
+  # Sources checked 2026-12-13: https://github.com/Brainicism/bgutil-ytdlp-pot-provider
+  # (README, server/Dockerfile stage server_deno at tag 2.0.2: user deno,
+  # EXPOSE 4416, `docker run --init`), https://hub.docker.com/r/brainicism/bgutil-ytdlp-pot-provider/tags
+  # (tag 2.0.2-deno), https://docs.docker.com/reference/compose-file/services/ (profiles, init).
+  pot:
+    image: "docker.io/brainicism/bgutil-ytdlp-pot-provider:2.0.2-deno"
+    container_name: dlad-pot
+    profiles:
+      - pot
+    init: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    restart: "no"

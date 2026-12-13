@@ -122,8 +122,20 @@ def test_mini_yaml_parser() -> None:
 @pytest.fixture(scope="module")
 def service() -> dict:
     doc = parse_yaml(COMPOSE.read_text(encoding="utf-8"))
-    assert list(doc["services"]) == ["dlad"]
+    assert list(doc["services"]) == ["dlad", "pot"]
     return doc["services"]["dlad"]
+
+
+def test_compose_pot_profile() -> None:
+    """T24: token server only with the pot profile, pinned image, no host port."""
+    pot = parse_yaml(COMPOSE.read_text(encoding="utf-8"))["services"]["pot"]
+    assert pot["profiles"] == ["pot"]
+    assert re.fullmatch(r"docker\.io/[\w/.-]+:\d+\.\d+\.\d+-deno", pot["image"])
+    assert "ports" not in pot and "build" not in pot and "volumes" not in pot
+    assert pot["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in pot["security_opt"]
+    assert pot["restart"] == "no"
+    assert pot["container_name"] == "dlad-pot"
 
 
 def test_compose_security_keys(service: dict) -> None:
