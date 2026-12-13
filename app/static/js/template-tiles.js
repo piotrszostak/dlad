@@ -1,23 +1,23 @@
-// Filename template built from tiles (user decision 2026-12-13, docs/decyzje.md): click a tile to add it,
-// reorder by dragging or by selecting a tile and using ←/→. Used by the "Szablon nazwy" picker in settings.js.
+// Filename template built from tiles (user decisions 2026-12-13, docs/decyzje.md): click a palette tile to add it
+// or drag it to a place in the template; reorder by dragging or by selecting a tile and using ←/→.
+// Used by the "Szablon nazwy" picker in settings.js.
 import * as ui from './ui.js';
 
 const { el } = ui;
 
-// Field tiles use the same fragments as TEMPLATE_* in app/models.py.
+// Field tiles use the same fragments as TEMPLATE_* in app/models.py. padBefore/padAfter: the fragment brings its own
+// separator on that side (" (2020)", "1-"), so a neighbouring field does not glue to it.
+// A saved template with other fragments (e.g. a bare year or brackets) opens as "Własny" text (parseTiles → null).
 export const TILES = [
   { key: 'artist', label: 'Wykonawca', tpl: '%(album_artist)s', field: true },
   { key: 'album', label: 'Album', tpl: '%(album)s', field: true },
-  { key: 'year', label: 'Rok', tpl: '%(release_year)s', field: true },
-  { key: 'year_par', label: '(Rok)', tpl: '%(release_year& ({})|)s', field: true, hint: 'Spacja i rok w nawiasie; pomijane, gdy rok nieznany' },
-  { key: 'disc', label: 'Płyta', tpl: '%(disc_number&{}-|)s', field: true, hint: 'Numer płyty z myślnikiem, tylko przy albumach wielopłytowych' },
+  { key: 'year_par', label: '(Rok)', tpl: '%(release_year& ({})|)s', field: true, padBefore: true, hint: 'Spacja i rok w nawiasie; pomijane, gdy rok nieznany' },
+  { key: 'disc', label: 'Płyta', tpl: '%(disc_number&{}-|)s', field: true, padAfter: true, hint: 'Numer płyty z myślnikiem, tylko przy albumach wielopłytowych' },
   { key: 'nr', label: 'Nr', tpl: '%(track_number)02d', field: true, hint: 'Numer utworu, dwie cyfry' },
   { key: 'title', label: 'Tytuł', tpl: '%(title)s', field: true },
   { key: 'slash', label: '/', tpl: '/', hint: 'Nowy folder' },
   { key: 'dash', label: ' - ', tpl: ' - ', hint: 'Myślnik ze spacjami' },
   { key: 'space', label: '␣', tpl: ' ', hint: 'Spacja' },
-  { key: 'lpar', label: '(', tpl: '(' },
-  { key: 'rpar', label: ')', tpl: ')' },
 ];
 const BY_KEY = new Map(TILES.map((t) => [t.key, t]));
 // Longest fragment first, so " - " wins over " ".
@@ -42,6 +42,32 @@ export function joinTiles(keys) {
   return keys.map((k) => BY_KEY.get(k).tpl).join('');
 }
 
+// Plain-language warnings for a tile template (they never block saving). (assumption) Texts: docs/decyzje.md.
+export function templateWarnings(keys) {
+  const out = [];
+  const has = (k) => keys.includes(k);
+  if (!has('title')) {
+    out.push(has('nr')
+      ? 'Bez tytułu pliki dostaną same numery zamiast nazw utworów.'
+      : 'Bez tytułu i numeru pliki albumu dostaną te same nazwy.');
+  }
+  if (!has('slash')) out.push('Bez „/” wszystkie pliki trafią do jednego folderu.');
+  const glued = new Set();
+  for (let i = 1; i < keys.length; i++) {
+    const a = BY_KEY.get(keys[i - 1]);
+    const b = BY_KEY.get(keys[i]);
+    if (a.field && b.field && !a.padAfter && !b.padBefore) {
+      const text = `${a.label} i ${b.label} sklejają się w jedno słowo — dodaj znak między nimi.`;
+      if (!glued.has(text)) out.push(text);
+      glued.add(text);
+    }
+  }
+  const emptyFolder = keys[0] === 'slash' || keys[keys.length - 1] === 'slash'
+    || keys.some((k, i) => k === 'slash' && keys[i + 1] === 'slash');
+  if (emptyFolder) out.push('Pusty folder w ścieżce.');
+  return out;
+}
+
 const DRAG_START_PX = 6;
 
 export function tileEditor(initialKeys, onChange) {
@@ -58,16 +84,27 @@ export function tileEditor(initialKeys, onChange) {
   const tools = el('div', { class: 'tt-tools' }, moveLeft, moveRight,
     ui.button('Usuń', () => remove(selected), { kind: 'ghost', iconName: 'trash-2' }));
   const addHint = el('span', { class: 'faint small' });
-  const palette = el('div', { class: 'tt-palette' }, TILES.map((t) => {
-    const b = chip(t);
-    b.addEventListener('click', () => insert(t.key));
-    return b;
-  }));
+  let dragged = false;
+  const paletteRow = (label, tiles) => [
+    el('span', { class: 'tt-label', text: label }),
+    el('div', { class: 'tt-row', attrs: { role: 'group', 'aria-label': label } }, tiles.map((t) => {
+      const b = chip(t);
+      b.addEventListener('pointerdown', (e) => startDrag(e, { id: ++uid, key: t.key }, b, true));
+      // A drag that ends back on the chip still fires click; only a press without movement adds at the end.
+      b.addEventListener('click', () => { if (!dragged) insert(t.key); });
+      return b;
+    })),
+  ];
+  const palette = el('div', { class: 'tt-palette' },
+    paletteRow('Dane', TILES.filter((t) => t.field)),
+    paletteRow('Znaki', TILES.filter((t) => !t.field)));
+  const warnings = el('ul', { class: 'tt-warns', attrs: { 'aria-live': 'polite' } });
   const root = el('div', { class: 'tt' },
     line, tools,
     el('div', { class: 'tt-add' }, el('span', { class: 'tt-label', text: 'Dodaj' }), addHint),
     palette,
-    el('p', { class: 'faint small', text: 'Kafelek przeciągniesz myszą albo palcem. Kliknięty kafelek zaznaczysz i przesuniesz strzałkami.' }));
+    el('p', { class: 'faint small', text: 'Kafelek z palety kliknij albo przeciągnij w wybrane miejsce szablonu. '
+      + 'Ułożone kafelki przestawisz przeciąganiem albo zaznaczeniem i strzałkami.' }));
 
   function chip(tile) {
     const b = el('button', {
@@ -78,7 +115,15 @@ export function tileEditor(initialKeys, onChange) {
     return b;
   }
 
-  function emit() { onChange(joinTiles(items.map((i) => i.key))); }
+  function emit() {
+    showWarnings();
+    onChange(joinTiles(items.map((i) => i.key)));
+  }
+
+  function showWarnings() {
+    warnings.replaceChildren(...templateWarnings(items.map((i) => i.key)).map((text) => el('li', {},
+      ui.icon('alert'), el('span', { text }))));
+  }
 
   function draw() {
     line.replaceChildren(...items.map((it) => {
@@ -143,8 +188,10 @@ export function tileEditor(initialKeys, onChange) {
     }
   }
 
-  // Pointer drag (mouse and touch); a press without movement is a click that toggles the selection.
-  function startDrag(e, it, node) {
+  // Pointer drag (mouse and touch). In the template a press without movement toggles the selection; from the palette
+  // (fromPalette) the new tile joins the template only while the pointer is over it, and a press without movement
+  // is left to the chip's click handler.
+  function startDrag(e, it, node, fromPalette = false) {
     if (e.button !== 0) return;
     const sx = e.clientX;
     const sy = e.clientY;
@@ -158,6 +205,13 @@ export function tileEditor(initialKeys, onChange) {
       }
       ghost.style.left = `${ev.clientX - 20}px`;
       ghost.style.top = `${ev.clientY - 16}px`;
+      if (fromPalette && !overLine(ev)) {
+        if (items.includes(it)) {
+          items = items.filter((x) => x !== it);
+          draw();
+        }
+        return;
+      }
       const others = [...line.children].filter((c) => c.dataset.id !== String(it.id));
       let target = others.length;
       for (let i = 0; i < others.length; i++) {
@@ -180,8 +234,10 @@ export function tileEditor(initialKeys, onChange) {
       if (ghost) {
         ghost.remove();
         draw();
-        emit();
-      } else {
+        if (!fromPalette || items.includes(it)) emit();
+        dragged = fromPalette;
+        setTimeout(() => { dragged = false; });
+      } else if (!fromPalette) {
         selected = selected === it.id ? null : it.id;
         draw();
         focusItem(it.id);
@@ -192,13 +248,23 @@ export function tileEditor(initialKeys, onChange) {
     addEventListener('pointercancel', up);
   }
 
+  // Over the template box, with some slack so a drop on its edge still counts.
+  function overLine(ev) {
+    const r = line.getBoundingClientRect();
+    const m = 12;
+    return ev.clientX >= r.left - m && ev.clientX <= r.right + m && ev.clientY >= r.top - m && ev.clientY <= r.bottom + m;
+  }
+
   draw();
+  showWarnings();
   return {
     el: root,
+    warnings,
     set(keys) {
       items = keys.map((key) => ({ id: ++uid, key }));
       selected = null;
       draw();
+      showWarnings();
     },
   };
 }

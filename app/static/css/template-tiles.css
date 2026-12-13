@@ -1,14 +1,14 @@
 /* Filename template tiles (template-tiles.js). */
 .tt { display: flex; flex-direction: column; gap: 8px; }
 .tt-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 46px; padding: 7px; border: 1px dashed var(--line); border-radius: var(--radius-s); background: var(--bg); }
-.tt-line:empty::after { content: 'Kliknij kafelek poniżej, żeby go dodać.'; color: var(--fg-3); font-size: 0.85rem; padding: 0 4px; }
+.tt-line:empty::after { content: 'Kliknij albo przeciągnij tu kafelek z palety poniżej.'; color: var(--fg-3); font-size: 0.85rem; padding: 0 4px; }
 .tt-chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-3); color: var(--fg); font: inherit; font-size: 0.88rem; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .tt-chip:hover { background: var(--bg-4); }
 .tt-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tt-chip.tt-field { background: rgb(124 156 255 / 14%); border-color: rgb(124 156 255 / 38%); }
 .tt-chip.tt-field:hover { background: rgb(124 156 255 / 22%); }
 .tt-chip.tt-sep { min-width: 32px; justify-content: center; white-space: pre; font-family: ui-monospace, "Cascadia Mono", monospace; }
-.tt-line .tt-chip { touch-action: none; }
+.tt-line .tt-chip, .tt-row .tt-chip { touch-action: none; }
 .tt-chip.tt-sel { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tt-chip.tt-dragging { opacity: 0.35; }
 .tt-chip.tt-ghost { position: fixed; z-index: 50; pointer-events: none; box-shadow: 0 8px 24px rgb(0 0 0 / 40%); }
@@ -17,4 +17,10 @@
 .tt-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .tt-add { display: flex; align-items: baseline; gap: 6px; }
 .tt-label { font-weight: 600; color: var(--fg-2); font-size: 0.85rem; }
-.tt-palette { display: flex; flex-wrap: wrap; gap: 6px; }
+.tt-palette { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px 12px; }
+.tt-palette > .tt-label { padding-top: 6px; }
+.tt-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.tt-warns { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.tt-warns:empty { display: none; }
+.tt-warns li { display: flex; align-items: flex-start; gap: 10px; color: var(--warn); font-size: 0.9rem; }
+.tt-warns .icon { flex: none; margin-top: 2px; }
