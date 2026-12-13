@@ -37,6 +37,7 @@ const state = {
 let listEl;
 let optionsEl;
 let linkArea;
+let autoBox; // "Pobieraj bez klikania" with its hint, shown next to the "Pobierz" button
 
 // ---------------------------------------------------------------- helpers
 const unresolved = (p) => (p && p.issues ? p.issues.filter((i) => !i.resolved) : []);
@@ -591,7 +592,7 @@ function renderOptions() {
   const summary = !entry ? 'Wklej link, aby zobaczyć podgląd.'
     : !p ? 'Możesz pobierać od razu; nazwy i tagi dojdą później.'
       : `${selected} z ${p.tracks.length} utworów`;
-  panel.append(body, el('div', { class: 'options-foot' }, el('p', { class: 'muted small', text: summary }), go));
+  panel.append(body, el('div', { class: 'options-foot' }, el('p', { class: 'muted small', text: summary }), autoBox, go));
 }
 
 function setOption(entry, change, body) {
@@ -698,6 +699,9 @@ function render(container) {
     localStorage.setItem(AUTO_KEY, v ? '1' : '0');
     if (v) for (const entry of state.entries.values()) maybeAutoStart(entry);
   });
+  autoBox = el('div', { class: 'auto-box' }, autoToggle.el,
+    ui.info('Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.',
+      { label: 'Co robi „Pobieraj bez klikania”' }).el);
   linkArea = el('div', { class: 'link-slot' });
   listEl = el('div', { class: 'previews empty' },
     el('div', { class: 'empty-note faint' }, icon('download', 'icon big'),
@@ -707,9 +711,7 @@ function render(container) {
   container.append(
     el('div', { class: 'dl-layout' },
       el('div', { class: 'dl-main' },
-        el('div', { class: 'link-bar' }, textarea, el('div', { class: 'auto-box' }, autoToggle.el,
-          ui.info('Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.',
-            { label: 'Co robi „Pobieraj bez klikania”' }).el)), linkArea, listEl),
+        el('div', { class: 'link-bar' }, textarea), linkArea, listEl),
       optionsEl));
   renderOptions();
   api.subscribe('preview:*', onPreviewEvent);
