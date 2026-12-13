@@ -2,6 +2,8 @@
 
 Paste a YouTube Music link, get a clean album: consistent file names, tags, cover art and ReplayGain. A local web app on top of [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/), with metadata from MusicBrainz and Deezer.
 
+![Album preview on the Download screen: track list with target file names, metadata sources and one item to review](docs/img/download-preview.png)
+
 > **Status:** personal project, version 0.1, tested on Arch Linux only. The user interface is in **Polish**; there is no English translation yet.
 
 ## What it does
@@ -25,7 +27,7 @@ Paste a YouTube Music link, get a clean album: consistent file names, tags, cove
 ## Install
 
 ```bash
-git clone <repository-url> dlad
+git clone https://github.com/piotrszostak/dlad.git
 cd dlad
 ./dlad install native        # or: ./dlad install container
 dlad up                      # starts the app and opens http://127.0.0.1:8765
@@ -76,7 +78,7 @@ python -m venv .venv
 narzedzia/sprawdz              # full check: ruff, shellcheck, tests
 ```
 
-The dependency list is in `pyproject.toml`; `shellcheck` is needed for the full check.
+The dependency list is in `pyproject.toml`. The tests also need `ffmpeg` and `ffprobe` on `PATH` (without them most audio tests are skipped and one fails); `shellcheck` is optional (its test is skipped when it is missing). Run the tests as a normal user: the `dlad` script refuses to run as root, so its tests fail under root.
 
 Stack: FastAPI and uvicorn, SQLite, plain JavaScript modules without a build step, yt-dlp, ytmusicapi, mutagen, Pillow.
 
