@@ -1599,7 +1599,7 @@ def _t19_sponsorblock_choice(spec: JobSpec, p: Preview) -> None:
         spec.sponsorblock = None
     elif not spec.sponsorblock:
         categories = [c for c in sb.get("categories") or [] if isinstance(c, str)]
-        spec.sponsorblock = categories or ["music_offtopic"]
+        spec.sponsorblock = categories or list(settings.SPONSORBLOCK_CUT_CATEGORIES)
 
 
 def _t19_pending_chapters(job_id: str, spec: JobSpec, p: Preview, video_id: str) -> list:

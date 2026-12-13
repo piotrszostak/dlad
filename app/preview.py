@@ -1121,8 +1121,6 @@ CHAPTERS_MIN = 3  # fewer chapters: an ordinary video (intro / song / outro)
 CHAPTER_ALBUM_MIN_S = 360.0
 CHAPTER_MIN_AVG_S = 60.0
 SPONSORBLOCK_API = "https://sponsor.ajay.app/api/skipSegments/"
-SPONSORBLOCK_DEFAULT = ("music_offtopic",)
-SPONSORBLOCK_NOT_CUT = frozenset({"chapter", "poi_highlight"})
 _CHAPTER_NUMBER_RE = re.compile(r"^\s*(?:track\s*)?(\d{1,3})\s*(?:[.):\-–—]\s*|\s+)(\S.*)$", re.I)
 _ALBUM_NOISE_RE = re.compile(
     r"\s*[\(\[][^\)\]]*\b(?:full\s+(?:album|ep)|album\s+completo|ca[łl]y\s+album|"
@@ -1268,8 +1266,8 @@ def sponsorblock_defaults() -> tuple[list[str], bool]:
     except Exception:  # broken settings must not break the preview
         log.exception("Reading SponsorBlock settings failed")
         categories, enabled = [], True
-    categories = [c for c in categories if c not in SPONSORBLOCK_NOT_CUT]
-    return categories or list(SPONSORBLOCK_DEFAULT), enabled
+    categories = [c for c in categories if c not in settings_mod.SPONSORBLOCK_NOT_CUT]
+    return categories or list(settings_mod.SPONSORBLOCK_CUT_CATEGORIES), enabled
 
 
 async def sponsor_segments(

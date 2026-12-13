@@ -22,7 +22,7 @@ const COVER_LABELS = { coverartarchive: 'Cover Art Archive', itunes: 'iTunes', d
 const SB_CATEGORIES = [
   ['music_offtopic', 'Fragmenty bez muzyki'], ['sponsor', 'Sponsor'], ['selfpromo', 'Autopromocja'],
   ['intro', 'Wstęp'], ['outro', 'Zakończenie'], ['interaction', 'Prośby o subskrypcję'],
-  ['preview', 'Zapowiedź'], ['filler', 'Wypełniacz'],
+  ['preview', 'Zapowiedź'], ['filler', 'Wypełniacz'], ['hook', 'Zajawka i powitanie'],
 ];
 const TOOL_LABELS = { ffmpeg: 'ffmpeg', deno: 'Deno', ytmusicapi: 'ytmusicapi' };
 
