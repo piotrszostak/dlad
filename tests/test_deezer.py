@@ -176,3 +176,66 @@ def test_bad_album_id_is_rejected(fake: FakeDeezer) -> None:
     with pytest.raises(deezer.DeezerError):
         asyncio.run(deezer.get_album("../user/me"))
     assert fake.calls == []
+
+
+def _search_hit(album_id: int, title: str, artist: str, nb_tracks: int) -> dict:
+    return {"id": album_id, "title": title, "nb_tracks": nb_tracks, "artist": {"name": artist}}
+
+
+def _serve_album(fake: FakeDeezer, album_id: int, title: str, artist: str, nb_tracks: int) -> None:
+    fake.overrides[deezer.album_url(str(album_id))] = {
+        "id": album_id,
+        "title": title,
+        "nb_tracks": nb_tracks,
+        "release_date": "2004-01-01",
+        "artist": {"name": artist},
+    }
+    fake.overrides[deezer.tracks_url(str(album_id))] = {
+        "data": [
+            {"id": album_id * 100 + n, "title": f"T{n}", "track_position": n, "disk_number": 1}
+            for n in range(1, nb_tracks + 1)
+        ]
+    }
+
+
+def test_same_title_by_another_artist_is_not_a_match(fake: FakeDeezer) -> None:
+    # Live case: YouTube Music "Czerwony album" by Abradab; Deezer only has Coma's (2011).
+    fake.overrides[deezer.SEARCH_URL] = {"data": [_search_hit(1, "Czerwony album", "Coma", 12)]}
+    assert asyncio.run(deezer.find_best("Abradab", "Czerwony album", 13)) is None
+    assert all(url == deezer.SEARCH_URL for url, _ in fake.calls)  # no album was fetched
+
+
+def test_same_title_picks_the_right_artist(fake: FakeDeezer) -> None:
+    fake.overrides[deezer.SEARCH_URL] = {
+        "data": [
+            _search_hit(1, "Czerwony album", "Coma", 13),
+            _search_hit(2, "Czerwony Album", "ABRADAB", 12),
+        ]
+    }
+    _serve_album(fake, 2, "Czerwony Album", "ABRADAB", 12)
+    found = asyncio.run(deezer.find_best("Abradab", "Czerwony album", 13))
+    assert found is not None and found[0].ref == "2"
+
+
+def test_empty_artist_does_not_reject_candidates(fake: FakeDeezer) -> None:
+    fake.overrides[deezer.SEARCH_URL] = {"data": [_search_hit(1, "Czerwony album", "Coma", 12)]}
+    _serve_album(fake, 1, "Czerwony album", "Coma", 12)
+    found = asyncio.run(deezer.find_best("", "Czerwony album", 12))
+    assert found is not None and found[0].ref == "1"
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [
+        ("Abradab", "ABRADAB", True),
+        ("Abradab", "Abradab feat. Fokus", True),
+        ("Taco Hemingway ft. Dawid Podsiadło", "Taco Hemingway", True),
+        ("Simon & Garfunkel", "Simon and Garfunkel", True),
+        ("Kali, Peja", "Kali", True),
+        ("Abradab", "Coma", False),
+        ("Coma", "Comatose", False),
+        ("Simon & Garfunkel", "Paul Simon", False),
+    ],
+)
+def test_same_artist_tolerates_featured_and_joined_names(a: str, b: str, same: bool) -> None:
+    assert deezer._same_artist(a, b) is same

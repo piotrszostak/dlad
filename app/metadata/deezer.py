@@ -49,6 +49,10 @@ _VARIOUS_NAMES = frozenset(
 )
 _NO_DATA_CODE = 800
 _PAREN_RE = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
+# Separators between credited artists; the text before the first one is the main artist.
+_CREDIT_SPLIT_RE = re.compile(
+    r"\s+(?:feat\.?|ft\.?|featuring|with|x|and|i|&)\s+|\s*[,;/&]\s*", re.IGNORECASE
+)
 
 
 class DeezerError(fetch.FetchError):
@@ -181,9 +185,17 @@ def _differences(
 
 
 def _same_artist(a: str, b: str) -> bool:
+    """Same album artist, or the same first credited artist ("X feat. Y", "X & Y", "X, Y")."""
     if _is_various(a) and _is_various(b):
         return True
-    return _norm(a) == _norm(b)
+    if _norm(a) == _norm(b):
+        return True
+    first_a, first_b = _first_artist(a), _first_artist(b)
+    return bool(first_a) and first_a == first_b
+
+
+def _first_artist(name: str) -> str:
+    return _norm(_CREDIT_SPLIT_RE.split(name, maxsplit=1)[0])
 
 
 def parse_search(
@@ -298,7 +310,9 @@ def _score(cand: ReleaseCandidate, artist: str, album: str, total_tracks: int | 
         score += 1
     else:
         return -1
-    if _same_artist(cand.album_artist, artist):
+    if artist and not _same_artist(cand.album_artist, artist):
+        return -1  # same title by another artist (Abradab vs Coma), see docs/decyzje.md
+    if artist:
         score += 3
     if total_tracks is not None:
         score += (
