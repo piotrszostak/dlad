@@ -1,0 +1,85 @@
+#!/bin/sh
+# Bramka przed commitem: sekrety, komplet sprawdzanych plików w commicie, pełne sprawdzenie projektu.
+# Od założenia projektu pilnuje sekretów. Sprawdzanie kodu włącza /nowy-projekt, ustawiając obie zmienne,
+# np. SPRAWDZANE="src tests package.json" i SPRAWDZENIE="./zbuduj sprawdz" (z kontenerem) albo "npm run verify".
+SPRAWDZANE=""
+SPRAWDZENIE=""
+staged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR)
+bad=$(printf '%s\n' "$staged" | grep -E '(^|/)(\.env(\..+)?|key\.properties)$|\.(jks|keystore|p12|pem)$')
+if [ -n "$bad" ]; then
+  printf 'Bramka: w commicie jest plik z sekretami:\n%s\n' "$bad" >&2
+  exit 1
+fi
+if git diff --cached -U0 | grep -qE '^\+.*-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
+  echo 'Bramka: w zmianach jest prywatny klucz (nagłówek BEGIN ... PRIVATE KEY).' >&2
+  exit 1
+fi
+# Tokeny wklejone w kod: tylko linie dodane (po nagłówku @@), tylko formaty z wyraźnym prefiksem.
+# Format: rodzaj=wyrażenie (ERE). Granica z lewej, żeby np. „task-ant-...” nie udawało klucza.
+wzorce='GitHub (token ghp_/gho_/ghu_/ghs_/ghr_)=(^|[^A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{36}([^A-Za-z0-9]|$)
+GitHub (token github_pat_)=(^|[^A-Za-z0-9_])github_pat_[A-Za-z0-9_]{22,}
+Anthropic (klucz sk-ant-)=(^|[^A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{20,}
+OpenAI (klucz sk-proj-/sk-svcacct-)=(^|[^A-Za-z0-9_-])sk-(proj|svcacct)-[A-Za-z0-9_-]{20,}
+AWS (Access Key ID)=(^|[^A-Za-z0-9])(AKIA|ASIA)[A-Z0-9]{16}([^A-Za-z0-9]|$)
+Slack (token xox.-)=(^|[^A-Za-z0-9_-])xox[abposr]-[A-Za-z0-9-]{10,}
+GitLab (token glpat-)=(^|[^A-Za-z0-9_-])glpat-[A-Za-z0-9_-]{20,}
+npm (token npm_)=(^|[^A-Za-z0-9_])npm_[A-Za-z0-9]{36}([^A-Za-z0-9]|$)
+Google (klucz API AIza)=(^|[^A-Za-z0-9_-])AIza[A-Za-z0-9_-]{35}([^A-Za-z0-9_-]|$)
+Stripe (klucz sk_live_/rk_live_)=(^|[^A-Za-z0-9_])[rs]k_live_[A-Za-z0-9]{24,}'
+dodane() { git -c core.quotePath=false diff --cached -U0 --no-color "$@" | awk '/^diff /{h=0} /^@@/{h=1;next} h && /^\+/'; }
+ma_token() { printf '%s\n' "$1" | LC_ALL=C grep -qE -e "$2"; }
+nl='
+'
+wszystkie=$(dodane)
+trafione=""
+stary_ifs=$IFS
+IFS=$nl
+set -f
+for w in $wzorce; do
+  ma_token "$wszystkie" "${w#*=}" && trafione=1 && break
+done
+if [ -n "$trafione" ]; then
+  raport=""
+  for f in $staged; do
+    linie=$(dodane -- "$f")
+    [ -n "$linie" ] || continue
+    for w in $wzorce; do
+      ma_token "$linie" "${w#*=}" && raport="$raport  $f: ${w%%=*}$nl"
+    done
+  done
+  [ -n "$raport" ] || raport="  (plik o nietypowej nazwie): token w dodanych liniach$nl"
+fi
+set +f
+IFS=$stary_ifs
+if [ -n "$trafione" ]; then
+  printf 'Bramka: w zmianach jest token (wartości nie pokazuję):\n%sUsuń go z kodu, trzymaj w pliku z .gitignore i unieważnij u dostawcy, jeśli trafił gdziekolwiek dalej.\n' "$raport" >&2
+  exit 1
+fi
+# Style (.css i <style> w .svelte/.vue/.html): kolory, odstępy i zaokrąglenia ze zmiennych w :root.
+# Blokuje tylko nowe miejsca; stare są w narzedzia/style-wyjatki.txt. Bez plików stylów w commicie nic nie robi.
+STYLE=narzedzia/style-zmienne.js
+if [ -f "$STYLE" ] && printf '%s\n' "$staged" | grep -qiE '\.(css|svelte|vue|html?)$'; then
+  if ! command -v node >/dev/null; then
+    echo "Bramka: w commicie są style, a do ich sprawdzenia ($STYLE) potrzebny jest program node, którego tu nie ma." >&2
+    exit 1
+  fi
+  node "$STYLE" --bramka || exit 1
+fi
+if [ -z "$SPRAWDZENIE" ]; then
+  echo 'Bramka: OK (sekrety i style; sprawdzanie kodu ustawia /nowy-projekt).'
+  exit 0
+fi
+left=$(git status --porcelain -- $SPRAWDZANE | grep -v '^[MADRC] ')
+if [ -n "$left" ]; then
+  printf 'Bramka: sprawdzenie widzi pliki na dysku, a te zmiany nie są w commicie:\n%s\nDodaj je (git add) albo odłóż (git stash).\n' "$left" >&2
+  exit 1
+fi
+log=$(mktemp)
+if $SPRAWDZENIE >"$log" 2>&1; then
+  echo 'Bramka: OK.'
+  rm -f "$log"
+else
+  tail -n 40 "$log" >&2
+  echo "Bramka: sprawdzenia nie przeszły. Pełny wynik: $log" >&2
+  exit 1
+fi

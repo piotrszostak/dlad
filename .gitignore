@@ -11,3 +11,7 @@ cookies.txt
 .claude/worktrees/
 HANDOVER.md
 app/static/_prototyp/
+# Wyniki /post-mortem (zawierają Twoje prompty)
+.post-mortem/
+# Raport /sprawdz-izolacje (czyta go sesja centrali)
+.izolacja-wynik.md
