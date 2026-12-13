@@ -5,10 +5,10 @@
       "name": "dlad-przeglad",
       "runtimeExecutable": "env",
       "runtimeArgs": [
-        "DLAD_PORT=8786",
-        "XDG_CONFIG_HOME=/tmp/claude-1000/s/192520265944/scratchpad/main/cfg",
-        "XDG_DATA_HOME=/tmp/claude-1000/s/192520265944/scratchpad/main/data",
-        "XDG_CACHE_HOME=/tmp/claude-1000/s/192520265944/scratchpad/main/cache",
+        "DLAD_PORT=8788",
+        "XDG_CONFIG_HOME=/tmp/claude-1000/s/447053516342/scratchpad/real/cfg",
+        "XDG_DATA_HOME=/tmp/claude-1000/s/447053516342/scratchpad/real/data",
+        "XDG_CACHE_HOME=/tmp/claude-1000/s/447053516342/scratchpad/real/cache",
         "/home/ps/sandbox/dlad/.venv/bin/python",
         "-m",
         "uvicorn",
@@ -16,9 +16,9 @@
         "/home/ps/sandbox/dlad",
         "app.main:app",
         "--port",
-        "8786"
+        "8788"
       ],
-      "port": 8786,
+      "port": 8788,
       "autoPort": false,
       "autoVerify": false
     }
