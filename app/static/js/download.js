@@ -231,6 +231,10 @@ function renderCard(entry) {
     card.append(...renderSkeleton(), closeButton(entry));
     return;
   }
+  if (isFailed(p)) {
+    card.append(renderFailure(entry));
+    return;
+  }
   card.append(renderHeader(entry));
   const issues = unresolved(p);
   if (issues.length) card.append(renderIssues(entry, issues));
@@ -246,8 +250,28 @@ function renderCard(entry) {
 
 // Until the first stage ends, the preview has no tracks and its main source is still pending.
 function isLoading(p) {
-  const main = p.kind === 'ytm_album' ? 'ytmusic' : 'youtube';
-  return p.tracks.length === 0 && (p.source_status || {})[main] === 'pending';
+  return p.tracks.length === 0 && (p.source_status || {})[mainSource(p)] === 'pending';
+}
+
+// The whole preview failed (missing video, extraction error): no tracks, main source "error",
+// the Polish reason in match.reasons (app/preview.py docstring).
+function isFailed(p) {
+  return p.tracks.length === 0 && (p.source_status || {})[mainSource(p)] === 'error';
+}
+
+function mainSource(p) {
+  return p.kind === 'ytm_album' ? 'ytmusic' : 'youtube';
+}
+
+function renderFailure(entry) {
+  const reasons = (entry.preview.match && entry.preview.match.reasons) || [];
+  const info = el('div', { class: 'pcard-info' },
+    el('h2', { text: 'Nie udało się otworzyć linku' }),
+    ...(reasons.length ? reasons : ['Sprawdź, czy link jest poprawny i czy film jest dostępny.'])
+      .map((text) => el('p', { class: 'muted', text })),
+    el('p', { class: 'faint small dl-fail-url', text: entry.url }));
+  return el('header', { class: 'pcard-head' },
+    el('div', { class: 'pcard-cover dl-fail-cover' }, icon('alert', 'icon big')), info, closeButton(entry));
 }
 
 // Grey placeholder in the shape of a finished card, so a loading link does not look empty.
@@ -612,6 +636,7 @@ function renderOptions() {
   const summary = !entry ? 'Wklej link, aby zobaczyć podgląd.'
     : !p ? 'Możesz pobierać od razu; nazwy i tagi dojdą później.'
       : isLoading(p) ? 'Wczytuję podgląd…'
+      : isFailed(p) ? 'Ten link nie działa.'
       : `${selected} z ${p.tracks.length} utworów`;
   panel.append(body, el('div', { class: 'options-foot' }, el('p', { class: 'muted small', text: summary }), autoBox, go));
 }
