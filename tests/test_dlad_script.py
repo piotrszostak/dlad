@@ -220,6 +220,19 @@ def test_install_default_library_and_no_contact(env: Env) -> None:
     assert "mb_contact" not in cfg
 
 
+def test_install_proposes_music_folder_without_config(env: Env) -> None:
+    result = env.run("install", "native", stdin="\n\n")
+    assert result.returncode == 0, result.stderr
+    assert env.read_config()["library"] == str(env.home / "Music" / "dlad")
+
+
+def test_install_proposes_xdg_music_dir(env: Env) -> None:
+    music = env.tmp / "muzyka"
+    result = env.run("install", "native", stdin="\n\n", XDG_MUSIC_DIR=str(music))
+    assert result.returncode == 0, result.stderr
+    assert env.read_config()["library"] == str(music / "dlad")
+
+
 # == T23: container mode implemented; the rest is in tests/test_compose.py ==
 def test_install_container_without_engine(env: Env) -> None:
     result = env.run("install", "container")

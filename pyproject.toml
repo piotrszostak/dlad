@@ -1,7 +1,7 @@
 [project]
 name = "dlad"
 version = "0.1.0"
-description = "Lokalna aplikacja do pobierania albumów z YouTube i YouTube Music"
+description = "Paste a YouTube Music link, get a clean album with tags, cover art and consistent file names"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]

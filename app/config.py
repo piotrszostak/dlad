@@ -24,8 +24,6 @@ from typing import Literal
 APP_NAME = "dlad"
 APP_VERSION = "0.1.0"
 DEFAULT_PORT = 8765
-# Library folder agreed before the start of work (proposed by `dlad install`).
-DEFAULT_LIBRARY = Path("/home/ps/sync/downloads/fonoteka")
 
 
 def _xdg(var: str, fallback: str) -> Path:
@@ -33,6 +31,11 @@ def _xdg(var: str, fallback: str) -> Path:
     if value and os.path.isabs(value):
         return Path(value)
     return Path.home() / fallback
+
+
+def default_library() -> Path:
+    """Library used without `library` in config.toml; `dlad install` proposes the same."""
+    return _xdg("XDG_MUSIC_DIR", "Music") / APP_NAME
 
 
 def data_dir() -> Path:
@@ -108,7 +111,7 @@ def load_config() -> Config:
         mode = "native"
     port_env = os.environ.get("DLAD_PORT")
     port = int(port_env) if port_env and port_env.isdigit() else int(raw.get("port", DEFAULT_PORT))
-    library = Path(raw.get("library") or DEFAULT_LIBRARY).expanduser()
+    library = Path(raw.get("library") or default_library()).expanduser()
     folders = tuple(Path(p).expanduser() for p in raw.get("folders", []) if p)
     contact = raw.get("mb_contact") or None
     bind = os.environ.get("DLAD_BIND") or ("0.0.0.0" if mode == "container" else "127.0.0.1")

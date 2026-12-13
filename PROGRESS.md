@@ -1,6 +1,6 @@
 # PROGRESS.md — stan prac (prowadzi koordynator)
 
-Folder biblioteki: `/home/ps/sync/downloads/fonoteka/` (domyślny w `app/config.py` i w `dlad install`).
+Folder biblioteki: domyślnie `$XDG_MUSIC_DIR/dlad` albo `~/Music/dlad` (`app/config.py`, `dlad install`); do 2026-12-13 była to ścieżka użytkownika wpisana na sztywno.
 Środowisko deweloperskie: `.venv/` (Python 3.14 z Archa; kod zgodny z 3.12), `pytest-asyncio` jako zależność deweloperska.
 
 ## Stan zadań
