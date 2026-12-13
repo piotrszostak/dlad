@@ -637,7 +637,8 @@ function watchJob(entry, jobId) {
     const title = [job.artist, job.title].filter(Boolean).join(' — ') || 'Album';
     if (job.state === 'done') {
       stop();
-      notify('Pobrano album', title, job.album_id);
+      const count = job.progress ? job.progress.total : (job.tracks || []).length;
+      notify(count === 1 ? 'Pobrano utwór' : 'Pobrano album', title, job.album_id);
     } else if (job.state === 'error' || job.state === 'cancelled') {
       stop();
       if (job.state === 'error') {
