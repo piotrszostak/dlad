@@ -223,10 +223,12 @@ function renderCard(entry) {
   const p = entry.preview;
   const card = ui.clear(entry.card);
   card.classList.toggle('sent', !!entry.jobId);
-  if (!p) {
-    card.append(el('div', { class: 'pcard-loading' }, icon('loader', 'icon spin'),
-      el('span', { text: 'Wczytywanie podglądu…' }), el('span', { class: 'faint small', text: entry.url }),
-      closeButton(entry)));
+  const loading = !p || isLoading(p);
+  card.classList.toggle('dl-skel', loading);
+  if (loading) card.setAttribute('aria-busy', 'true');
+  else card.removeAttribute('aria-busy');
+  if (loading) {
+    card.append(...renderSkeleton(), closeButton(entry));
     return;
   }
   card.append(renderHeader(entry));
@@ -240,6 +242,24 @@ function renderCard(entry) {
     open: entry.detailsOpen,
     onToggle: (open) => { entry.detailsOpen = open; },
   }));
+}
+
+// Until the first stage ends, the preview has no tracks and its main source is still pending.
+function isLoading(p) {
+  const main = p.kind === 'ytm_album' ? 'ytmusic' : 'youtube';
+  return p.tracks.length === 0 && (p.source_status || {})[main] === 'pending';
+}
+
+// Grey placeholder in the shape of a finished card, so a loading link does not look empty.
+function renderSkeleton() {
+  const bar = (cls) => el('div', { class: `dl-skel-bar ${cls}` });
+  const head = el('div', { class: 'pcard-head', attrs: { 'aria-hidden': 'true' } },
+    el('div', { class: 'pcard-cover dl-skel-cover' }),
+    el('div', { class: 'pcard-info' }, bar('dl-skel-title'), bar('dl-skel-artist'),
+      el('div', { class: 'chips' }, bar('dl-skel-chip'), bar('dl-skel-chip'))));
+  const rows = el('div', { class: 'dl-skel-rows', attrs: { 'aria-hidden': 'true' } },
+    bar('dl-skel-row'), bar('dl-skel-row'), bar('dl-skel-row short'));
+  return [el('span', { class: 'dl-skel-sr', text: 'Wczytuję podgląd…' }), head, rows];
 }
 
 function slotCtx(entry) {
@@ -591,6 +611,7 @@ function renderOptions() {
   go.disabled = !entry || !!entry.jobId || entry.submitting || (p && selected === 0);
   const summary = !entry ? 'Wklej link, aby zobaczyć podgląd.'
     : !p ? 'Możesz pobierać od razu; nazwy i tagi dojdą później.'
+      : isLoading(p) ? 'Wczytuję podgląd…'
       : `${selected} z ${p.tracks.length} utworów`;
   panel.append(body, el('div', { class: 'options-foot' }, el('p', { class: 'muted small', text: summary }), autoBox, go));
 }
@@ -637,7 +658,8 @@ function watchJob(entry, jobId) {
     const title = [job.artist, job.title].filter(Boolean).join(' — ') || 'Album';
     if (job.state === 'done') {
       stop();
-      notify('Pobrano album', title, job.album_id);
+      const count = job.progress ? job.progress.total : (job.tracks || []).length;
+      notify(count === 1 ? 'Pobrano utwór' : 'Pobrano album', title, job.album_id);
     } else if (job.state === 'error' || job.state === 'cancelled') {
       stop();
       if (job.state === 'error') {
