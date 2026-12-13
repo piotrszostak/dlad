@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -213,6 +214,25 @@ async def test_install_native(database, fake_pool, fake_pip, pypi, published) ->
     assert fake_pool.recycled == 1
     final = await updates.status()
     assert final["status"] == "done" and final["error"] is None
+
+
+async def test_install_reports_installing_even_if_install_finishes_first(
+    database, fake_pool, fake_pip, pypi, published, monkeypatch
+) -> None:
+    # On a loaded machine the background install (instant fake pip) used to finish while
+    # install() was still reading the state, so it returned "done" instead of "installing".
+    await updates.check()
+    real_row = updates._row
+
+    def slow_row() -> dict:
+        time.sleep(0.2)
+        return real_row()
+
+    monkeypatch.setattr(updates, "_row", slow_row)
+    state = await updates.install()
+    assert state["status"] == "installing" and state["update_available"] is False
+    await updates.wait_installed()
+    assert (await updates.status())["status"] == "done"
 
 
 async def test_install_container_into_pylib_and_prunes(

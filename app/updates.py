@@ -423,8 +423,14 @@ async def install() -> dict:
     await asyncio.to_thread(
         _save, status="installing", error=None, started_at=time.time(), finished_at=None
     )
+    # Read the state before the task starts: a fast install could otherwise finish while
+    # we are still reading and the caller would see "done" instead of "installing".
+    state = await _publish()
+    # No await between this check and create_task: a concurrent call cannot slip in.
+    if _install_task is not None and not _install_task.done():
+        raise UpdateError("busy", "Aktualizacja już trwa.")
     _install_task = asyncio.create_task(run_install(release))
-    return await _publish()
+    return state
 
 
 async def wait_installed() -> None:
