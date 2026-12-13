@@ -89,6 +89,8 @@ def _run_ebur128(inputs: list[str | Path], filter_complex: str) -> str:
         )
     except subprocess.TimeoutExpired as exc:
         raise MeasurementError("Pomiar głośności przekroczył limit czasu.") from exc
+    except OSError as exc:  # ffmpeg not installed or not executable
+        raise MeasurementError(f"Nie udało się uruchomić ffmpeg: {exc.strerror}") from exc
     if proc.returncode != 0:
         tail = proc.stderr.strip().splitlines()[-1:] or [""]
         raise MeasurementError(f"ffmpeg nie zmierzył głośności: {tail[0]}")

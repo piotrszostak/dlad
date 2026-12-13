@@ -105,6 +105,17 @@ def test_measure_track_missing_file(tmp_path: Path) -> None:
         replaygain.measure_track(tmp_path / "missing.opus")
 
 
+def test_missing_ffmpeg_is_a_measurement_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_ffmpeg(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "ffmpeg")
+
+    monkeypatch.setattr(replaygain.subprocess, "run", no_ffmpeg)
+    with pytest.raises(replaygain.MeasurementError, match="ffmpeg"):
+        replaygain.measure_track(tmp_path / "track.opus")
+
+
 def test_opus_output_gain_is_applied_by_decoder_and_not_doubled(
     sine_files: dict[str, Path], tmp_path: Path
 ) -> None:
