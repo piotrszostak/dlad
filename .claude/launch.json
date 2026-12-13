@@ -19,7 +19,8 @@
         "8786"
       ],
       "port": 8786,
-      "autoPort": false
+      "autoPort": false,
+      "autoVerify": false
     }
   ]
 }

@@ -2,8 +2,8 @@
 # Bramka przed commitem: sekrety, komplet sprawdzanych plików w commicie, pełne sprawdzenie projektu.
 # Od założenia projektu pilnuje sekretów. Sprawdzanie kodu włącza /nowy-projekt, ustawiając obie zmienne,
 # np. SPRAWDZANE="src tests package.json" i SPRAWDZENIE="./zbuduj sprawdz" (z kontenerem) albo "npm run verify".
-SPRAWDZANE=""
-SPRAWDZENIE=""
+SPRAWDZANE="app tests pyproject.toml narzedzia/sprawdz"
+SPRAWDZENIE="narzedzia/sprawdz"
 staged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR)
 bad=$(printf '%s\n' "$staged" | grep -E '(^|/)(\.env(\..+)?|key\.properties)$|\.(jks|keystore|p12|pem)$')
 if [ -n "$bad" ]; then

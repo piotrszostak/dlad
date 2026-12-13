@@ -2,6 +2,19 @@
 
 Ten plik czyta każdy agent przed rozpoczęciem pracy. Specyfikacja jest w `PROMPT.md`, plan i kontrakty w `ZADANIA.md`, stan prac w `PROGRESS.md`.
 
+@HANDOVER.md
+
+## Ten projekt
+
+dlad to lokalna aplikacja (serwer FastAPI + ekran w przeglądarce, port 8765) do pobierania muzyki z YouTube Music do biblioteki z tagami i okładkami; procesy robocze używają yt-dlp.
+
+- Uruchom: panel podglądu z `.claude/launch.json` (uvicorn).
+- Testuj jeden plik: `.venv/bin/pytest -q tests/test_<obszar>.py`.
+- Formatuj: `.venv/bin/ruff format .`.
+- Sprawdź wszystko (to samo robi bramka przed commitem): `narzedzia/sprawdz`.
+- Katalogi: `app/` serwer i logika (`api/` routery, `worker/` procesy z yt-dlp, `metadata/` źródła metadanych, `migrations/` SQL, `static/` ekran: `js/`, `css/`), `tests/` testy z `fixtures/` i `record/`, `docs/decyzje.md` dziennik decyzji, `progress/` sekcje zadań.
+- Zasady i pułapki tej aplikacji: sekcje niżej.
+
 ## Język i styl
 
 - Kod, nazwy, komentarze w kodzie: po angielsku. Komunikaty dla użytkownika, UI, README, logi widoczne w UI: po polsku.
@@ -79,3 +92,16 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - `preview_start` odmawia portu, który ma wpis z innej rozmowy, nawet gdy proces już nie żyje: daj wpisowi nową nazwę i port.
 - Równoległe gałęzie dopisujące na końcu `docs/decyzje.md` kolidują przy scalaniu: zostaw oba wpisy.
 - Nagranie od użytkownika (`.webm`, bez dźwięku): klatki co 2 s z czasem (`ffmpeg … fps=1/2,drawtext`) zebrane w arkusze `tile=5x2`, wtedy 2 minuty to 6 obrazów.
+
+# Jak ze mną pracować
+
+Uzupełnienie zasad ogólnych z `~/.claude/CLAUDE.md` (te działają tu w całości).
+
+- Przed zmianą wyglądu lub działania, która dotyka kilku miejsc: krótki plan bez ścieżek plików i żargonu (co zobaczę na ekranie, kroki, jak sprawdzisz, czego nie ruszasz, „Podagenci: które kroki równolegle”), start po moim „ok”. Przed większą funkcją najpierw `/wypytaj`.
+- Moje „ok” na plan to wyraźna prośba o podagentów z punktu „Podagenci”. Po „ok” kroki idą jeden po drugim bez stawania. Przerwa tylko na kartę decyzji, sprawdzenie na telefonie albo błąd.
+- Pod koniec kroku usuwasz własne pliki robocze (szkice, makiety po wyborze, stare kopie i wersje) i wymieniasz je w raporcie.
+- Zaproponuj w porę także: kopię w prywatnym repozytorium (projekt nie ma zdalnego repozytorium; karta z porównaniem serwisów, konto zakładam sam, wysyłka tylko na moją prośbę); testy głównych ścieżek w przeglądarce (3–5 scenariuszy, uruchamiane przed wydaniem i po większych zmianach, nie przy każdym commicie); `/na-telefonie` po zmianach dotyku, przeciągania, animacji albo wydajności.
+
+# Praca z kodem
+
+- Przed commitem uruchamiasz formatowanie projektu (komenda w „Ten projekt”).

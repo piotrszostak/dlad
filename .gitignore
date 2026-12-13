@@ -11,7 +11,18 @@ cookies.txt
 .claude/worktrees/
 HANDOVER.md
 app/static/_prototyp/
+_prototyp/
+# Raporty połączeń kontenera
+.narzedzia/
 # Wyniki /post-mortem (zawierają Twoje prompty)
 .post-mortem/
 # Raport /sprawdz-izolacje (czyta go sesja centrali)
 .izolacja-wynik.md
+# Sekrety
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pem
+key.properties

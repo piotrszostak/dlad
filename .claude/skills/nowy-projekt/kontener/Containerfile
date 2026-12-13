@@ -1,0 +1,17 @@
+# Narzędzia projektu. Obraz buduje `./zbuduj odbuduj-narzedzia` (albo pierwsza
+# komenda, która go potrzebuje) z siecią: ruch z instalacji pakietów trafia do
+# raportu w .narzedzia/logi/. Sam obraz bazowy pobiera Podman poza zapisem ruchu.
+# Kontener musi mieć bash (komenda `konsola`), więc bez obrazów Alpine.
+
+# DOPASUJ: obraz bazowy języka projektu (tabela w README wzoru), np.
+# docker.io/library/node:lts, docker.io/library/python:3-slim, docker.io/library/rust:latest.
+FROM docker.io/library/debian:stable-slim
+
+# DOPASUJ: pakiety systemowe potrzebne do budowania i sprawdzania projektu.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git \
+    && rm -rf /var/lib/apt/lists/*
+
+# DOPASUJ: narzędzia języka instalowane raz w obrazie (np. Rust:
+# `rustup component add rustfmt clippy`). Biblioteki projektu nie trafiają do
+# obrazu: pobiera je `./zbuduj pobierz` do folderu projektu albo cache.

@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# Narzędzia projektu w kontenerze Podmana. Uruchom bez argumentów, żeby zobaczyć komendy.
+# Kontener domyślnie nie ma sieci; dostają ją tylko komendy z „pobierz” w nazwie
+# i budowa obrazu. Wzór: skill /nowy-projekt, folder kontener/ (miejsca do
+# dopasowania do języka oznacza komentarz DOPASUJ).
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# Nazwa z folderu projektu, oczyszczona do [a-z0-9-] (tak muszą wyglądać nazwy obrazów).
+PROJEKT=$(basename "$PWD" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C sed -e 's/[^a-z0-9]\{1,\}/-/g' -e 's/^-//' -e 's/-$//')
+PROJEKT=${PROJEKT:-projekt}
+OBRAZ="$PROJEKT-narzedzia"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/$PROJEKT-narzedzia"
+# Zapis ruchu leży poza folderami podpiętymi do kontenera, żeby kontener go nie podmienił.
+PLIK_RUCHU="$CACHE/ruch.pcap"
+# Raporty połączeń leżą w projekcie, żeby agent mógł je przeczytać (.narzedzia/ jest w .gitignore).
+KATALOG_LOGOW="$PWD/.narzedzia/logi"
+
+# DOPASUJ: zmienne trybu offline narzędzi języka, jako opcje podmana,
+# np. Rust: (-e CARGO_NET_OFFLINE=true), Node.js: (-e NPM_CONFIG_OFFLINE=true).
+ZMIENNE_OFFLINE=()
+# DOPASUJ: katalogi cache narzędzi poza HOME, jako „nazwa:ścieżka w kontenerze”;
+# nazwa to podkatalog w $CACHE, np. Rust: (cargo:/cache/cargo) i ENV CARGO_HOME=/cache/cargo.
+# HOME kontenera ($CACHE/home) jest podpięty zawsze, więc ~/.npm i ~/.cache/pip już są.
+KATALOGI_CACHE=()
+PUNKTY_MONTOWANIA=()
+
+main() {
+    KOMENDA="${1:-}"
+    # Bramkę w .githooks/ włącza ./zaloz-projekt; tu tylko na wypadek projektu założonego inaczej.
+    # Zapis tylko przy braku: sandbox chroni .git/config, a odczyt działa wszędzie.
+    if [[ -x .githooks/pre-commit && "$(git config --get core.hooksPath || true)" != .githooks ]]; then
+        git config core.hooksPath .githooks
+    fi
+    # DOPASUJ: komendy sprawdzenia, testów, formatowania i pobierania dla języka
+    # projektu (przykłady w README wzoru), np. Node.js:
+    #   sprawdz) bez_sieci bash -c 'npm run lint && npm test' ;;
+    #   testuj)  bez_sieci npm test -- "${@:2}" ;;
+    #   pobierz) z_siecia npm ci ;;
+    # Nowe komendy dopisz też w pomocy.
+    case "$KOMENDA" in
+        sprawdz)              do_dopasowania ;;
+        testuj)               do_dopasowania ;;
+        formatuj)             do_dopasowania ;;
+        konsola)              bez_sieci bash ;;
+        pobierz)              do_dopasowania ;;
+        odbuduj-narzedzia)    zbuduj_obraz ;;
+        aktualizuj-narzedzia) zbuduj_obraz --pull --no-cache ;;
+        usun-narzedzia)       usun_narzedzia ;;
+        *)                    pomoc ;;
+    esac
+}
+
+pomoc() {
+    cat <<'TEKST'
+Bez sieci:
+./zbuduj sprawdz           formatowanie, ostrzeżenia i testy (to samo co bramka)
+./zbuduj testuj [nazwa]    testy (opcjonalnie tylko te z nazwą)
+./zbuduj formatuj          poprawia formatowanie kodu
+./zbuduj konsola           terminal w kontenerze z narzędziami
+
+Z siecią (tylko pobieranie):
+./zbuduj pobierz           pobiera biblioteki projektu
+./zbuduj odbuduj-narzedzia dobudowuje kontener po zmianie przepisu (narzedzia/Containerfile)
+./zbuduj aktualizuj-narzedzia pobiera wszystkie narzędzia od nowa, w najnowszych wersjach
+
+Każda komenda z siecią wypisuje na końcu, z czym się łączyła (zapytania DNS
+i nowe połączenia), i zapisuje to w .narzedzia/logi/ w projekcie.
+
+./zbuduj usun-narzedzia    usuwa kontener i pobrane narzędzia
+TEKST
+}
+
+do_dopasowania() {
+    echo "Komenda $KOMENDA nie jest jeszcze dopasowana do języka projektu (DOPASUJ w ./zbuduj)." >&2
+    exit 1
+}
+
+usun_narzedzia() {
+    read -r -p "Usunąć obraz $OBRAZ i katalog $CACHE (narzędzia, pobrane biblioteki)? Raporty w .narzedzia/logi/ zostają. [t/N] " odpowiedz
+    [[ "$odpowiedz" == "t" ]] || exit 0
+    podman_projektu system reset --force
+    rm -rf "$CACHE"
+}
+
+bez_sieci() {
+    obraz_gotowy
+    w_kontenerze --network=none "${ZMIENNE_OFFLINE[@]}" -- "$@"
+}
+
+z_siecia() {
+    obraz_gotowy
+    z_zapisem_ruchu w_kontenerze --network="pasta:--pcap,$PLIK_RUCHU" -- "$@"
+}
+
+obraz_gotowy() {
+    podman_projektu image exists "$OBRAZ" || zbuduj_obraz
+}
+
+# Obraz bazowy pobiera sam Podman poza kontenerem: tego ruchu zapis nie obejmuje.
+# Instalacja pakietów w Containerfile już tak (sieć z zapisem ruchu i raportem).
+zbuduj_obraz() {
+    z_zapisem_ruchu podman_projektu build "$@" --network="pasta:--pcap,$PLIK_RUCHU" -t "$OBRAZ" narzedzia
+}
+
+# Osobny magazyn obrazów projektu: `usun-narzedzia` czyści go w całości,
+# nie ruszając innych obrazów i kontenerów Podmana.
+# Na btrfs magazyn korzysta ze sterownika btrfs (jak w budżecie), gdzie indziej z domyślnego.
+podman_projektu() {
+    mkdir -p "$CACHE"
+    local sterownik=()
+    [[ "$(stat -f -c %T "$CACHE")" == btrfs ]] && sterownik=(--storage-driver btrfs)
+    podman --root "$CACHE/podman" --runroot "${XDG_RUNTIME_DIR:-/tmp}/$PROJEKT-podman" "${sterownik[@]}" "$@"
+}
+
+z_zapisem_ruchu() {
+    echo "Uwaga: ta komenda korzysta z internetu; zapisuję, z czym się łączy." >&2
+    mkdir -p "$KATALOG_LOGOW"
+    rm -f "$PLIK_RUCHU"
+    local kod=0
+    "$@" || kod=$?
+    local raport
+    raport="$KATALOG_LOGOW/$(date +%F_%H%M%S)-$KOMENDA.txt"
+    if [[ -f "$PLIK_RUCHU" ]]; then
+        python3 -I narzedzia/polaczenia.py "$PLIK_RUCHU" > "$raport"
+        rm -f "$PLIK_RUCHU"
+        cat "$raport" >&2
+        echo "Raport połączeń: $raport" >&2
+    else
+        echo "Uwaga: nie powstał zapis ruchu sieciowego." >&2
+    fi
+    return "$kod"
+}
+
+w_kontenerze() {
+    local opcje=()
+    while [[ "$1" != "--" ]]; do opcje+=("$1"); shift; done
+    shift
+    mkdir -p "$CACHE/home"
+    local katalogi=() wpis
+    for wpis in "${KATALOGI_CACHE[@]}"; do
+        mkdir -p "$CACHE/${wpis%%:*}"
+        katalogi+=(-v "$CACHE/${wpis%%:*}:${wpis#*:}")
+    done
+    # Pliki, które komputer uruchamia albo wczytuje potem poza kontenerem, kontener widzi
+    # tylko do odczytu: ten skrypt, raport połączeń, bramka, ustawienia gita, instrukcje
+    # Claude (CLAUDE.md wczytuje @HANDOVER.md), serwery MCP z .mcp.json (działają poza
+    # piaskownicą Claude Code), ustawienia edytorów i direnv (.envrc).
+    local tylko_odczyt=() sciezka
+    PUNKTY_MONTOWANIA=()
+    for sciezka in zbuduj narzedzia .githooks .git .claude CLAUDE.md HANDOVER.md .mcp.json .vscode .idea .envrc; do
+        if [[ -e "$sciezka" ]]; then
+            tylko_odczyt+=(-v "$PWD/$sciezka:/projekt/$sciezka:ro")
+        else
+            # Brakującego pliku kontener nie może utworzyć: w jego miejscu jest /dev/null.
+            # Kompromis: Podman zakłada wtedy na hoście pusty plik jako punkt montowania
+            # (właściciel spoza konta, prawa 0700). Leży w projekcie tylko w trakcie komendy.
+            tylko_odczyt+=(-v "/dev/null:/projekt/$sciezka:ro")
+            PUNKTY_MONTOWANIA+=("$sciezka")
+        fi
+    done
+    trap usun_punkty_montowania EXIT
+    wylacz_telemetrie
+    local terminal=()
+    [[ -t 0 ]] && terminal=(-it)
+    # Bez uprawnień roota w kontenerze i bez ich zdobywania (setuid, np. sudo).
+    local kod=0
+    podman_projektu run --rm "${terminal[@]}" "${opcje[@]}" --userns=keep-id \
+        --cap-drop=all --security-opt=no-new-privileges \
+        -v "$PWD:/projekt" -w /projekt "${tylko_odczyt[@]}" \
+        -v "$CACHE/home:/cache/home" -e HOME=/cache/home \
+        "${katalogi[@]}" \
+        "${ZMIENNE_TELEMETRII[@]}" \
+        "$OBRAZ" "$@" || kod=$?
+    usun_punkty_montowania
+    return "$kod"
+}
+
+# Usuwa puste pliki, które Podman założył jako punkty montowania /dev/null.
+usun_punkty_montowania() {
+    local sciezka
+    for sciezka in "${PUNKTY_MONTOWANIA[@]}"; do
+        if [[ -f "$sciezka" && ! -L "$sciezka" && ! -s "$sciezka" ]]; then rm -f -- "$sciezka"; fi
+    done
+    PUNKTY_MONTOWANIA=()
+}
+
+# Narzędzia zbierają statystyki i same sprawdzają aktualizacje w sieci.
+# Wspólne zmienne poniżej są bezpieczne dla każdego języka:
+# - DO_NOT_TRACK=1: wspólna umowa wyłączania telemetrii (respektuje ją m.in. Bun),
+# - NO_UPDATE_NOTIFIER=1: wyłącza sprawdzanie aktualizacji przez pakiet update-notifier
+#   (używa go wiele narzędzi z npm).
+wylacz_telemetrie() {
+    ZMIENNE_TELEMETRII=(-e DO_NOT_TRACK=1 -e NO_UPDATE_NOTIFIER=1)
+    # DOPASUJ: zmienne narzędzi i frameworków języka (tabela w README wzoru), np. Node.js:
+    # ZMIENNE_TELEMETRII+=(-e NPM_CONFIG_UPDATE_NOTIFIER=false -e NPM_CONFIG_FUND=false
+    #     -e NPM_CONFIG_AUDIT=false -e NEXT_TELEMETRY_DISABLED=1)
+    # DOPASUJ: narzędzia bez takiej zmiennej: plik ustawień w $CACHE/home
+    # i czyszczenie kolejki zebranych danych (przykład: dx i android w budżecie).
+}
+
+main "$@"

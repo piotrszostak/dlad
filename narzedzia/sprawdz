@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Pełne sprawdzenie projektu: formatowanie, lint i wszystkie testy. Uruchamia je bramka przed commitem.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+.venv/bin/ruff format --check .
+.venv/bin/ruff check .
+.venv/bin/pytest -q

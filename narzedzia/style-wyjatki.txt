@@ -1,0 +1,266 @@
+# Stare miejsca w stylach sprzed narzędzia narzedzia/style-zmienne.js: bramka commitu ich nie blokuje.
+# Jedna linia na miejsce: plik: właściwość: wartość (kolejność i numery linii nie mają znaczenia).
+# Nowe style biorą kolory, odstępy i zaokrąglenia ze zmiennych w :root. Poprawione miejsce można stąd usunąć.
+app/static/css/channel.css: gap: 12px
+app/static/css/channel.css: padding: 16px
+app/static/css/channel.css: gap: 8px
+app/static/css/channel.css: gap: 8px
+app/static/css/channel.css: gap: 8px
+app/static/css/channel.css: padding-top: 4px
+app/static/css/channel.css: gap: 8px
+app/static/css/channel.css: gap: 6px
+app/static/css/channel.css: gap: 2px
+app/static/css/channel.css: gap: 2px
+app/static/css/channel.css: gap: 8px
+app/static/css/covers.css: gap: 8px
+app/static/css/covers.css: gap: 8px
+app/static/css/covers.css: gap: 6px
+app/static/css/download.css: gap: 28px
+app/static/css/download.css: gap: 18px
+app/static/css/download.css: gap: 16px
+app/static/css/download.css: gap: 2px
+app/static/css/download.css: padding: 12px 14px
+app/static/css/download.css: gap: 10px
+app/static/css/download.css: padding: 10px 12px
+app/static/css/download.css: gap: 18px
+app/static/css/download.css: gap: 10px
+app/static/css/download.css: padding: 20px
+app/static/css/download.css: gap: 18px
+app/static/css/download.css: margin-top: 4px
+app/static/css/download.css: border-radius: 999px
+app/static/css/download.css: gap: 14px
+app/static/css/download.css: padding: 6px 8px
+app/static/css/download.css: gap: 22px
+app/static/css/download.css: gap: 6px
+app/static/css/download.css: padding-top: 4px
+app/static/css/download.css: padding-right: 24px
+app/static/css/download.css: gap: 6px
+app/static/css/download.css: margin-top: 8px
+app/static/css/download.css: gap: 4px
+app/static/css/download.css: padding: 2px 9px
+app/static/css/download.css: border-radius: 999px
+app/static/css/download.css: gap: 6px
+app/static/css/download.css: margin-top: 6px
+app/static/css/download.css: padding: 12px 14px
+app/static/css/download.css: gap: 10px
+app/static/css/download.css: gap: 8px
+app/static/css/download.css: gap: 12px
+app/static/css/download.css: gap: 6px
+app/static/css/download.css: gap: 4px
+app/static/css/download.css: gap: 6px 16px
+app/static/css/download.css: gap: 4px 14px
+app/static/css/download.css: padding: 0 8px 6px
+app/static/css/download.css: gap: 5px
+app/static/css/download.css: gap: 10px
+app/static/css/download.css: padding: 0 8px 6px
+app/static/css/download.css: gap: 8px
+app/static/css/download.css: padding: 6px 8px
+app/static/css/download.css: gap: 4px
+app/static/css/download.css: gap: 4px
+app/static/css/download.css: margin-left: 8px
+app/static/css/download.css: padding: 0 6px
+app/static/css/download.css: border-radius: 4px
+app/static/css/download.css: gap: 20px
+app/static/css/download.css: gap: 8px
+app/static/css/download.css: gap: 8px
+app/static/css/download.css: gap: 6px
+app/static/css/download.css: padding: 3px 10px
+app/static/css/download.css: border-radius: 999px
+app/static/css/download.css: gap: 6px
+app/static/css/download.css: gap: 8px
+app/static/css/download.css: padding: 5px 14px 5px 0
+app/static/css/download.css: gap: 6px
+app/static/css/download.css: gap: 2px
+app/static/css/download.css: padding: 10px 12px
+app/static/css/download.css: gap: 8px
+app/static/css/download.css: padding: 18px
+app/static/css/download.css: gap: 10px
+app/static/css/download.css: gap: 6px
+app/static/css/download.css: margin-top: 6px
+app/static/css/download.css: gap: 2px
+app/static/css/download.css: padding: 14px 18px 18px
+app/static/css/download.css: gap: 10px
+app/static/css/download.css: padding: 11px
+app/static/css/download.css: padding: 14px
+app/static/css/download.css: gap: 14px
+app/static/css/download.css: padding-right: 24px
+app/static/css/download.css: row-gap: 2px
+app/static/css/download.css: gap: 2px 6px
+app/static/css/library.css: gap: 18px
+app/static/css/library.css: gap: 12px
+app/static/css/library.css: gap: 8px
+app/static/css/library.css: gap: 22px 18px
+app/static/css/library.css: gap: 2px
+app/static/css/library.css: margin-bottom: 8px
+app/static/css/library.css: gap: 4px
+app/static/css/library.css: padding: 2px 8px
+app/static/css/library.css: border-radius: 999px
+app/static/css/library.css: background: rgb(0 0 0 / 72%)
+app/static/css/library.css: gap: 8px
+app/static/css/library.css: gap: 8px
+app/static/css/library.css: gap: 14px
+app/static/css/library.css: padding: 10px 12px
+app/static/css/library.css: padding: 2px 10px
+app/static/css/library.css: border-radius: 999px
+app/static/css/library.css: gap: 18px
+app/static/css/library.css: gap: 20px
+app/static/css/library.css: gap: 4px
+app/static/css/library.css: gap: 8px
+app/static/css/library.css: margin-top: 8px
+app/static/css/library.css: padding: 10px 12px
+app/static/css/library.css: margin: 4px 0 0
+app/static/css/library.css: padding-left: 18px
+app/static/css/library.css: gap: 6px
+app/static/css/library.css: gap: 10px
+app/static/css/library.css: padding: 14px 16px
+app/static/css/library.css: gap: 8px
+app/static/css/library.css: gap: 6px
+app/static/css/library.css: padding: 3px 10px
+app/static/css/library.css: border-radius: 999px
+app/static/css/library.css: gap: 4px
+app/static/css/library.css: gap: 2px
+app/static/css/library.css: padding: 6px 0
+app/static/css/library.css: padding-left: 12px
+app/static/css/library.css: gap: 2px
+app/static/css/library.css: gap: 6px
+app/static/css/library.css: gap: 4px
+app/static/css/library.css: gap: 12px
+app/static/css/library.css: margin-bottom: 6px
+app/static/css/library.css: gap: 8px
+app/static/css/library.css: padding: 2px 0
+app/static/css/library.css: padding-left: 8px
+app/static/css/library.css: gap: 16px 12px
+app/static/css/library.css: gap: 10px
+app/static/css/library.css: margin-left: 62px
+app/static/css/queue.css: gap: 26px
+app/static/css/queue.css: gap: 12px
+app/static/css/queue.css: gap: 6px
+app/static/css/queue.css: gap: 2px
+app/static/css/queue.css: gap: 12px
+app/static/css/queue.css: gap: 8px
+app/static/css/queue.css: gap: 10px
+app/static/css/queue.css: gap: 6px
+app/static/css/queue.css: gap: 12px
+app/static/css/queue.css: padding: 12px 16px
+app/static/css/queue.css: gap: 16px
+app/static/css/queue.css: padding: 14px
+app/static/css/queue.css: gap: 8px
+app/static/css/queue.css: padding: 2px 10px
+app/static/css/queue.css: border-radius: 999px
+app/static/css/queue.css: border-radius: 3px
+app/static/css/queue.css: gap: 4px
+app/static/css/queue.css: margin-right: calc(6ch + 12px)
+app/static/css/queue.css: gap: 6px
+app/static/css/queue.css: padding: 6px 0
+app/static/css/queue.css: gap: 6px
+app/static/css/queue.css: gap: 20px
+app/static/css/queue.css: gap: 12px
+app/static/css/queue.css: padding: 12px
+app/static/css/queue.css: gap: 6px
+app/static/css/settings.css: gap: 22px
+app/static/css/settings.css: gap: 18px
+app/static/css/settings.css: gap: 10px
+app/static/css/settings.css: gap: 18px
+app/static/css/settings.css: padding: 18px 20px
+app/static/css/settings.css: gap: 14px
+app/static/css/settings.css: gap: 4px 6px
+app/static/css/settings.css: gap: 8px
+app/static/css/settings.css: gap: 8px
+app/static/css/settings.css: gap: 4px
+app/static/css/settings.css: gap: 10px
+app/static/css/settings.css: padding: 5px 0
+app/static/css/settings.css: padding: 6px 6px 6px 12px
+app/static/css/settings.css: gap: 6px
+app/static/css/settings.css: margin-top: 2px
+app/static/css/settings.css: gap: 10px 20px
+app/static/css/settings.css: gap: 6px
+app/static/css/settings.css: gap: 10px
+app/static/css/settings.css: margin-top: 2px
+app/static/css/settings.css: gap: 6px 16px
+app/static/css/settings.css: margin-left: 4px
+app/static/css/template-tiles.css: gap: 8px
+app/static/css/template-tiles.css: gap: 6px
+app/static/css/template-tiles.css: padding: 7px
+app/static/css/template-tiles.css: padding: 0 4px
+app/static/css/template-tiles.css: gap: 4px
+app/static/css/template-tiles.css: padding: 5px 10px
+app/static/css/template-tiles.css: border-radius: 999px
+app/static/css/template-tiles.css: background: rgb(124 156 255 / 14%)
+app/static/css/template-tiles.css: border-color: rgb(124 156 255 / 38%)
+app/static/css/template-tiles.css: background: rgb(124 156 255 / 22%)
+app/static/css/template-tiles.css: box-shadow: 0 8px 24px rgb(0 0 0 / 40%)
+app/static/css/template-tiles.css: padding-left: 2px
+app/static/css/template-tiles.css: gap: 6px
+app/static/css/template-tiles.css: gap: 6px
+app/static/css/template-tiles.css: gap: 8px 12px
+app/static/css/template-tiles.css: padding-top: 6px
+app/static/css/template-tiles.css: gap: 6px
+app/static/css/template-tiles.css: gap: 6px
+app/static/css/template-tiles.css: gap: 10px
+app/static/css/template-tiles.css: margin-top: 2px
+app/static/css/update.css: gap: 10px 14px
+app/static/css/update.css: margin: 16px 32px 0
+app/static/css/update.css: padding: 12px 14px 12px 16px
+app/static/css/update.css: margin-top: 2px
+app/static/css/update.css: gap: 2px
+app/static/css/update.css: gap: 8px
+app/static/css/update.css: gap: 8px
+app/static/css/update.css: gap: 8px
+app/static/css/update.css: gap: 10px
+app/static/style.css: padding: 16px 0
+app/static/style.css: gap: 18px
+app/static/style.css: gap: 6px
+app/static/style.css: gap: 4px
+app/static/style.css: padding: 8px 0
+app/static/style.css: padding: 0 5px
+app/static/style.css: border-radius: 9px
+app/static/style.css: padding: 28px 32px
+app/static/style.css: gap: 10px
+app/static/style.css: gap: 6px
+app/static/style.css: padding: 7px 14px
+app/static/style.css: padding: 6px
+app/static/style.css: padding: 4px 10px
+app/static/style.css: gap: 4px
+app/static/style.css: padding: 3px
+app/static/style.css: padding: 5px 12px
+app/static/style.css: border-radius: 6px
+app/static/style.css: gap: 8px
+app/static/style.css: border-radius: 10px
+app/static/style.css: padding: 8px 10px
+app/static/style.css: padding: 0 4px
+app/static/style.css: margin: 0 -4px
+app/static/style.css: border-radius: 4px
+app/static/style.css: padding: 2px 6px
+app/static/style.css: gap: 4px
+app/static/style.css: padding: 6px
+app/static/style.css: padding: 12px 0
+app/static/style.css: padding-bottom: 12px
+app/static/style.css: gap: 18px
+app/static/style.css: background: rgb(0 0 0 / 60%)
+app/static/style.css: gap: 12px
+app/static/style.css: padding: 14px 16px 6px 20px
+app/static/style.css: padding: 10px 20px 20px
+app/static/style.css: gap: 8px
+app/static/style.css: padding: 0 20px 16px
+app/static/style.css: padding: 12px
+app/static/style.css: inset-inline-end: 20px
+app/static/style.css: inset-block-end: 20px
+app/static/style.css: gap: 8px
+app/static/style.css: gap: 10px
+app/static/style.css: padding-block: 6px
+app/static/style.css: padding-inline: 14px 6px
+app/static/style.css: box-shadow: 0 8px 24px rgb(0 0 0 / 40%)
+app/static/style.css: margin-block-start: calc((var(--toast-row) - 18px) / 2)
+app/static/style.css: gap: 4px 8px
+app/static/style.css: gap: 4px
+app/static/style.css: inset-inline: 12px
+app/static/style.css: inset-block-end: calc(12px + env(safe-area-inset-bottom))
+app/static/style.css: gap: 8px
+app/static/style.css: padding: 6px 12px
+app/static/style.css: padding: 16px 12px
+app/static/style.css: padding-inline-start: 12px
+app/static/style.css: gap: 14px
+app/static/style.css: padding: 0 12px
+app/static/style.css: background: rgb(0 0 0 / 0.5)
+app/static/style.css: margin: 4px 0 0
+app/static/style.css: padding: 8px 10px

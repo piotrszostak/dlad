@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Miejsce na skrypt narzędzi projektu w kontenerze. Wstawia go /nowy-projekt, gdy wiadomo, jaki jest język.
+echo "Kontener narzędzi nie jest jeszcze dobrany. Wpisz w Claude Code /nowy-projekt." >&2
+exit 1
