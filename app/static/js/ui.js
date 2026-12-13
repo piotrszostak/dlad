@@ -319,19 +319,67 @@ export function inlineEdit(value, onSave, { placeholder = '', type = 'text', cls
   return view;
 }
 
-// Toast notification. kind: '', 'error', 'ok'.
-export function toast(message, { kind = '', timeout = 5000, action = null } = {}) {
+// Toast notification at the bottom of the screen. kind: '', 'error', 'ok'.
+// Every toast hides on its own: timeout in ms, anything else (0, null) means the kind's default.
+// Hover or focus inside pauses the countdown. actions: [{ label, onClick, iconName? }]; action is the one-button form.
+const TOAST_DEFAULT_MS = { error: 10000 };
+const TOAST_ICONS = { ok: 'check', error: 'alert' };
+
+export function toast(message, { kind = '', timeout = null, action = null, actions = [] } = {}) {
   let box = document.getElementById('toasts');
   if (!box) {
     box = el('div', { attrs: { id: 'toasts', role: 'status', 'aria-live': 'polite' } });
     document.body.append(box);
   }
-  const node = el('div', { class: `toast ${kind}`.trim() }, el('span', { text: message }));
-  const close = () => node.remove();
-  if (action) node.append(button(action.label, () => { action.onClick(); close(); }, { kind: 'ghost' }));
-  node.append(button('', close, { kind: 'ghost icon-only', iconName: 'x', title: 'Zamknij' }));
+  const node = el('div', { class: `toast ${kind}`.trim() });
+  let closed = false;
+  let timer = null;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { node.remove(); return; }
+    node.classList.add('leaving');
+    node.addEventListener('animationend', () => node.remove(), { once: true });
+    setTimeout(() => node.remove(), 400);
+  };
+
+  const buttons = [...(action ? [action] : []), ...actions].map((a) => button(
+    a.label, () => { a.onClick(); close(); }, { kind: 'ghost small', iconName: a.iconName || null },
+  ));
+  node.append(
+    icon(TOAST_ICONS[kind] || 'info', 'icon toast-icon'),
+    el('div', { class: 'toast-body' },
+      el('span', { class: 'toast-msg', text: message }),
+      buttons.length ? el('div', { class: 'toast-actions' }, buttons) : null),
+    button('', close, { kind: 'ghost icon-only toast-close', iconName: 'x', title: 'Zamknij' }),
+  );
   box.append(node);
-  if (timeout) setTimeout(close, timeout);
+
+  let remaining = Number.isFinite(timeout) && timeout > 0 ? timeout : (TOAST_DEFAULT_MS[kind] || 5000);
+  let startedAt = 0;
+  let hovered = false;
+  let focused = false;
+  const run = () => {
+    if (closed || hovered || focused) return;
+    startedAt = Date.now();
+    timer = setTimeout(close, remaining);
+  };
+  const pause = () => {
+    if (timer === null) return;
+    clearTimeout(timer);
+    timer = null;
+    remaining = Math.max(1000, remaining - (Date.now() - startedAt));
+  };
+  node.addEventListener('pointerenter', () => { hovered = true; pause(); });
+  node.addEventListener('pointerleave', () => { hovered = false; run(); });
+  node.addEventListener('focusin', () => { focused = true; pause(); });
+  node.addEventListener('focusout', (e) => {
+    if (node.contains(e.relatedTarget)) return;
+    focused = false;
+    run();
+  });
+  run();
   return close;
 }
 
