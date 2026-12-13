@@ -222,3 +222,20 @@ def test_empty_artist_does_not_reject_candidates(fake: FakeDeezer) -> None:
     _serve_album(fake, 1, "Czerwony album", "Coma", 12)
     found = asyncio.run(deezer.find_best("", "Czerwony album", 12))
     assert found is not None and found[0].ref == "1"
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [
+        ("Abradab", "ABRADAB", True),
+        ("Abradab", "Abradab feat. Fokus", True),
+        ("Taco Hemingway ft. Dawid Podsiadło", "Taco Hemingway", True),
+        ("Simon & Garfunkel", "Simon and Garfunkel", True),
+        ("Kali, Peja", "Kali", True),
+        ("Abradab", "Coma", False),
+        ("Coma", "Comatose", False),
+        ("Simon & Garfunkel", "Paul Simon", False),
+    ],
+)
+def test_same_artist_tolerates_featured_and_joined_names(a: str, b: str, same: bool) -> None:
+    assert deezer._same_artist(a, b) is same
