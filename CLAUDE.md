@@ -75,3 +75,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Style modułów nie są zamknięte w ekranie: `download.css` ma ogólne `.field`, które łapie każdy element z tą klasą, także w Ustawieniach. Nowy moduł nadaje klasom własny przedrostek (np. `tt-` w `template-tiles.js`).
 - `navigate` na ten sam adres różniący się tylko częścią po `#` nie przeładowuje strony, więc zostają stare JS i CSS: przeładuj przez `javascript_tool` (`location.reload()`).
 - Podgląd z kodu w worktree: wpis w `.claude/launch.json` z `uvicorn --app-dir <ścieżka worktree>` i własnym portem (`DLAD_PORT`), inaczej serwer wczyta kod z głównej kopii.
+- Serwer podglądu działa bez `--reload`: zmiana w Pythonie wymaga `preview_stop` i `preview_start`, sam JS i CSS wystarczy przeładować.
+- `preview_start` odmawia portu, który ma wpis z innej rozmowy, nawet gdy proces już nie żyje: daj wpisowi nową nazwę i port.
+- Równoległe gałęzie dopisujące na końcu `docs/decyzje.md` kolidują przy scalaniu: zostaw oba wpisy.
+- Nagranie od użytkownika (`.webm`, bez dźwięku): klatki co 2 s z czasem (`ffmpeg … fps=1/2,drawtext`) zebrane w arkusze `tile=5x2`, wtedy 2 minuty to 6 obrazów.
