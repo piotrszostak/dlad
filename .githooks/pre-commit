@@ -55,6 +55,17 @@ if [ -n "$trafione" ]; then
   printf 'Bramka: w zmianach jest token (wartości nie pokazuję):\n%sUsuń go z kodu, trzymaj w pliku z .gitignore i unieważnij u dostawcy, jeśli trafił gdziekolwiek dalej.\n' "$raport" >&2
   exit 1
 fi
+# gitleaks, gdy jest w systemie: setki wzorców sekretów ponad listę wyżej. Bez niego bramka działa jak dotąd.
+if command -v gitleaks >/dev/null 2>&1; then
+  gl=$(gitleaks git --pre-commit --staged --redact -v --no-banner --log-level warn --exit-code 3 2>&1)
+  case $? in
+    0) ;;
+    3) printf 'Bramka: gitleaks znalazł sekret w zmianach (wartość ukryta):\n%s\nUsuń go z kodu i trzymaj w pliku z .gitignore. Fałszywy alarm: komentarz gitleaks:allow w tej linii albo odcisk (Fingerprint) w .gitleaksignore.\n' "$gl" >&2
+       exit 1 ;;
+    *) printf 'Bramka: gitleaks nie zadziałał:\n%s\n' "$gl" >&2
+       exit 1 ;;
+  esac
+fi
 # Style (.css i <style> w .svelte/.vue/.html): kolory, odstępy i zaokrąglenia ze zmiennych w :root.
 # Blokuje tylko nowe miejsca; stare są w narzedzia/style-wyjatki.txt. Bez plików stylów w commicie nic nie robi.
 STYLE=narzedzia/style-zmienne.js

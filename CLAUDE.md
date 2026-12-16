@@ -107,3 +107,4 @@ Uzupełnienie zasad ogólnych z `~/.claude/CLAUDE.md` (te działają tu w cało�
 # Praca z kodem
 
 - Przed commitem uruchamiasz formatowanie projektu (komenda w „Ten projekt”).
+- Przed prośbą o sprawdzenie na prawdziwym telefonie sprawdzasz sam, co się da: podgląd w rozmiarze telefonu (`resize_window` `mobile` udaje też przeglądarkę telefonu i ekran dotykowy). Użytkownikowi zostawiasz tylko to, czego nie da się udać, i nazywasz to wprost.

@@ -15,7 +15,7 @@ Projekt z centrali, dopasowany 2026-12-13 według wyborów startu (ścieżka szy
 | Pytanie o zgodę | `.claude/settings.json`, `permissions.ask` | zmiana `.githooks/`, ustawień i hooków wymaga Twojej zgody w okienku | usuń wpis |
 | Blokada gita | `.claude/hooks/blokada-gita.js` | zatrzymuje `push`, kasowanie zmian i historii, omijanie bramki | usuń wpis `PreToolUse` w ustawieniach |
 | Bez podpisu Claude | `.claude/settings.json`, `attribution` | commity i PR bez `Co-Authored-By` | usuń klucz |
-| Bramka przed commitem | `.githooks/pre-commit`, włączona przez `core.hooksPath` | sekrety, style (`narzedzia/style-zmienne.js`) i pełne sprawdzenie `narzedzia/sprawdz`: `ruff format --check`, `ruff check`, `pytest -q` (ok. 40 s) | `git config --unset core.hooksPath` |
+| Bramka przed commitem | `.githooks/pre-commit`, włączona przez `core.hooksPath` | sekrety (także gitleaks, gdy jest w systemie), style (`narzedzia/style-zmienne.js`) i pełne sprawdzenie `narzedzia/sprawdz`: `ruff format --check`, `ruff check`, `pytest -q` (ok. 40 s) | `git config --unset core.hooksPath` |
 | Panel podglądu | `.claude/launch.json` | serwer próbny na porcie 8786 z danymi w folderze tymczasowym, `autoVerify: false` | usuń wpis |
 | Kontener narzędzi | `./zbuduj` (zaślepka) | nie dobrany: narzędzia z `.venv` projektu | `/nowy-projekt`, krok 4 |
 | Wersja centrali | `.claude/centrala-wersja` | commit centrali, z którego pochodzi wzór; od niego `./aktualizuj-projekt` liczy zmiany | usuń plik (aktualizacje z centrali przestaną działać) |
