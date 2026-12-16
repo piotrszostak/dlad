@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import json
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -176,3 +178,127 @@ async def test_trusted_fetch_does_not_follow_redirect_to_private_address() -> No
     with pytest.raises(fetch.FetchError):
         await fetch.get_bytes("https://coverartarchive.org/release/x/front", kind="none")
     assert not any("127.0.0.1" in s for s in seen)
+
+
+# --------------------------------------------------------------------------- cover URLs from metadata
+
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "deezer"
+
+
+def _deezer_album(cover_xl: str):
+    from app.metadata import deezer
+
+    album = json.loads((_FIXTURES / "album_12114248.json").read_text("utf-8"))
+    tracks = json.loads((_FIXTURES / "album_12114248_tracks.json").read_text("utf-8"))
+    album["cover_xl"] = cover_xl
+    return deezer.parse_album(album, tracks)
+
+
+_INTERNAL_COVERS = [
+    "http://127.0.0.1:8765/api/settings",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://192.168.1.1/",
+    "file:///etc/passwd",
+]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="S-04: Deezer cover_xl goes to the preview unchecked (no host filter, no IP check)",
+)
+@pytest.mark.parametrize("url", _INTERNAL_COVERS)
+def test_deezer_release_cover_url_is_limited_to_deezer_hosts(url: str) -> None:
+    assert _deezer_album(url).cover_url is None
+
+
+def test_deezer_release_cover_url_from_deezer_is_kept() -> None:
+    url = "https://cdn-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg"
+    assert _deezer_album(url).cover_url == url
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="S-04: YouTube Music thumbnail URLs are used without a host filter",
+)
+@pytest.mark.parametrize("url", _INTERNAL_COVERS)
+def test_ytmusic_cover_url_is_limited_to_google_hosts(url: str) -> None:
+    from app.metadata import ytmusic
+
+    assert ytmusic._cover([{"url": url, "width": 10, "height": 10}]) is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8765/x.jpg",
+        "https://evil.example/x.jpg",
+        "https://www.youtube.com.evil.example/x.jpg",
+        "https://i.ytimg.com.evil.example/x.jpg",
+        "https://evil.example/https://i.ytimg.com/x.jpg",
+    ],
+)
+def test_channel_thumbnails_are_limited_to_google_and_youtube_hosts(url: str) -> None:
+    from app.metadata import channels
+
+    assert channels.thumb_url([{"url": url, "width": 500}]) is None
+
+
+def test_itunes_artwork_must_be_https_on_mzstatic() -> None:
+    from app.metadata import itunes
+
+    for url in (
+        "http://is1-ssl.mzstatic.com/image/thumb/a/100x100bb.jpg",
+        "https://evilmzstatic.com/a/100x100bb.jpg",
+        "https://is1-ssl.mzstatic.com.evil.example/a/100x100bb.jpg",
+        "https://127.0.0.1/a/100x100bb.jpg",
+    ):
+        assert itunes.artwork_url(url) is None
+
+
+# --------------------------------------------------------------------------- uploads
+
+
+def _upload(client, data: bytes, name: str = "c.png"):
+    return client.post("/api/covers/upload", files={"file": (name, data, "image/png")})
+
+
+def test_uploaded_pixel_bomb_is_refused(database) -> None:
+    from tests.api_client import api_client
+
+    buf = io.BytesIO()
+    Image.new("1", (10000, 10000)).save(buf, "PNG")  # 100 million pixels, a few KB on the wire
+    assert len(buf.getvalue()) < 1_000_000
+    with api_client() as client:
+        r = _upload(client, buf.getvalue())
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "bad_image"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+        b"<html><script>alert(1)</script></html>",
+        b"GIF89a" + b"\x00" * 10,
+        b"%PDF-1.4\n",
+        b"",
+    ],
+)
+def test_uploaded_non_images_are_refused(database, data: bytes) -> None:
+    from tests.api_client import api_client
+
+    with api_client() as client:
+        assert _upload(client, data, "c.svg").status_code == 400
+
+
+def test_uploaded_polyglot_is_reencoded_as_a_clean_jpeg(database) -> None:
+    from tests.api_client import api_client
+
+    buf = io.BytesIO()
+    Image.new("RGB", (32, 32), "red").save(buf, "PNG")
+    polyglot = buf.getvalue() + b"<script>alert(1)</script>"
+    with api_client() as client:
+        r = _upload(client, polyglot)
+        assert r.status_code == 200, r.text
+        full = client.get(r.json()["cover"]["full_url"])
+    assert full.headers["content-type"] == "image/jpeg"
+    assert full.content[:3] == b"\xff\xd8\xff" and b"<script>" not in full.content

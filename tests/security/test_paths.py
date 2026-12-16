@@ -494,3 +494,42 @@ def test_library_module_exposes_no_path_taking_endpoints() -> None:
 
     src = inspect.getsource(library.move_album)
     assert "paths.ensure_allowed" in src
+
+
+def _path_for_edited_name(name: str) -> str:
+    from dataclasses import replace
+
+    track = replace(_track("Song", "Artist"), name_override=name)
+    result = naming.build_paths(
+        layout=LayoutMode.ALBUM,
+        release=_release("Album", "Artist", track),
+        tracks=[track],
+        template=config_template(),
+        ext="opus",
+        playlist_name=None,
+        folder_override=None,
+        existing=set(),
+    )
+    return result["k"].rel_path
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["../../etc/passwd", "a/b/c", "../x.opus", "/abs.opus", "C:\\x", "%(title)s", "x\x01y"],
+)
+def test_user_edited_file_names_stay_one_path_component(app_env: config.Config, name: str) -> None:
+    rel = _path_for_edited_name(name)
+    parts = rel.split("/")
+    assert len(parts) == 3, parts  # Artist/Album/<one file name>
+    assert parts[-1] not in ("", ".", "..") and ".." not in parts
+    assert paths.safe_join(app_env.library, rel)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="S-17: an edited file name made only of dots ('..' or '.opus') puts the file "
+    "next to the album folder (Artist/Album.opus)",
+)
+@pytest.mark.parametrize("name", ["..", ".opus", " . "])
+def test_edited_file_name_made_only_of_dots_still_gets_a_file_name(name: str) -> None:
+    assert len(_path_for_edited_name(name).split("/")) == 3

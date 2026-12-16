@@ -287,3 +287,70 @@ def test_every_mutating_route_is_not_a_get() -> None:
             assert not re.search(
                 r"(delete|remove|start|cancel|retry|apply|move|install|scan|clear)", path
             ), path
+
+
+# --------------------------------------------------------------------------- headers
+
+
+def test_csp_has_every_directive_required_by_the_specification() -> None:
+    from app.security import CSP
+
+    directives = {d.split()[0]: d.split()[1:] for d in CSP.split("; ")}
+    assert directives["default-src"] == ["'self'"]
+    assert directives["script-src"] == ["'self'"]
+    assert directives["style-src"] == ["'self'"]
+    assert directives["img-src"] == ["'self'", "blob:"]
+    assert directives["media-src"] == ["'self'"]
+    assert directives["connect-src"] == ["'self'"]
+    assert directives["frame-ancestors"] == ["'none'"]
+    assert directives["object-src"] == ["'none'"]
+    assert directives["base-uri"] == ["'none'"]
+    assert "'unsafe-inline'" not in CSP and "'unsafe-eval'" not in CSP and "*" not in CSP
+    assert "data:" not in CSP and "http:" not in CSP
+
+
+@pytest.mark.parametrize(
+    "method,path,status",
+    [
+        ("GET", "/", 200),
+        ("GET", "/nope", 404),
+        ("GET", "/api/nope", 404),
+        ("GET", "/static/js/app.js", 200),
+        ("GET", "/static/missing.js", 404),
+        ("GET", "/api/settings", 200),
+        ("GET", "/api/jobs/not-there/log", 404),
+        ("POST", "/api/jobs", 422),
+        ("DELETE", "/api/settings/cookies", 200),
+        ("GET", "/api/library/999/tracks/999/audio", 404),
+    ],
+)
+def test_security_headers_are_on_every_kind_of_response(
+    database, method: str, path: str, status: int
+) -> None:
+    from app.security import CSP
+
+    with api_client() as client:
+        r = client.request(method, path, json={} if method == "POST" else None)
+    assert r.status_code == status, r.text
+    assert r.headers["content-security-policy"] == CSP
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["x-frame-options"] == "DENY"
+
+
+def test_rejected_requests_also_carry_the_headers(database) -> None:
+    from app.security import CSP
+
+    with TestClient(app, base_url="http://evil.example:8765") as client:
+        r = client.post("/api/settings/cookies")
+    assert r.status_code == 400
+    assert r.headers["content-security-policy"] == CSP
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_api_error_responses_do_not_leak_tracebacks_or_paths(database, lenient_client) -> None:
+    r = lenient_client.get("/api/library/" + "9" * 40)
+    assert r.status_code == 500
+    assert (
+        "Traceback" not in r.text and "/app/" not in r.text and str(database.data_dir) not in r.text
+    )
