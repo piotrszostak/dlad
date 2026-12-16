@@ -470,3 +470,26 @@ Folder biblioteki: domyślnie `$XDG_MUSIC_DIR/dlad` albo `~/Music/dlad` (`app/co
   - `dlad pot on` (natywnie z działającym `dlad up`) → wtyczka w `~/.local/share/dlad/pot/plugin/`, `systemctl --user status dlad-pot.service` działa; `dlad pot status` → włączone, serwer działa; Ustawienia → „Tokeny PO: Włączone”.
   - W trybie kontenerowym: `dlad up`, `dlad pot on` → kontener `dlad-pot` bez opublikowanych portów (`docker ps`).
   - `dlad pot off` → serwer zatrzymany, Ustawienia → „Wyłączone”.
+
+## T25 Dokumentacja i testy ręczne — gotowe
+- Zrobione:
+  - `README.md` (po angielsku, wg wpisu z 2026-12-13): rozszerzone istniejące README, wizytówka „Paste a YouTube Music link, get a clean album…” i zastrzeżenie prawne bez zmian. Nowe lub rozbudowane sekcje: wymagania (w tym `git` tylko dla furtki PO natywnie), instalacja w trybie natywnym i kontenerowym (Docker z rootem, Docker bez roota, Podman bez roota, `DLAD_ENGINE`), polecenia, foldery i `config.toml` (jak wskazać bibliotekę przez `library = "…"`, `dlad folder add`, inny port), uruchamianie i autostart (z `loginctl enable-linger`), aktualizacja (yt-dlp przyciskiem, reszta `git pull` + `dlad update`), tabela typowych problemów, „Design decisions” (z `PROMPT.md` i `docs/decyzje.md`), sekcja „PO tokens” bez słów o obchodzeniu zabezpieczeń, ze zdaniem o odpowiedzialności i krokami ręcznymi natywnie, z Dockerem i z Podmanem. Każde polecenie, plik i ścieżka sprawdzone w `dlad`, `app/config.py`, `app/pot.py`, `packaging/` i `app/static/js`.
+  - `TESTY_RECZNE.md` (po polsku): zachowane przepisy (folder próbny z własnym `config.toml`, M1, M2, tryb kontenerowy T23), dodana legenda znaczników ([sieć], [prawdziwy system], [czysty system], [kontener], [urządzenie]), tabela „kryterium z `PROMPT.md` → sekcja” i sekcje P1–P18 (instalacja natywna, właściciel plików, `folder add` z odmową zapisu poza listą, album/nazwy/tagi/okładka/album dwupłytowy, czas podglądu, „Pobieraj bez klikania” i „Do sprawdzenia”, zmiana ścieżki przed i po, okładki, SponsorBlock, kolejka na żywo, aktualizacja yt-dlp w osobnym venv, kanał, album w jednym filmie, archiwum, kompletność i odświeżanie, wygląd, tokeny PO natywnie / Docker / Podman, telefon). Zdanie „Znane braki” (404 modułów) usunięte, bo nieaktualne.
+  - `tests/record/bench_preview.py` (nowy): mierzy w folderze tymczasowym (XDG, własny `config.toml`) czas „basic” (lista utworów i nazwy), „cover” i „full” (żadne źródło nie czeka) dla trzech prawdziwych linków; `--repeat N` pokazuje zimną i ciepłą pamięć; cele 3 s i 10 s z `PROMPT.md`; kod wyjścia 1 przy przekroczeniu. Uruchomienie: `python -m tests.record.bench_preview`. Nazwa nie pasuje do `test_*.py`, więc pytest go nie zbiera.
+- Odchylenia od specyfikacji i dlaczego:
+  - README po angielsku, nie po polsku jak w `ZADANIA.md` T25: decyzja użytkownika z 2026-12-13 (`docs/decyzje.md`).
+  - Dodatkowo `progress/T25.md`; pliki aplikacji bez zmian.
+- Otwarte sprawy / potrzeby od innych zadań:
+  - Skrypt `bench_preview.py` sprawdziłem tylko offline (odrzucony link, start i stop puli, kod wyjścia 1); prawdziwe pomiary czasu ma wykonać użytkownik (P5).
+  - README opisuje furtkę PO w trybie kontenerowym jako jeszcze niesprawdzoną na każdym silniku (zgodnie z HANDOVER: `pip --require-hashes`, `deno install`, `dlad-pot.service`, `podman compose --profile pot`, nazwa `pot` w sieci, brak `read_only` w usłudze `pot`).
+  - Opis `podman.socket` przy `docker-compose` i polecenia `dlad` w kontenerach pochodzą z T23; niesprawdzone przeze mnie.
+  - T27: kryteria z `PROMPT.md` „Gotowe, gdy” przechodzisz z użytkownikiem wg tabeli na początku `TESTY_RECZNE.md`; linki do albumu dwupłytowego, filmu z rozdziałami i filmu z fragmentami SponsorBlock użytkownik musi wybrać sam.
+- Jak sprawdzić ręcznie:
+  - Przeczytaj `README.md` (czy polecenia z sekcji Install i PO tokens zgadzają się z tym, co robisz) i `TESTY_RECZNE.md` (tabela na początku → sekcje).
+  - `.venv/bin/python -m tests.record.bench_preview --repeat 2` (prawdziwa sieć, folder tymczasowy).
+
+## T26 Przegląd bezpieczeństwa — gotowe
+- Zrobione: niezależny przegląd każdego punktu „Bezpieczeństwo” z PROMPT.md i każdej twardej zasady z CLAUDE.md; raport `SECURITY_REVIEW.md` (po polsku); `tests/security/` (9 plików, 518 przypadków zielonych + 37 `xfail(strict=True)` dla 17 znalezisk S-01..S-17). Brak luk krytycznych i wysokich: 1 średnia (S-13), 16 niskich. Kodu aplikacji nie zmieniałem.
+- Odchylenia od specyfikacji i dlaczego: brak. Testy działają na atrapach (bez sieci i kontenerów), więc S-13 i S-14 wynikają z lektury `compose.yaml`, nie z uruchomienia.
+- Otwarte sprawy / potrzeby od innych zadań: naprawa znalezisk to osobne zadania (każdy test `xfail` zacznie przechodzić i `strict` wymusi zdjęcie znacznika). Najpierw S-13 (osobna sieć dla `pot`), potem S-01/S-02/S-03 (kontrola wtyczek) i S-04 (filtr hosta okładek).
+- Jak sprawdzić ręcznie: `.venv/bin/pytest -q tests/security`; `--runxfail` pokazuje dokładnie, co dziś nie przechodzi.
