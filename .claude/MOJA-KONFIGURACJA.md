@@ -24,6 +24,7 @@ Projekt z centrali, dopasowany 2026-12-13 według wyborów startu (ścieżka szy
 Historia:
 - 2026-12-11: zdjęta blokada zapisu `CLAUDE.md` (był `chmod 444`) na prośbę użytkownika; poprawiona pułapka o starych modułach JS (pliki statyczne mają teraz `Cache-Control: no-cache`).
 - 2026-12-13: start z centrali (opis wyżej).
+- 2026-12-16: propozycja `.claude/do-centrali/uprawnienia-odczyt-mcp.md` – 6 narzędzi tylko do odczytu (panel podglądu, artefakty) w `permissions.allow`; czeka na „Wgraj do projektu” w edytorze.
 
 ## Zmiany z edytora
 
