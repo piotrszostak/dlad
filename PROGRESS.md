@@ -24,6 +24,12 @@ Folder biblioteki: domyślnie `$XDG_MUSIC_DIR/dlad` albo `~/Music/dlad` (`app/co
 | T16 UI: Kolejka i Ustawienia | gotowe (scalone) |
 | T13 Kolejka i finalizacja | gotowe (scalone) |
 | T14 Podgląd i łączenie metadanych | gotowe (scalone) |
+| T17 Integracja M2 | gotowe (scalone) |
+| T18–T23 (okładki, SponsorBlock, biblioteka, aktualizacje, kontener) | gotowe (scalone) |
+| T24 Furtka na tokeny PO | gotowe (scalone) |
+| T25 Dokumentacja i testy ręczne | gotowe (scalone) |
+| T26 Przegląd bezpieczeństwa | gotowe (scalone); naprawa luk: `docs/plan.md` |
+| T27 Odbiór końcowy | czeka na naprawę luk |
 
 ## Stan na 2026-12-09 — przerwa (limit)
 
