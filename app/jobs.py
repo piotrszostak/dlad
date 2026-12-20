@@ -74,6 +74,7 @@ from app.models import (
     from_dict,
     to_dict,
 )
+from app.redact import redact_secrets
 
 log = logging.getLogger("dlad.jobs")
 
@@ -122,7 +123,6 @@ _BRAKE = "brake"
 _STOP = "stop"
 
 _URL_RE = re.compile(r"https?://[^\s\"'<>]+")
-_COOKIE_RE = re.compile(r"(?i)\b(cookie|set-cookie|authorization)\s*[:=]\s*[^\n]*")
 _VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
@@ -167,7 +167,7 @@ def _short_url(match: re.Match[str]) -> str:
 
 def redact(text: str) -> str:
     """Log line without cookies and with URLs shortened to the domain and video id."""
-    text = _COOKIE_RE.sub(lambda m: f"{m.group(1)}: [ukryte]", text)
+    text = redact_secrets(text)
     return _URL_RE.sub(_short_url, text)
 
 

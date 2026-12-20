@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from app import paths
+from app.redact import redact_secrets
 
 # Format selectors (PROMPT.md -> Format)
 FORMAT_SELECTORS: dict[str, str] = {
@@ -144,8 +145,8 @@ def _short_url(match: re.Match[str]) -> str:
 
 
 def redact(text: str) -> str:
-    """Shorten every URL to its domain and ID (no stream parameters, no signatures)."""
-    return _URL_RE.sub(_short_url, text)
+    """Hide cookie/authorization values; shorten every URL to its domain and ID."""
+    return _URL_RE.sub(_short_url, redact_secrets(text))
 
 
 # ---------------------------------------------------------------- errors
