@@ -188,10 +188,6 @@ def test_dlad_container_is_hardened() -> None:
     assert services["dlad"]["user"] != "0:0"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-14: the token server container is not read_only (noted in progress/T24.md)",
-)
 def test_token_server_container_is_read_only() -> None:
     services = parse_yaml(COMPOSE.read_text(encoding="utf-8"))["services"]
     assert services["pot"].get("read_only") is True

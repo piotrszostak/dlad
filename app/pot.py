@@ -43,10 +43,14 @@ PLUGIN_FILE_HASHES: dict[str, str] = {
     "yt_dlp_plugins/extractor/getpot_bgutil_http.py": "sha256=rwWp7repahMv55CDt-XyktMRVDLrX1V7-4NzoTvglQE",
     "yt_dlp_plugins/extractor/getpot_bgutil_script.py": "sha256=DNQ4oxhkoi0z2OrBXaZFEmi7FUkU78A3huoaf43xjsY",
 }
-SERVER_IMAGE = "docker.io/brainicism/bgutil-ytdlp-pot-provider:2.0.2-deno"
-# Native server: source of the same release (git tag, commit prefix from the release page).
+# Digest of the multi-arch index of tag 2.0.2-deno, read 2026-12-20 from the Docker Hub
+# registry API (registry-1.docker.io, Docker-Content-Digest of the manifest).
+# The `dlad` script reads these constants line by line: keep each on one line.
+SERVER_IMAGE = "docker.io/brainicism/bgutil-ytdlp-pot-provider:2.0.2-deno@sha256:addc137188b8f2be54b17bb0a919a3847cd417d143162e74d2fe9b410e586bcd"
+# Native server: source of the same release (git tag, full commit SHA).
 SERVER_REPO = "https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git"
-SERVER_COMMIT = "26475e9"
+# Full SHA of tag 2.0.2, from `git ls-remote <SERVER_REPO> refs/tags/2.0.2`, 2026-12-20.
+SERVER_COMMIT = "26475e9d3665b972c4aeb83b4dbaafcf64b88438"
 SERVER_PORT = 4416
 # Extractor-args key of the plugin's HTTP provider (lower case, as yt-dlp looks it up).
 PROVIDER_ARG_KEY = "youtubepot-bgutilhttp"

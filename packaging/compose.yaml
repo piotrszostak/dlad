@@ -33,6 +33,11 @@ services:
     security_opt:
       - "no-new-privileges:true"
     restart: "no"
+    # `front` carries the published port; `tokens` is the only network the
+    # plugin uses to reach the `pot` service (see the note at the pot service).
+    networks:
+      - front
+      - tokens
     ports:
       - "127.0.0.1:${DLAD_PORT}:8765"
     environment:
@@ -57,23 +62,42 @@ services:
         target: "${DLAD_LIBRARY}"
 
   # == T24: PO token server, only with `dlad pot on` (profile pot) ==
-  # Official image with Deno, pinned tag (the same as SERVER_IMAGE in app/pot.py).
+  # Official image with Deno, pinned by digest (the same as SERVER_IMAGE in app/pot.py).
   # It listens on 4416 inside its container; no port is published on the host,
-  # the dlad container reaches it as http://pot:4416 on the project network.
+  # the dlad container reaches it as http://pot:4416 on the `tokens` network.
+  # Network layout (S-13): `pot` is a third-party image, so it sits on its own
+  # network `tokens` and not on `front`, the network of the published dlad port.
+  # dlad has to be on `tokens` as well (its plugin calls pot), so a compromised
+  # pot can still open a connection to dlad:8765 there; compose alone cannot
+  # make a network one-way. Closing that needs dlad to listen only on the
+  # `front` interface, which depends on the engine's port forwarding (rootless
+  # Podman forwards to a different address) and was not verified, so it is not done.
   # Sources checked 2026-12-13: https://github.com/Brainicism/bgutil-ytdlp-pot-provider
   # (README, server/Dockerfile stage server_deno at tag 2.0.2: user deno,
   # EXPOSE 4416, `docker run --init`), https://hub.docker.com/r/brainicism/bgutil-ytdlp-pot-provider/tags
   # (tag 2.0.2-deno), https://docs.docker.com/reference/compose-file/services/ (profiles, init).
+  # Read-only root (S-14): checked 2026-12-20 in the image config (registry API):
+  # user deno, DENO_DIR=/app/.cache/deno, so /tmp and the Deno cache are tmpfs.
   pot:
-    image: "docker.io/brainicism/bgutil-ytdlp-pot-provider:2.0.2-deno"
+    image: "docker.io/brainicism/bgutil-ytdlp-pot-provider:2.0.2-deno@sha256:addc137188b8f2be54b17bb0a919a3847cd417d143162e74d2fe9b410e586bcd"
     container_name: dlad-pot
     profiles:
       - pot
     init: true
+    read_only: true
     tmpfs:
       - /tmp
+      - /app/.cache/deno
     cap_drop:
       - ALL
     security_opt:
       - "no-new-privileges:true"
     restart: "no"
+    networks:
+      - tokens
+
+networks:
+  front:
+    driver: bridge
+  tokens:
+    driver: bridge

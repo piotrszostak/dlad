@@ -84,9 +84,10 @@ def test_pins_agree_with_compose_and_docs() -> None:
     doc = parse_yaml(COMPOSE.read_text(encoding="utf-8"))
     assert doc["services"]["pot"]["image"] == pot.SERVER_IMAGE
     assert re.fullmatch(
-        r"docker\.io/brainicism/bgutil-ytdlp-pot-provider:[\d.]+-deno", pot.SERVER_IMAGE
+        r"docker\.io/brainicism/bgutil-ytdlp-pot-provider:[\d.]+-deno@sha256:[0-9a-f]{64}",
+        pot.SERVER_IMAGE,
     )
-    assert pot.SERVER_IMAGE.endswith(f":{pot.PLUGIN_VERSION}-deno")
+    assert f":{pot.PLUGIN_VERSION}-deno@sha256:" in pot.SERVER_IMAGE
     assert re.fullmatch(r"[0-9a-f]{64}", pot.PLUGIN_SHA256)
     unit = (ROOT / "packaging" / "dlad-pot.service").read_text(encoding="utf-8")
     assert "--host 127.0.0.1" in unit and "WantedBy=dlad.service" in unit
@@ -296,7 +297,7 @@ PIP_STUB = (
 )
 GIT_STUB = (
     'if [[ $1 == clone ]]; then mkdir -p "${@: -1}/server/src"; exit 0; fi\n'
-    'if [[ $1 == -C ]]; then echo "${FAKE_COMMIT:-' + pot.SERVER_COMMIT + 'abcdef}"; exit 0; fi\n'
+    'if [[ $1 == -C ]]; then echo "${FAKE_COMMIT:-' + pot.SERVER_COMMIT + '}"; exit 0; fi\n'
     "exit 0\n"
 )
 

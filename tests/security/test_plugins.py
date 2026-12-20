@@ -231,17 +231,9 @@ def test_pins_are_strong() -> None:
     assert re.fullmatch(r"[0-9a-f]{64}", pot.PLUGIN_SHA256)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-12: the token server source is pinned by a 7-character commit prefix",
-)
 def test_server_commit_pin_is_a_full_sha() -> None:
     assert re.fullmatch(r"[0-9a-f]{40}", pot.SERVER_COMMIT)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-12: the token server image is pinned by a mutable tag, not a digest",
-)
 def test_server_image_pin_is_a_digest() -> None:
     assert re.search(r"@sha256:[0-9a-f]{64}$", pot.SERVER_IMAGE)
