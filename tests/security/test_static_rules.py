@@ -165,17 +165,6 @@ def test_css_loads_nothing_from_other_origins() -> None:
 # --------------------------------------------------------------------------- containers
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-13: the token server (third-party image) shares the compose network with dlad's unauthenticated API",
-)
-def test_token_server_is_on_a_network_the_dlad_api_is_not_on() -> None:
-    services = parse_yaml(COMPOSE.read_text(encoding="utf-8"))["services"]
-    pot_nets = set(services["pot"].get("networks") or ["default"])
-    dlad_nets = set(services["dlad"].get("networks") or ["default"])
-    assert not pot_nets & dlad_nets
-
-
 def test_dlad_container_is_hardened() -> None:
     services = parse_yaml(COMPOSE.read_text(encoding="utf-8"))["services"]
     for name in ("dlad", "pot"):

@@ -43,6 +43,8 @@ services:
     environment:
       DLAD_MODE: "container"
       DLAD_PORT: "${DLAD_PORT}"
+      # S-13: dlad refuses every connection from pot's fixed address (see pot).
+      DLAD_BLOCKED_PEERS: "172.30.218.10"
       XDG_DATA_HOME: "${DLAD_DATA_HOME}"
       XDG_CONFIG_HOME: "${DLAD_CONFIG_HOME}"
       HOME: "${DLAD_DATA_DIR}"
@@ -67,11 +69,16 @@ services:
   # the dlad container reaches it as http://pot:4416 on the `tokens` network.
   # Network layout (S-13): `pot` is a third-party image, so it sits on its own
   # network `tokens` and not on `front`, the network of the published dlad port.
-  # dlad has to be on `tokens` as well (its plugin calls pot), so a compromised
-  # pot can still open a connection to dlad:8765 there; compose alone cannot
-  # make a network one-way. Closing that needs dlad to listen only on the
-  # `front` interface, which depends on the engine's port forwarding (rootless
-  # Podman forwards to a different address) and was not verified, so it is not done.
+  # dlad has to be on `tokens` as well (its plugin calls pot) and compose cannot
+  # make a network one-way, so pot gets a fixed address on `tokens` and dlad
+  # refuses connections from it (DLAD_BLOCKED_PEERS, app/security.py). pot has
+  # no capabilities (cap_drop ALL), so it cannot change or spoof its address;
+  # the engines block traffic between bridge networks (Podman 6 isolate=strict,
+  # Docker isolation chains), so it cannot route to dlad's `front` address.
+  # Listening only on `front` does not work: rootless Podman forwards the
+  # published port to a random one of dlad's networks on every start.
+  # Checked live on rootless Podman 6.2.1 + podman-compose 1.6.0 (2026-12-20);
+  # not checked on Docker.
   # Sources checked 2026-12-13: https://github.com/Brainicism/bgutil-ytdlp-pot-provider
   # (README, server/Dockerfile stage server_deno at tag 2.0.2: user deno,
   # EXPOSE 4416, `docker run --init`), https://hub.docker.com/r/brainicism/bgutil-ytdlp-pot-provider/tags
@@ -94,10 +101,21 @@ services:
       - "no-new-privileges:true"
     restart: "no"
     networks:
-      - tokens
+      tokens:
+        # Must equal DLAD_BLOCKED_PEERS at the dlad service.
+        ipv4_address: 172.30.218.10
 
 networks:
   front:
     driver: bridge
+  # Fixed subnet only so pot has a known address. Automatic addresses (dlad)
+  # come from ip_range, so they never take pot's address (seen live: without
+  # it dlad started first and got 172.30.218.10). If the subnet collides with
+  # a network of yours, change it here, in pot's ipv4_address and in
+  # DLAD_BLOCKED_PEERS.
   tokens:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.218.0/28
+          ip_range: 172.30.218.0/29

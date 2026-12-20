@@ -8,6 +8,7 @@ matching Origin.
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 import re
 import secrets
@@ -79,6 +80,25 @@ def check_request(method: str, headers: dict[str, str]) -> tuple[int, str, str] 
     return None
 
 
+def _blocked_peer(scope: Scope) -> bool:
+    """S-13: the peer is the container's token server (DLAD_BLOCKED_PEERS).
+
+    The token server has no CAP_NET_RAW / CAP_NET_ADMIN (compose cap_drop ALL),
+    so it can neither change its address nor spoof another one.
+    """
+    blocked = get_config().blocked_peers
+    client = scope.get("client")
+    if not blocked or not client:
+        return False
+    try:
+        peer = ipaddress.ip_address(client[0])
+    except ValueError:
+        return False
+    if isinstance(peer, ipaddress.IPv6Address) and peer.ipv4_mapped is not None:
+        peer = peer.ipv4_mapped
+    return peer in blocked
+
+
 class SecurityMiddleware:
     """Pure ASGI middleware (keeps streaming responses such as SSE intact)."""
 
@@ -86,6 +106,15 @@ class SecurityMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket") and _blocked_peer(scope):
+            if scope["type"] == "websocket":
+                await receive()
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                await _send_error(
+                    send, 403, "blocked_peer", "Połączenie z tego adresu jest zablokowane."
+                )
+            return
         if scope["type"] == "websocket":
             # The app has no websocket endpoints; refuse them outright.
             await receive()

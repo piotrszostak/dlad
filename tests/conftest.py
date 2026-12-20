@@ -30,6 +30,7 @@ def app_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[config.
     monkeypatch.delenv("DLAD_PORT", raising=False)
     monkeypatch.delenv("DLAD_MODE", raising=False)
     monkeypatch.delenv("DLAD_BIND", raising=False)
+    monkeypatch.delenv("DLAD_BLOCKED_PEERS", raising=False)
     config.reset_config_cache()
     db.set_db_path(None)
     yield config.get_config()

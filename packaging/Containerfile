@@ -10,7 +10,9 @@
 #   "yt-dlp[default]" (pulls the matching yt-dlp-ejs); Deno is the default runtime.
 # Base is Debian slim, not Alpine: the Deno binary is built against glibc.
 
-FROM python:3.12-slim
+# Fully qualified names: Podman without a tty does not expand short names
+# (checked on Podman 6.2.1: "no stage or image found with that name").
+FROM docker.io/library/python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -22,7 +24,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=denoland/deno:bin-2.9.9 /deno /usr/local/bin/deno
+COPY --from=docker.io/denoland/deno:bin-2.9.9 /deno /usr/local/bin/deno
 
 WORKDIR /opt/dlad
 

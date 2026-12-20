@@ -200,11 +200,13 @@ def test_compose_builds_from_project_with_containerfile(service: dict) -> None:
 def test_containerfile() -> None:
     text = CONTAINERFILE.read_text(encoding="utf-8")
     froms = re.findall(r"^FROM\s+(\S+)", text, re.M)
-    assert froms == ["python:3.12-slim"]
+    assert froms == ["docker.io/library/python:3.12-slim"]
     code = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
     assert "alpine" not in code.lower()
     m = re.search(
-        r"^COPY --from=denoland/deno:bin-(\d+)\.(\d+)\.(\d+) /deno /usr/local/bin/deno$", text, re.M
+        r"^COPY --from=docker\.io/denoland/deno:bin-(\d+)\.(\d+)\.(\d+) /deno /usr/local/bin/deno$",
+        text,
+        re.M,
     )
     assert m, "Deno must come from a pinned denoland/deno:bin-X.Y.Z image"
     assert tuple(int(x) for x in m.groups()) >= (2, 3, 0)

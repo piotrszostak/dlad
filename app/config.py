@@ -9,11 +9,13 @@ Config file: ${XDG_CONFIG_HOME:-~/.config}/dlad/config.toml
     mb_contact = "me@example.com"     # optional, MusicBrainz User-Agent
 
 Environment overrides: DLAD_PORT (external port), DLAD_BIND (listen address),
-DLAD_MODE.
+DLAD_MODE, DLAD_BLOCKED_PEERS (comma-separated IP addresses whose connections
+are refused; compose sets the token server's address, S-13).
 """
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import tomllib
 from dataclasses import dataclass, field
@@ -56,6 +58,7 @@ class Config:
     data_dir: Path
     config_dir: Path
     bind_host: str = "127.0.0.1"
+    blocked_peers: tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, ...] = ()
     extra: dict = field(default_factory=dict)
 
     @property
@@ -98,6 +101,13 @@ class Config:
         return self.config_dir / "config.toml"
 
 
+def _blocked_peers(value: str) -> tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, ...]:
+    try:
+        return tuple(ipaddress.ip_address(v.strip()) for v in value.split(",") if v.strip())
+    except ValueError as exc:
+        raise ValueError(f"DLAD_BLOCKED_PEERS: {exc}") from exc
+
+
 def load_config() -> Config:
     cdir = config_dir()
     raw: dict = {}
@@ -125,6 +135,7 @@ def load_config() -> Config:
         data_dir=data_dir(),
         config_dir=cdir,
         bind_host=bind,
+        blocked_peers=_blocked_peers(os.environ.get("DLAD_BLOCKED_PEERS", "")),
         extra={k: v for k, v in raw.items() if k not in known},
     )
 
