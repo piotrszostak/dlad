@@ -15,7 +15,6 @@ import logging
 import os
 import re
 import sqlite3
-import tempfile
 import time
 import warnings
 from pathlib import Path
@@ -115,7 +114,7 @@ def _write_file(dst: Path, data: bytes) -> None:
     """Atomic write inside the data folder (temp file next to dst, then paths.atomic_move)."""
     dst = paths.ensure_allowed(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=dst.parent, prefix=".tmp-")
+    fd, tmp = paths.create_temp_file(dst.parent, ".tmp-")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)

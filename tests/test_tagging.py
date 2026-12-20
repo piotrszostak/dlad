@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import os
 import shutil
+import stat
 from pathlib import Path
 
 import pytest
@@ -437,6 +438,16 @@ def test_cover_file_only_for_album(app_env: config.Config) -> None:
     tagging.write_cover_file(album_dir, b"new", LayoutMode.ALBUM)
     assert sorted(p.name for p in album_dir.iterdir()) == ["cover.jpg"]
     assert (album_dir / "cover.jpg").read_bytes() == b"new"
+
+
+def test_cover_file_gets_default_permissions(app_env: config.Config) -> None:
+    # Like the audio files (0o666 minus umask), so other programs can read the cover too.
+    old = os.umask(0o022)
+    try:
+        out = tagging.write_cover_file(app_env.library / "A" / "Album", JPEG, LayoutMode.ALBUM)
+    finally:
+        os.umask(old)
+    assert out is not None and stat.S_IMODE(out.stat().st_mode) == 0o644
 
 
 def test_cover_file_outside_allowed_rejected(tmp_path: Path) -> None:

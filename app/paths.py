@@ -187,6 +187,21 @@ def safe_copy(src: str | Path, dst: str | Path, *, overwrite: bool = False) -> P
     return d
 
 
+def create_temp_file(folder: str | Path, prefix: str, suffix: str = "") -> tuple[int, Path]:
+    """New empty file in an allowed folder, opened for writing: (fd, path).
+
+    Unlike tempfile.mkstemp (always 0o600) the mode is 0o666 minus the umask, like the
+    audio files yt-dlp writes, so a file moved into the library stays readable for others.
+    """
+    d = ensure_allowed(folder)
+    while True:
+        p = d / f"{prefix}{uuid.uuid4().hex}{suffix}"
+        try:
+            return os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o666), p
+        except FileExistsError:
+            continue
+
+
 def safe_unlink(path: str | Path) -> bool:
     """Delete a file inside allowed folders. Returns False when it did not exist."""
     p = _check_raw(path)

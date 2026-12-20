@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import os
+import stat
 import time
 from pathlib import Path
 
@@ -119,6 +120,18 @@ def test_square_jpeg_crops_16_9_to_centre(database: config.Config) -> None:
     covers.square_jpeg(src, dst)  # smaller than max_px: no upscaling
     with Image.open(dst) as img:
         assert img.size == (720, 720)
+
+
+def test_square_jpeg_gets_default_permissions(database: config.Config) -> None:
+    src = database.library / "wide.png"
+    src.write_bytes(_wide_image())
+    dst = database.library / "A" / "Album" / "cover.jpg"
+    old = os.umask(0o022)
+    try:
+        covers.square_jpeg(src, dst)
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(dst.stat().st_mode) == 0o644
 
 
 def test_square_jpeg_rejects_paths_outside_allowed(tmp_path: Path, database) -> None:

@@ -19,7 +19,6 @@ from __future__ import annotations
 import base64
 import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -464,7 +463,7 @@ def write_cover_file(album_dir: str | Path, jpeg: bytes, layout: LayoutMode) -> 
         return None
     folder = paths.ensure_allowed(album_dir)
     folder.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".cover-", suffix=".tmp", dir=folder)
+    fd, tmp_name = paths.create_temp_file(folder, ".cover-", ".tmp")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(jpeg)
