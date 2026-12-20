@@ -205,8 +205,7 @@ def _client() -> httpx.AsyncClient:
         state.client = httpx.AsyncClient(
             transport=_transport,
             timeout=TRUSTED_TIMEOUT_S,
-            follow_redirects=True,
-            max_redirects=MAX_REDIRECTS,
+            follow_redirects=False,  # redirects are followed by hand (_get_trusted)
             headers={"User-Agent": user_agent()},
         )
     return state.client
@@ -363,6 +362,16 @@ def _retry_wait(response: httpx.Response, attempt: int) -> float:
     return min(wait, MAX_RETRY_WAIT_S)
 
 
+async def _check_redirect_target(url: str, origin_host: str) -> None:
+    """Refuse a redirect to a non-http(s) URL, a login-bearing URL or a private address."""
+    parsed = httpx.URL(url)
+    if parsed.scheme not in ("http", "https") or not parsed.host or parsed.userinfo:
+        raise FetchError("Niedozwolone przekierowanie.", detail=url[:200])
+    if parsed.host == origin_host:
+        return  # same host we were already allowed to contact
+    await _checked_ip(parsed.raw_host.decode("ascii").strip("[]"), parsed.port or 443)
+
+
 async def _get_trusted(
     url: str,
     *,
@@ -380,20 +389,34 @@ async def _get_trusted(
     for attempt in range(MAX_RETRIES + 1):
         await limiter.acquire()
         try:
-            async with client.stream("GET", url, params=params, headers=req_headers) as resp:
-                if resp.status_code in (429, 503) and attempt < MAX_RETRIES:
-                    wait = _retry_wait(resp, attempt)
-                else:
+            current, current_params = url, params
+            for _hop in range(MAX_REDIRECTS + 1):
+                async with client.stream(
+                    "GET", current, params=current_params, headers=req_headers
+                ) as resp:
+                    if resp.status_code in _REDIRECT_CODES:
+                        # A redirect may only stay on the original host or reach another
+                        # public one: a trusted host must not bounce us into the LAN (S-04).
+                        location = resp.headers.get("location")
+                        if not location:
+                            raise FetchError("Nieprawidłowe przekierowanie.")
+                        current = str(resp.url.join(location))
+                        current_params = None
+                        await _check_redirect_target(current, host)
+                        continue
+                    if resp.status_code in (429, 503) and attempt < MAX_RETRIES:
+                        wait = _retry_wait(resp, attempt)
+                        break
                     if resp.status_code != 200:
                         raise FetchError(
                             f"Serwis {host} odpowiedział błędem {resp.status_code}.",
                             status=resp.status_code,
                         )
                     return await _read_limited(resp, max_bytes)
+            else:
+                raise FetchError(f"Za dużo przekierowań z {host}.")
         except httpx.TimeoutException as exc:
             raise FetchError(f"Serwis {host} nie odpowiedział na czas.", detail=str(exc)) from exc
-        except httpx.TooManyRedirects as exc:
-            raise FetchError(f"Za dużo przekierowań z {host}.", detail=str(exc)) from exc
         except httpx.HTTPError as exc:
             raise FetchError(f"Nie udało się połączyć z {host}.", detail=str(exc)) from exc
         log.info("Rate limited by %s, retrying in %.1f s", host, wait)

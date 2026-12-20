@@ -19,7 +19,7 @@ import secrets
 from pathlib import Path
 from typing import Any
 
-from app import db
+from app import db, ydl_options
 from app.config import get_config
 from app.models import TEMPLATE_DEFAULT, TEMPLATE_FLAT, Format
 
@@ -417,21 +417,11 @@ def resolve_job_options(preset_id: str | None, overrides: dict | None = None) ->
 # Option names and types checked in the yt-dlp source: yt_dlp/YoutubeDL.py (class
 # docstring, incl. the downloader option list) and yt_dlp/__init__.py for CLI-only
 # names (exec_cmd, load_info_filename, plugin_dirs); yt-dlp 2026.12.06, 2026-12-08.
-# Only whitelisted keys may come from presets; everything else is rejected.
-_YDL_INT_OPTIONS: dict[str, tuple[int, int]] = {
-    "ratelimit": (1024, 10**10),  # bytes/s
-    "throttledratelimit": (1024, 10**10),  # bytes/s
-    "retries": (0, 100),
-    "fragment_retries": (0, 100),
-    "extractor_retries": (0, 100),
-    "file_access_retries": (0, 100),
-}
-_YDL_NUMBER_OPTIONS: dict[str, tuple[float, float]] = {
-    "sleep_interval": (0, 3600),
-    "max_sleep_interval": (0, 3600),
-    "sleep_interval_requests": (0, 3600),
-    "socket_timeout": (1, 600),
-}
+# Only whitelisted keys (app/ydl_options.py, shared with the worker) may come from
+# presets; everything else is rejected.
+_YDL_INT_OPTIONS = ydl_options.INT_OPTIONS
+_YDL_NUMBER_OPTIONS = ydl_options.NUMBER_OPTIONS
+
 # Listed only for a clearer message; anything off the whitelist is rejected anyway.
 _YDL_FORBIDDEN = frozenset(
     {
@@ -496,7 +486,7 @@ def validate_ydl_extra(options: dict) -> dict:
             clean[key] = _int_in(key, value, *_YDL_INT_OPTIONS[key])
         elif key in _YDL_NUMBER_OPTIONS:
             clean[key] = _number_in(key, value, *_YDL_NUMBER_OPTIONS[key])
-        elif key == "extractor_args":
+        elif key == ydl_options.EXTRACTOR_ARGS:
             clean[key] = _validate_extractor_args(value)
         else:
             raise ValueError(f"Opcja yt-dlp „{key}” nie jest dozwolona.")

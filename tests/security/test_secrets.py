@@ -172,10 +172,6 @@ def test_job_log_redaction_hides_cookie_headers() -> None:
         assert SECRET not in jobs.redact(text)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-09: Cookie/Authorization in dict-style header dumps and in worker messages are not redacted",
-)
 @pytest.mark.parametrize(
     "redact,text",
     [

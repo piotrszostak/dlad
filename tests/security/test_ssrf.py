@@ -160,10 +160,6 @@ def test_cover_source_host_filter_has_no_parser_differential(url: str) -> None:
 # --------------------------------------------------------------------------- findings
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-04: trusted fetch (get_bytes/get_json) follows redirects without an IP check",
-)
 async def test_trusted_fetch_does_not_follow_redirect_to_private_address() -> None:
     """A whitelisted host (open redirect) can point the app at 127.0.0.1 / the LAN."""
     seen: list[str] = []
@@ -202,10 +198,6 @@ _INTERNAL_COVERS = [
 ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-04: Deezer cover_xl goes to the preview unchecked (no host filter, no IP check)",
-)
 @pytest.mark.parametrize("url", _INTERNAL_COVERS)
 def test_deezer_release_cover_url_is_limited_to_deezer_hosts(url: str) -> None:
     assert _deezer_album(url).cover_url is None
@@ -216,10 +208,6 @@ def test_deezer_release_cover_url_from_deezer_is_kept() -> None:
     assert _deezer_album(url).cover_url == url
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-04: YouTube Music thumbnail URLs are used without a host filter",
-)
 @pytest.mark.parametrize("url", _INTERNAL_COVERS)
 def test_ytmusic_cover_url_is_limited_to_google_hosts(url: str) -> None:
     from app.metadata import ytmusic

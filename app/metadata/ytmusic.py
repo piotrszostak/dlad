@@ -22,7 +22,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from app import fetch
+from app import cover_hosts, fetch
 from app.links import ALBUM_PLAYLIST_PREFIX, ParsedLink
 from app.models import AudioOrigin, MatchResult, ReleaseMeta, Source, TrackMeta
 
@@ -203,7 +203,8 @@ def _cover(thumbnails: Any) -> str | None:
     if not thumbs:
         return None
     best = max(thumbs, key=lambda t: (t.get("width") or 0) * (t.get("height") or 0))
-    return max_thumbnail_url(best["url"])
+    url = cover_hosts.https_on(best["url"], cover_hosts.GOOGLE_HOSTS)
+    return max_thumbnail_url(url) if url else None
 
 
 def _album_track_origin(raw: dict[str, Any]) -> AudioOrigin:

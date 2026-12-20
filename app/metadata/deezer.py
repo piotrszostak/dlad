@@ -26,7 +26,7 @@ import sqlite3
 import unicodedata
 from typing import Any
 
-from app import db, fetch
+from app import cover_hosts, db, fetch
 from app.models import ReleaseCandidate, ReleaseMeta, Source, TrackMeta
 
 API = "https://api.deezer.com"
@@ -267,7 +267,7 @@ def parse_album(album: dict, tracks: dict) -> ReleaseMeta:
         mb_release_id=None,
         mb_release_group_id=None,
         tracks=items,
-        cover_url=album.get("cover_xl") or None,
+        cover_url=cover_hosts.https_on(album.get("cover_xl"), cover_hosts.DEEZER_HOSTS),
     )
 
 

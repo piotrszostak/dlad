@@ -26,7 +26,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from app import paths
+from app import paths, ydl_options
+from app.redact import redact_secrets
 
 # Format selectors (PROMPT.md -> Format)
 FORMAT_SELECTORS: dict[str, str] = {
@@ -49,51 +50,6 @@ _MATCHING_CODECS: dict[str, tuple[str, ...]] = {
     "m4a": ("mp4a", "aac"),
     "mp3": ("mp3",),
 }
-
-# Options the app never passes to yt-dlp (PROMPT.md: "Podział pracy",
-# "Wydajność", "Bezpieczeństwo -> yt-dlp i polecenia"). ydl_extra keys from this
-# set are dropped.
-FORBIDDEN_OPTS: frozenset[str] = frozenset(
-    {
-        "exec",
-        "exec_cmd",
-        "postprocessor_args",
-        "external_downloader",
-        "external_downloader_args",
-        "outtmpl",
-        "paths",
-        "cookiefile",
-        "cookiesfrombrowser",
-        "load_info_filename",
-        "plugin_dirs",
-        "parse_metadata",
-        "embedthumbnail",
-        "embed_thumbnail",
-        "embedmetadata",
-        "addmetadata",
-        "download_archive",
-        "concurrent_fragment_downloads",
-        "writethumbnail",
-        "write_all_thumbnails",
-        "writesubtitles",
-        "writeautomaticsub",
-        "writedescription",
-        "writeinfojson",
-        "writeannotations",
-        "writelink",
-        "writeurllink",
-        "postprocessors",
-        "progress_hooks",
-        "postprocessor_hooks",
-        "logger",
-        "enable_file_urls",
-        "remote_components",
-        "js_runtimes",
-        "format",
-        "final_ext",
-        "keepvideo",
-    }
-)
 
 INFO_MAX_AGE_S = 4 * 3600  # stream URLs expire; older info is extracted again
 RETRY_SLEEP_MAX_S = 60.0
@@ -144,8 +100,8 @@ def _short_url(match: re.Match[str]) -> str:
 
 
 def redact(text: str) -> str:
-    """Shorten every URL to its domain and ID (no stream parameters, no signatures)."""
-    return _URL_RE.sub(_short_url, text)
+    """Hide cookie/authorization values; shorten every URL to its domain and ID."""
+    return _URL_RE.sub(_short_url, redact_secrets(text))
 
 
 # ---------------------------------------------------------------- errors
@@ -292,7 +248,10 @@ def build_ydl_opts(payload: dict) -> dict:
     if fmt not in FORMAT_SELECTORS:
         raise YtdlpError("unknown", f"unsupported format: {fmt}")
     tmp_dir = str(payload["tmp_dir"])
-    extra = {k: v for k, v in (payload.get("ydl_extra") or {}).items() if k not in FORBIDDEN_OPTS}
+    # Defence in depth: the same whitelist as settings.validate_ydl_extra (S-11).
+    extra = {
+        k: v for k, v in (payload.get("ydl_extra") or {}).items() if k in ydl_options.ALLOWED_KEYS
+    }
 
     opts: dict[str, Any] = {**extra, **base_opts(payload)}
     opts.update(

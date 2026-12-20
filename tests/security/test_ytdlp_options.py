@@ -129,10 +129,6 @@ def test_worker_always_sets_its_own_output_location_and_postprocessors(tmp_path)
         assert key not in opts
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-11: the worker only has a deny-list; non-listed options in the payload reach yt-dlp",
-)
 def test_worker_applies_the_same_whitelist_as_the_settings(tmp_path) -> None:
     """Defence in depth: a job row edited in the database must not smuggle in `ffmpeg_location`
     (an executable yt-dlp runs), `proxy` or `http_headers`."""
