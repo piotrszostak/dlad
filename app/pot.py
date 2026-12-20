@@ -25,9 +25,7 @@ Sources checked 2026-12-13:
 from __future__ import annotations
 
 import base64
-import csv
 import hashlib
-import io
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -35,6 +33,16 @@ from pathlib import Path
 PLUGIN_NAME = "bgutil-ytdlp-pot-provider"
 PLUGIN_VERSION = "2.0.2"
 PLUGIN_SHA256 = "4f488008d25a715837df79472aad06ea052d20e14ad3a02609bbb0fbd746b8be"
+# S-02: the RECORD installed next to the plugin is attacker-writable and pip rewrites it
+# (INSTALLER, REQUESTED, .pyc rows), so its hash cannot be pinned. Pin the plugin files
+# themselves instead: urlsafe-b64 sha256 of each file of the 2.0.2 wheel, taken from the
+# wheel's own RECORD and recomputed from the files in the wheel (sha256 of the wheel equals
+# PLUGIN_SHA256; wheel from PyPI, checked 2026-12-20). verify_plugin allows exactly these files.
+PLUGIN_FILE_HASHES: dict[str, str] = {
+    "yt_dlp_plugins/extractor/getpot_bgutil.py": "sha256=pA7wVv_bvJj4BEu8V7EsY_A3AHf0hbJ5PqjHiDdhWl0",
+    "yt_dlp_plugins/extractor/getpot_bgutil_http.py": "sha256=rwWp7repahMv55CDt-XyktMRVDLrX1V7-4NzoTvglQE",
+    "yt_dlp_plugins/extractor/getpot_bgutil_script.py": "sha256=DNQ4oxhkoi0z2OrBXaZFEmi7FUkU78A3huoaf43xjsY",
+}
 SERVER_IMAGE = "docker.io/brainicism/bgutil-ytdlp-pot-provider:2.0.2-deno"
 # Native server: source of the same release (git tag, commit prefix from the release page).
 SERVER_REPO = "https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git"
@@ -67,24 +75,44 @@ class PluginError(Exception):
     """The plugin folder is not exactly the pinned plugin."""
 
 
-def _record_entries(dist_info: Path) -> dict[str, str]:
-    """RECORD of the wheel: relative path -> "sha256=<urlsafe b64>" (may be empty)."""
-    text = (dist_info / "RECORD").read_text(encoding="utf-8")
-    return {row[0]: row[1] for row in csv.reader(io.StringIO(text)) if row}
-
-
 def _file_hash(path: Path) -> str:
     digest = hashlib.sha256(path.read_bytes()).digest()
     return "sha256=" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
-def verify_plugin(data_dir: Path) -> Path:
+def purge_bytecode(data_dir: Path) -> None:
+    """Delete every __pycache__ in the plugin package (the worker does this before verifying).
+
+    S-01: Python prefers `__pycache__/x.cpython-XY.pyc` to the source, and an "unchecked
+    hash-based" .pyc is loaded without comparing it with the source, so a forged .pyc would
+    run code that verify_plugin never hashed. pip compiles on install, so real installs
+    have such folders; removing them (and not writing new ones, see entry.py) is safer than
+    trusting them. Symlinks are never followed; the folder is under the data dir, which
+    is why plain unlink is enough here (no user-chosen path).
+    """
+    package = plugin_root(data_dir) / PLUGIN_NAME / _PACKAGE
+    if package.is_symlink() or not package.is_dir():
+        return
+    for cache in sorted(package.rglob("__pycache__"), reverse=True):
+        if cache.is_symlink() or not cache.is_dir():
+            continue
+        try:
+            for item in cache.iterdir():
+                if not item.is_dir() or item.is_symlink():
+                    item.unlink()
+            cache.rmdir()
+        except OSError:  # left behind: verify_plugin then rejects it
+            pass
+
+
+def verify_plugin(data_dir: Path, *, ignore_bytecode: bool = False) -> Path:
     """Check the plugin folder; return the plugin root for yt-dlp or raise PluginError.
 
     Allowed: plugin/<PLUGIN_NAME>/ with only `yt_dlp_plugins/` and the pinned
-    dist-info; every file in `yt_dlp_plugins/` (outside __pycache__, whose
-    sourceless .pyc files Python never imports) listed in RECORD with a matching
-    hash. Symlinks anywhere are refused.
+    dist-info; the files in `yt_dlp_plugins/` must be exactly PLUGIN_FILE_HASHES with
+    matching hashes (compiled into this module, not read from the plugin folder).
+    A __pycache__ is refused (S-01, see purge_bytecode) unless `ignore_bytecode`, which
+    is only for the read-only status report. Symlinks anywhere are refused.
     """
     root = plugin_root(data_dir)
     if root.is_symlink() or not root.is_dir():
@@ -100,19 +128,23 @@ def verify_plugin(data_dir: Path) -> Path:
         raise PluginError(f"brak {PLUGIN_NAME} {PLUGIN_VERSION}")
     if entries != {_PACKAGE, _DIST_INFO}:
         raise PluginError(f"nieoczekiwane pliki: {', '.join(sorted(entries - {_DIST_INFO}))}")
-    try:
-        record = _record_entries(install / _DIST_INFO)
-    except (OSError, csv.Error, UnicodeDecodeError) as exc:
-        raise PluginError("nie da się odczytać listy plików wtyczki") from exc
+    seen: set[str] = set()
     for path in sorted((install / _PACKAGE).rglob("*")):
         if path.is_symlink():
             raise PluginError(f"dowiązanie w folderze wtyczki: {path.name}")
         rel = path.relative_to(install)
-        if path.is_dir() or "__pycache__" in rel.parts:
+        if "__pycache__" in rel.parts:
+            if ignore_bytecode:
+                continue
+            raise PluginError(f"skompilowany kod w folderze wtyczki: {rel.as_posix()}")
+        if path.is_dir():
             continue
-        expected = record.get(rel.as_posix())
+        expected = PLUGIN_FILE_HASHES.get(rel.as_posix())
         if not expected or _file_hash(path) != expected:
             raise PluginError(f"plik spoza wtyczki: {rel.as_posix()}")
+        seen.add(rel.as_posix())
+    if seen != set(PLUGIN_FILE_HASHES):
+        raise PluginError("brakuje plików wtyczki")
     return root
 
 
@@ -134,6 +166,7 @@ def worker_plugin(data_dir: Path) -> tuple[Path, str] | None:
     if base_url is None:
         return None
     try:
+        purge_bytecode(data_dir)
         return verify_plugin(data_dir), base_url
     except (PluginError, OSError):
         return None
@@ -154,7 +187,7 @@ def status(data_dir: Path) -> dict:
     enabled = flag.is_file() and not flag.is_symlink()
     problem: str | None = None
     try:
-        verify_plugin(data_dir)
+        verify_plugin(data_dir, ignore_bytecode=True)
         plugin_ok = True
     except (PluginError, OSError) as exc:
         plugin_ok = False
