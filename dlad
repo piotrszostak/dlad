@@ -1235,7 +1235,7 @@ pot_server_install() {
 		die "Nie udało się pobrać serwera tokenów z $pot_repo."
 	fi
 	head=$(git -C "$tmp/src" rev-parse HEAD 2>/dev/null || true)
-	if [[ $head != "$pot_commit"* ]]; then
+	if [[ $head != "$pot_commit" ]]; then
 		rm -rf -- "$tmp"
 		die "Wersja $pot_version serwera tokenów ma inny commit (${head:-brak}) niż oczekiwany ($pot_commit); niczego nie instaluję."
 	fi

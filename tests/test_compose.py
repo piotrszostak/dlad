@@ -130,7 +130,7 @@ def test_compose_pot_profile() -> None:
     """T24: token server only with the pot profile, pinned image, no host port."""
     pot = parse_yaml(COMPOSE.read_text(encoding="utf-8"))["services"]["pot"]
     assert pot["profiles"] == ["pot"]
-    assert re.fullmatch(r"docker\.io/[\w/.-]+:\d+\.\d+\.\d+-deno", pot["image"])
+    assert re.fullmatch(r"docker\.io/[\w/.-]+:\d+\.\d+\.\d+-deno@sha256:[0-9a-f]{64}", pot["image"])
     assert "ports" not in pot and "build" not in pot and "volumes" not in pot
     assert pot["cap_drop"] == ["ALL"]
     assert "no-new-privileges:true" in pot["security_opt"]
