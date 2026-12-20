@@ -38,7 +38,7 @@
 .q-cur { display: flex; flex-direction: column; gap: 4px; margin-right: calc(6ch + 12px); }
 .q-cur-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .q-err { display: flex; align-items: center; gap: 6px; color: var(--error); }
-.q-review { color: var(--warn); }
+.q-review { color: var(--warn); overflow-wrap: anywhere; }
 .q-card .collapsible > summary { padding: 6px 0; font-size: 0.88rem; }
 .q-errors { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .q-errors li { display: flex; flex-direction: column; }
