@@ -93,6 +93,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Równoległe gałęzie dopisujące na końcu `docs/decyzje.md` kolidują przy scalaniu: zostaw oba wpisy.
 - Serwer z atrapą źródła (skrypt podmieniający np. `deezer.find_best` i wołający `uvicorn.run`): kod w `if __name__ == "__main__":`, bo pula procesów startuje przez spawn i bez tego proces pomocniczy pada (`build_paths failed: helper crashed`).
 - Bramka uruchamia `.venv/bin/…` ścieżką względną, a worktree nie ma `.venv`: na czas commitu dowiązanie `.venv` do głównej kopii, po commicie usuń.
+- `tests/test_paths.py::test_free_space` porównuje wolne miejsce dwa razy z rzędu: gdy podagenci równolegle zapisują na dysk, bramka potrafi paść na nim przypadkiem; ponów commit, zanim zaczniesz szukać błędu.
 - Nagranie od użytkownika (`.webm`, bez dźwięku): klatki co 2 s z czasem (`ffmpeg … fps=1/2,drawtext`) zebrane w arkusze `tile=5x2`, wtedy 2 minuty to 6 obrazów.
 
 # Jak ze mną pracować
