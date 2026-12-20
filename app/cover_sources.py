@@ -47,7 +47,7 @@ SOURCE_KEYS: dict[Source, str] = {
     Source.YTMUSIC: "youtube",
     Source.YOUTUBE: "youtube",
 }
-_MBID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_MBID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 
 # One found cover: alternative URLs of the same image, the first that registers wins.
 Alternatives = list[str]

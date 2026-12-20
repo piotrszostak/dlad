@@ -27,7 +27,7 @@ CSP = (
 )
 
 SAFE_METHODS = frozenset({"GET", "HEAD"})
-_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
+_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}\Z")
 _SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
     (b"content-security-policy", CSP.encode()),
     (b"x-content-type-options", b"nosniff"),

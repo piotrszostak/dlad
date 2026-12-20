@@ -28,7 +28,7 @@ from app.models import CoverCandidate, Source
 THUMB_PX = 300
 THUMB_QUALITY = 80
 JPEG_QUALITY = 92
-COVER_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+COVER_ID_RE = re.compile(r"^[0-9a-f]{32}\Z")
 
 # Expiry (PROMPT.md "Wydajność": cached covers expire after 90 days). Last use is the newest
 # of created_at and the file mtimes; serving or registering a cover again touches its files.

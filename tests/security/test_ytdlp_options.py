@@ -150,19 +150,11 @@ def test_worker_applies_the_same_whitelist_as_the_settings(tmp_path) -> None:
     assert not {"ffmpeg_location", "proxy", "http_headers"} & set(opts)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-10: _PLAYER_CLIENT_RE is anchored with '$', which also matches a trailing newline",
-)
 def test_player_client_with_trailing_newline_is_rejected() -> None:
     with pytest.raises(ValueError):
         settings.validate_ydl_extra({"extractor_args": {"youtube": {"player_client": ["web\n"]}}})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-10: MusicBrainz id check uses '$' and accepts a trailing newline",
-)
 def test_release_id_with_trailing_newline_is_rejected() -> None:
     from app import cover_sources
 
@@ -217,10 +209,6 @@ def test_accepted_links_are_rebuilt_from_validated_parts(url: str) -> None:
 # --------------------------------------------------------------------------- templates
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-15: a field width in the name template (%(album)50000s) freezes the naming helper",
-)
 @pytest.mark.parametrize(
     "template", ["%(album)99999s/%(title)s", "%(title)0999999d", "%(title)999999s"]
 )

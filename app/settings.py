@@ -92,8 +92,10 @@ BUILTIN_PRESETS: list[dict] = [
 COLLISION_POLICIES = ("skip", "overwrite", "number")
 FALLBACK_PRESET = "album-opus"
 MAX_TEMPLATE_LEN = 500
+MAX_FIELD_WIDTH = 255
+_FIELD_WIDTH_RE = re.compile(r"%\([^)]*\)[-+ #0]*(\d*)(?:\.(\d*))?")
 _FORMATS = tuple(f.value for f in Format)
-_PRESET_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+_PRESET_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}\Z")
 _PRESET_DATA_KEYS = ("format", "template", "target_root", "sponsorblock", "replaygain", "ydl_extra")
 
 
@@ -137,6 +139,13 @@ def validate_template(value: Any) -> str:
         raise ValueError("Szablon nazwy nie może być pusty.")
     if len(value) > MAX_TEMPLATE_LEN or "\x00" in value:
         raise ValueError("Szablon nazwy jest za długi albo zawiera niedozwolone znaki.")
+    # A field width like %(album)50000s makes yt-dlp's formatter spin past the helper's
+    # time limit; no path component is longer than 255 bytes anyway.
+    for m in _FIELD_WIDTH_RE.finditer(value):
+        if any(n and int(n) > MAX_FIELD_WIDTH for n in m.groups()):
+            raise ValueError(
+                f"Szerokość pola w szablonie nazwy może mieć najwyżej {MAX_FIELD_WIDTH}."
+            )
     return value
 
 
@@ -452,7 +461,7 @@ _YDL_FORBIDDEN = frozenset(
         "logger",
     }
 )
-_PLAYER_CLIENT_RE = re.compile(r"^-?[a-z0-9_]{1,40}$")
+_PLAYER_CLIENT_RE = re.compile(r"^-?[a-z0-9_]{1,40}\Z")
 
 
 def _validate_extractor_args(value: Any) -> dict:
