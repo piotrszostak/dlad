@@ -71,10 +71,6 @@ def test_path_parameters_never_cause_server_errors(database, lenient_client, pay
         assert r.status_code < 500, (url, r.status_code)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-16: an integer id above 2**63 raises OverflowError in sqlite3 (HTTP 500)",
-)
 def test_oversized_integer_ids_are_a_clean_404(database, lenient_client) -> None:
     for url in _path_urls("9" * 40)[2:4]:
         assert lenient_client.get(url).status_code < 500, url

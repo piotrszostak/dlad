@@ -87,10 +87,6 @@ def test_ejs_pin_must_be_an_exact_version() -> None:
         assert " " not in release.ejs and "-" not in release.ejs.replace("-", "")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-06: the version from the PyPI answer is not checked against a version syntax",
-)
 @pytest.mark.parametrize(
     "version",
     [

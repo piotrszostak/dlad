@@ -348,8 +348,16 @@ def test_rejected_requests_also_carry_the_headers(database) -> None:
     assert r.headers["x-content-type-options"] == "nosniff"
 
 
-def test_api_error_responses_do_not_leak_tracebacks_or_paths(database, lenient_client) -> None:
-    r = lenient_client.get("/api/library/" + "9" * 40)
+def test_api_error_responses_do_not_leak_tracebacks_or_paths(
+    database, lenient_client, monkeypatch
+) -> None:
+    from app import library
+
+    async def broken(album_id: int) -> dict:
+        raise RuntimeError(f"boom in {database.data_dir}/app/x.py")
+
+    monkeypatch.setattr(library, "get_album", broken)
+    r = lenient_client.get("/api/library/1")
     assert r.status_code == 500
     assert (
         "Traceback" not in r.text and "/app/" not in r.text and str(database.data_dir) not in r.text

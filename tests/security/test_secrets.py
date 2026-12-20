@@ -117,10 +117,6 @@ def test_settings_validation_error_does_not_echo_values(database) -> None:
 # --------------------------------------------------------------------------- permissions
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-05: data folder is 0755 and dlad.sqlite3 is 0644 (history, links, paths readable by other users)",
-)
 def test_data_folder_and_database_are_private(database) -> None:
     db.init()
     assert _mode(database.data_dir) & 0o077 == 0

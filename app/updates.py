@@ -62,6 +62,7 @@ _EJS_PIN = re.compile(
     r"^\s*yt[-_.]dlp[-_.]ejs\s*==\s*(?P<version>[0-9][0-9A-Za-z.+!-]*)\s*(?:;(?P<marker>.*))?$",
     re.IGNORECASE,
 )
+_RELEASE_VERSION = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}(?:\.\d+)?")
 _PRERELEASE = re.compile(r"(?:a|b|rc|alpha|beta|c|pre|preview|dev)\d*", re.IGNORECASE)
 
 
@@ -126,6 +127,10 @@ def parse_release(data: Any) -> Release:
         raise UpdateError(
             "pypi_no_release", "Najnowsze wydanie yt-dlp w PyPI nie jest stabilne.", version
         )
+    # The version goes into pip's argv and the pylib folder name: only yt-dlp's
+    # calendar versions (2026.12.13, 2026.12.13.1) are accepted.
+    if not _RELEASE_VERSION.fullmatch(version):
+        raise UpdateError("pypi_bad_response", "PyPI podało nieprawidłową wersję yt-dlp.", version)
     ejs = ejs_pin(info.get("requires_dist"))
     if ejs is None:
         raise UpdateError(

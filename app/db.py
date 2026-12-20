@@ -70,6 +70,10 @@ def query(sql: str, params: tuple | dict = ()) -> list[sqlite3.Row]:
     conn = connect()
     try:
         return conn.execute(sql, params).fetchall()
+    except OverflowError:
+        # A parameter beyond SQLite's 64-bit INTEGER (e.g. id 999…9 from a URL)
+        # cannot equal any stored value, so the honest answer is "no rows".
+        return []
     finally:
         conn.close()
 
@@ -149,6 +153,7 @@ def init() -> int:
     """
     with _init_lock:
         conn = connect()
+        _make_private(db_path())
         try:
             applied = _applied_migrations(conn)
             for number, path in migration_files():
@@ -174,6 +179,15 @@ def init() -> int:
             return max(applied, default=0)
         finally:
             conn.close()
+
+
+def _make_private(path: Path) -> None:
+    """Data folder 0700, database and its WAL files 0600: history, links and library
+    paths are nobody else's business on a shared machine."""
+    path.parent.chmod(0o700)
+    for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        if p.exists():
+            p.chmod(0o600)
 
 
 def _split_sql(sql: str) -> list[str]:
