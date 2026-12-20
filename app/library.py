@@ -957,6 +957,24 @@ async def _template() -> str:
     return str(settings.resolve_job_options(None)["template"])
 
 
+def _current_track_fields(tracks: list[Any]) -> dict[int, dict]:
+    """Title, artist, track and disc from each file's tags; unreadable files are left out."""
+    out: dict[int, dict] = {}
+    for lt in tracks:
+        try:
+            t = tagging.read_tags(lt["path"])
+        except Exception as exc:  # missing or broken file: the library row stays the reference
+            log.info("Refresh: cannot read %s: %s", lt["path"], exc)
+            continue
+        out[lt["id"]] = {
+            "title": t.get("title"),
+            "artist": t.get("artist"),
+            "track": t.get("track_number"),
+            "disc": t.get("disc_number"),
+        }
+    return out
+
+
 async def _plan_refresh(album_id: int) -> dict:
     row = _album_row(album_id)
     tracks = _track_rows(album_id)
@@ -978,6 +996,9 @@ async def _plan_refresh(album_id: int) -> dict:
     ]
     planned: list[dict] = []
     unmatched: list[dict] = []
+    # Compare with the tags in the files: another program may have changed them since the
+    # library row was stored.
+    on_disk = await asyncio.to_thread(_current_track_fields, tracks)
     for fmt, group in _groups(tracks).items():
         matched = _match_tracks(group, release)
         metas: list[TrackMeta] = []
@@ -1012,14 +1033,15 @@ async def _plan_refresh(album_id: int) -> dict:
         by_id = {lt["id"]: lt for lt in group}
         for meta in metas:
             lt = by_id[int(meta.key.split(":", 1)[1])]
+            cur = on_disk.get(lt["id"], lt)
             new_path = paths.safe_join(root, result["paths"][meta.key]["rel_path"])
             changes = [
                 {"field": f, "label": _FIELD_LABELS[f], "old": old, "new": new}
                 for f, old, new in (
-                    ("title", lt["title"], meta.title),
-                    ("artist", lt["artist"], meta.artist),
-                    ("track", lt["track"], meta.track_number),
-                    ("disc", lt["disc"], meta.disc_number),
+                    ("title", cur["title"], meta.title),
+                    ("artist", cur["artist"], meta.artist),
+                    ("track", cur["track"], meta.track_number),
+                    ("disc", cur["disc"], meta.disc_number),
                 )
                 if (old or None) != (new or None)
             ]

@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import mutagen
 import pytest
 from PIL import Image
 
@@ -377,6 +378,23 @@ def test_refresh_apply_rewrites_tags_and_names(lib: config.Config, sine_files) -
     assert db.query_one("SELECT path FROM archive")["path"] == str(new / "1-02 - Hall.opus")
     again = api_client().post(f"/api/library/{album_id}/refresh").json()
     assert not again["has_changes"]
+
+
+def test_refresh_diff_sees_tags_changed_by_another_program(lib: config.Config, sine_files):
+    _folder, album_id = _with_release(lib.library, sine_files)
+    client = api_client()
+    assert client.post(f"/api/library/{album_id}/refresh/apply").status_code == 200
+    hall = lib.library / "Nora Bright" / "Two Rooms" / "1-02 - Hall.opus"
+    audio = mutagen.File(hall)
+    audio["title"] = "Wrong title"
+    audio.save()
+
+    diff = client.post(f"/api/library/{album_id}/refresh").json()
+
+    assert diff["has_changes"]
+    by_name = {t["old_name"]: t for t in diff["tracks"]}
+    changes = by_name["Nora Bright/Two Rooms/1-02 - Hall.opus"]["changes"]
+    assert [(c["field"], c["old"], c["new"]) for c in changes] == [("title", "Wrong title", "Hall")]
 
 
 def test_refresh_without_mb_id_and_no_match(lib: config.Config, sine_files, monkeypatch) -> None:
