@@ -369,7 +369,10 @@ async def _check_redirect_target(url: str, origin_host: str) -> None:
         raise FetchError("Niedozwolone przekierowanie.", detail=url[:200])
     if parsed.host == origin_host:
         return  # same host we were already allowed to contact
-    await _checked_ip(parsed.raw_host.decode("ascii").strip("[]"), parsed.port or 443)
+    await _checked_ip(
+        parsed.raw_host.decode("ascii").strip("[]"),
+        parsed.port or (443 if parsed.scheme == "https" else 80),
+    )
 
 
 async def _get_trusted(

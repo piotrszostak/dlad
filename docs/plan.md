@@ -16,8 +16,9 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 
 | Krok | Luki | Stan |
 |---|---|---|
-| Sieć i przypięcia serwera tokenów | S-13, S-14, S-12 | w toku (gałąź `fix/S-compose-pins`) |
-| Kontrola wtyczki i strażnik | S-01, S-02, S-03 | w toku (gałąź `fix/S-plugins`) |
-| Okładki, redakcja logów, biała lista opcji | S-04, S-09, S-11 | w toku (gałąź `fix/S-fetch-redact`) |
-| Drobne: prawa plików, wersja PyPI, `~`, `cover.jpg`, `$`, szerokość pola, duże id, kropki | S-05…S-08, S-10, S-15…S-17 | w toku |
-| Sprawdzenie na prawdziwym systemie (kontenery, pip wtyczki) | S-12…S-14, T24 | czeka na użytkownika: podman/docker na jego komputerze |
+| Sieć i przypięcia serwera tokenów | S-12, S-14 | zrobiony |
+| Oddzielenie serwera tokenów od API dlad | S-13 | częściowo: `pot` ma własną sieć `tokens`, ale dlad też w niej jest; czeka na użytkownika (decyzja: dlad nasłuchuje tylko na interfejsie `front`, wymaga sprawdzenia na prawdziwych kontenerach) |
+| Kontrola wtyczki i strażnik | S-01, S-02, S-03 | zrobiony |
+| Okładki, redakcja logów, biała lista opcji | S-04, S-09, S-11 | zrobiony |
+| Drobne: prawa plików, wersja PyPI, `~`, `cover.jpg`, `$`, szerokość pola, duże id, kropki | S-05…S-08, S-10, S-15…S-17 | zrobiony |
+| Sprawdzenie na prawdziwym systemie (kontenery, pip wtyczki, `--no-compile`) | S-12…S-14, S-01, T24 | czeka na użytkownika: podman/docker na jego komputerze |
