@@ -106,9 +106,11 @@ def safe_join(root: str | Path, rel: str) -> Path:
     base = ensure_allowed(root)
     if not isinstance(rel, str) or not rel or "\x00" in rel:
         raise PathError("Nieprawidłowa ścieżka względna.", detail=repr(rel))
-    if rel.startswith(("/", "\\", "~")) or re.match(r"^[A-Za-z]:", rel):
-        raise PathError("Ścieżka względna nie może być bezwzględna.", detail=rel)
     parts = re.split(r"[\\/]", rel)
+    # Path never expands "~", so "~A" (an artist name) is fine; only a bare "~" component
+    # reads like a home directory and is refused.
+    if rel.startswith(("/", "\\")) or parts[0] == "~" or re.match(r"^[A-Za-z]:", rel):
+        raise PathError("Ścieżka względna nie może być bezwzględna.", detail=rel)
     if any(part == ".." for part in parts):
         raise PathError("Ścieżka nie może zawierać „..”.", detail=rel)
     joined = ensure_allowed(base / rel)

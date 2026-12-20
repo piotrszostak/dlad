@@ -713,9 +713,12 @@ async def set_cover(album_id: int, cover_id: str) -> dict:
         jpeg = await asyncio.to_thread(dst.read_bytes)
     finally:
         await asyncio.to_thread(paths.safe_unlink, dst)
-    cover_path, errors = await asyncio.to_thread(
-        _apply_cover_sync, row, _track_rows(album_id), jpeg
-    )
+    try:
+        cover_path, errors = await asyncio.to_thread(
+            _apply_cover_sync, row, _track_rows(album_id), jpeg
+        )
+    except paths.PathError as exc:
+        raise LibraryError("folder_denied", exc.message_pl) from exc
     if cover_path:
         db.execute("UPDATE library_albums SET cover_path = ? WHERE id = ?", (cover_path, album_id))
     db.execute("DELETE FROM library_covers WHERE album_id = ?", (album_id,))

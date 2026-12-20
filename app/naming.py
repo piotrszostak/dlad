@@ -250,9 +250,12 @@ def _plan_for(
     dir_part = protected[: slashes[-1]] if slashes else ""
     file_part = protected[slashes[-1] + 1 :] if slashes else protected
 
-    if track.name_override and track.name_override.strip():
+    override = _strip_ext(track.name_override, ext) if track.name_override else ""
+    # A name that cleans down to nothing ("..", ".opus") would drop the file name
+    # component and leave the file next to the album folder: treat it as no override.
+    if _clean_value(override).strip(". "):
         file_part = "%(_name)s"
-        values["_name"] = _strip_ext(track.name_override, ext)
+        values["_name"] = override
         order = ["_name", *[f for f in order if f != "title"]]
         labels["_name"] = "skrócono nazwę pliku"
 

@@ -57,10 +57,6 @@ def test_safe_join_never_leaves_root_for_hostile_relative_paths(app_env: config.
         assert joined != root.resolve(), rel
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-07: safe_join rejects every relative path starting with '~', e.g. artist '~A'",
-)
 def test_safe_join_accepts_a_legitimate_name_that_starts_with_tilde(app_env: config.Config) -> None:
     """A track by an artist called "~A" is a valid file name; only expanduser() paths are unsafe."""
     joined = paths.safe_join(app_env.library, "~A/Album/01 - ~Song.opus")
@@ -476,10 +472,6 @@ def test_set_cover_does_not_write_through_a_symlinked_cover_jpg(
     assert victim.read_text() == "keep me"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-08: PathError from a symlinked cover.jpg is not handled in set_cover (HTTP 500)",
-)
 def test_set_cover_with_symlinked_cover_jpg_answers_with_a_clean_error(
     lib: config.Config, sine_files, tmp_path: Path, lenient_client
 ) -> None:
@@ -525,11 +517,6 @@ def test_user_edited_file_names_stay_one_path_component(app_env: config.Config, 
     assert paths.safe_join(app_env.library, rel)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-17: an edited file name made only of dots ('..' or '.opus') puts the file "
-    "next to the album folder (Artist/Album.opus)",
-)
 @pytest.mark.parametrize("name", ["..", ".opus", " . "])
 def test_edited_file_name_made_only_of_dots_still_gets_a_file_name(name: str) -> None:
     assert len(_path_for_edited_name(name).split("/")) == 3
