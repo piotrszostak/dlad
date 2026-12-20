@@ -14,6 +14,8 @@ Niczego nie zmieniasz bez akceptacji. Zmiany projektu (opis aplikacji, kontener,
 
 Brak `.centrala-aktualizacja/` → powiedz, że najpierw trzeba w edytorze centrali, w „Do zrobienia” (krok 3), kliknąć „Aktualizuj” przy tym projekcie (zapasowo: w terminalu, w folderze centrali, `./aktualizuj-projekt <ścieżka do tego projektu>`), i przerwij.
 
+Ta rozmowa jest już długa → zanim cokolwiek przeczytasz, zaproponuj nową sesję i w niej `/aktualizuj-projekt`: w długiej rozmowie każdy krok kosztuje kilka razy więcej.
+
 ## 1. Porównanie (tylko odczyt)
 
 Dla każdego wiersza `zmiany.txt` porównaj plik projektu ze `stary/` i `nowy/`:
@@ -29,11 +31,13 @@ Przy każdej zmianie sprawdź w `historia.txt`, po co ją zrobiono, i podaj to j
 
 Pliki, których nie zmienisz sam:
 - `.claude/settings.json`: plików ustawień nie zmieniasz wcale. Przygotuj fragment z tym, czego projektowi brakuje (klucz po kluczu; tablice edytor łączy bez usuwania wpisów projektu), zapisz go jako propozycję `.claude/do-centrali/aktualizacja-ustawien.md` (`rodzaj: ustawienie`, `cel: projekt`, `dlaczego:`) i powiedz, co każda zmiana otwiera albo zamyka. Użytkownik wgrywa ją w edytorze centrali przyciskiem „Wgraj do projektu” (edytor pokazuje różnicę i poluzowania), potem restart. Zmianę, której nie da się wyrazić dopisaniem (usunięcie wpisu), i każdą zmianę bez edytora pod ręką (np. kontener) podajesz jako fragment do wklejenia.
-- `.claude/hooks/`, `.claude/skills/`, `zbuduj`, `narzedzia/`, `.githooks/`: tylko narzędziami Edit i Write, za zgodą w oknie Claude Code (Bash ich nie zmieni). Nowy plik wykonywalny w tych miejscach: po zapisie podaj użytkownikowi komendę `chmod +x <plik>` do uruchomienia w terminalu.
+- `.claude/hooks/`, `.claude/skills/`, `zbuduj`, `narzedzia/`, `.githooks/`: tylko narzędziami Edit i Write, za zgodą w oknie Claude Code (Bash ich nie zmieni). Nowy plik wykonywalny w tych miejscach: po zapisie podaj użytkownikowi komendę `chmod +x <plik>` do uruchomienia w terminalu. Na poziomie `kontener` `zbuduj`, `narzedzia/` i `.githooks/` są tylko do odczytu: nowe wersje zapisujesz w `.claude/kontener/do-naniesienia/` pod tą samą ścieżką i prosisz o ponowne `./claude-w-kontenerze` (pokaże różnicę i zapyta, czy nanieść); `.claude/hooks/` i ustawienia – fragmentem do wklejenia poza kontenerem.
 
 ## 2. Plan i akceptacja
 
 Krótki plan pogrupowany: podmiany w całości, naniesione fragmenty, dodane i usunięte pliki, propozycja ustawień do wgrania, zmiany wymagające zgody w oknie, pominięte (z powodem). Każdy fragment zmieniony po obu stronach i każda zmiana izolacji to osobna karta decyzji. Uprzedź, że pominięta zmiana nie wróci przy następnej aktualizacji, bo ta liczy od nowej wersji.
+
+Same drobne zmiany, żadna nie dotyczy izolacji, ustawień ani hooków i żadna nie jest potrzebna w bieżącej pracy → powiedz, że można je odłożyć: zostaw `.centrala-aktualizacja/` i niczego nie nanoś, a następne „Aktualizuj” w edytorze centrali zbierze je razem z kolejnymi. Każde uruchomienie tego skilla kosztuje podobnie dużo, więc kilka zmian naraz wychodzi taniej. Decyduje użytkownik.
 
 ## 3. Po akceptacji
 

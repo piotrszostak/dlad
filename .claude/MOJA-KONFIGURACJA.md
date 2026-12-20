@@ -28,4 +28,6 @@ Historia:
 
 ## Zmiany z edytora
 
+- 2026-12-20: aktualizacja z centrali c69a011 → d2e30c8, naniesione proste zmiany: 2 (dla agenta zostały: 3)
+
 - 2026-12-13: aktualizacja z centrali 7ce0c3c → 5f42e77, naniesione proste zmiany: 2 (dla agenta zostały: 2)
