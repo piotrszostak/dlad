@@ -24,9 +24,9 @@ import logging
 import re
 from collections.abc import Iterable
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
-from app import covers, fetch
+from app import cover_hosts, covers, fetch
 from app import settings as settings_mod
 from app.metadata import deezer, itunes
 from app.models import CoverCandidate, Source
@@ -35,8 +35,9 @@ log = logging.getLogger("dlad.cover_sources")
 
 MIN_PX = 600
 CAA_URL = "https://coverartarchive.org/release/{mbid}"
-CAA_HOSTS = ("coverartarchive.org", "archive.org")
-DEEZER_HOSTS = ("dzcdn.net", "deezer.com")
+CAA_HOSTS = cover_hosts.CAA_HOSTS
+DEEZER_HOSTS = cover_hosts.DEEZER_HOSTS
+_https_on = cover_hosts.https_on  # kept under its old name for tests
 SEARCHABLE = ("coverartarchive", "itunes", "deezer")  # "youtube" comes from the preview
 # Setting value (settings.COVER_SOURCES) -> candidate sources it covers.
 SOURCE_KEYS: dict[Source, str] = {
@@ -65,19 +66,6 @@ def source_order() -> list[str]:
     return [str(x) for x in order]
 
 
-def _https_on(url: Any, hosts: Iterable[str]) -> str | None:
-    """https URL on one of the hosts (http upgraded); None for anything else."""
-    if not isinstance(url, str):
-        return None
-    parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
-    if parts.scheme not in ("http", "https") or not any(
-        host == h or host.endswith("." + h) for h in hosts
-    ):
-        return None
-    return urlunsplit(("https", parts.netloc, parts.path, parts.query, ""))
-
-
 # --------------------------------------------------------------------------- sources
 
 
@@ -88,7 +76,10 @@ def parse_caa(data: Any) -> list[Alternatives]:
         if not isinstance(image, dict) or not image.get("front"):
             continue
         thumbs = image.get("thumbnails") if isinstance(image.get("thumbnails"), dict) else {}
-        urls = [_https_on(image.get("image"), CAA_HOSTS), _https_on(thumbs.get("1200"), CAA_HOSTS)]
+        urls = [
+            cover_hosts.https_on(image.get("image"), CAA_HOSTS),
+            cover_hosts.https_on(thumbs.get("1200"), CAA_HOSTS),
+        ]
         alternatives = [u for u in urls if u]
         if alternatives:
             out.append(alternatives)
@@ -126,7 +117,7 @@ def parse_deezer(data: Any, artist: str, album: str) -> list[Alternatives]:
         get_album=lambda i: str(i.get("title") or ""),
         limit=1,
     )
-    urls = [_https_on(i.get("cover_xl"), DEEZER_HOSTS) for i in matches]
+    urls = [cover_hosts.https_on(i.get("cover_xl"), DEEZER_HOSTS) for i in matches]
     return [[u] for u in urls if u]
 
 

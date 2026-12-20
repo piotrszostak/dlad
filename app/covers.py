@@ -22,7 +22,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from app import config, db, fetch, paths
+from app import config, cover_hosts, db, fetch, paths
 from app.models import CoverCandidate, Source
 
 THUMB_PX = 300
@@ -216,6 +216,8 @@ def _cached(cover_id: str, source: Source) -> CoverCandidate | None:
 
 async def register_remote(url: str, source: Source) -> CoverCandidate:
     """Register a cover from a trusted source URL (fetched via fetch.py, cached, thumbnail)."""
+    if cover_hosts.allowed_cover_url(url) is None:
+        raise fetch.FetchError("Adres okładki spoza dozwolonych serwisów.", detail=url[:200])
     cover_id = _id_for_url(url)
     found = await asyncio.to_thread(_cached, cover_id, source)
     if found is not None:
@@ -245,7 +247,7 @@ async def _ensure_files(cover_id: str) -> sqlite3.Row:
         return row
     if full.is_file():
         data = await asyncio.to_thread(full.read_bytes)
-    elif row["source_url"]:
+    elif row["source_url"] and cover_hosts.allowed_cover_url(row["source_url"]):
         data = await fetch.get_bytes(row["source_url"], kind="cover")
     else:
         raise KeyError(cover_id)  # uploaded bytes are gone from the cache
