@@ -57,7 +57,7 @@ Linki próbne: album OK Computer `https://music.youtube.com/browse/MPREb_yXhSI4F
    - Oczekiwane: `01 - Airbag.opus` … `12 - The Tourist.opus` i `cover.jpg`, nic więcej.
 3. `ffprobe -v quiet -show_entries stream_tags -of compact "$T/lib/Radiohead/OK Computer/02 - Paranoid Android.opus"`
    - Oczekiwane: tylko TITLE, ARTIST, ALBUM, album_artist, track, TRACKTOTAL, DATE, R128_TRACK_GAIN, R128_ALBUM_GAIN i okładka.
-4. Utwory 2, 6 i 10 to oficjalne audio, nie teledyski: w logu zadania (ścieżka na końcu wyniku) przy „Paranoid Android” jest `Lt8AfIeJOxw`, nie `fHiGbolFFGw`; głośność utworów podobna (R128_TRACK_GAIN w tym samym rzędzie).
+4. Utwory 2, 6 i 10 to oficjalne audio, nie teledyski: w logu zadania (ścieżka na końcu wyniku) przy „Paranoid Android” nie ma `fHiGbolFFGw` (teledysk), tylko ID oficjalnego audio z kanału Radiohead (YT Music je zmienia: `Lt8AfIeJOxw`, w 2026-12 `DExBeFCx3mQ` „Remastered”; sprawdzisz `yt-dlp --print title <ID>`); głośność utworów podobna (R128_TRACK_GAIN w tym samym rzędzie).
 5. Ponowne uruchomienie tej samej komendy kończy się komunikatem „Ten album jest już w bibliotece…” i kodem 2.
 6. Link do kanału (np. `https://www.youtube.com/@radiohead`) daje „To link do kanału…” i kod 2; zły link daje komunikat po polsku i kod 2.
 
@@ -72,8 +72,8 @@ Start: `.venv/bin/python -m uvicorn app.main:app --port 8765` (w powłoce z usta
    - Oczekiwane: karta „W toku” z postępem i nazwą bieżącego utworu, zmienia się bez odświeżania; na końcu przechodzi do „Gotowe i błędy” z „19 / 19” i stanem „gotowe”.
    - Na dysku: `Eminem/Revival/01 - Walk on Water.opus` … `19 - Arose.opus` i `cover.jpg`; tagi jak w M1 krok 3.
 3. **Teledysk i „Pobieraj bez klikania”.** Włącz „Pobieraj bez klikania”, wklej link teledysku Paranoid Android.
-   - Oczekiwane: karta z tytułem „Paranoid Android” i wykonawcą „Radiohead” (nie „Playlista”), utwór oznaczony „Film”; pojawia się „Do sprawdzenia” z opisem znalezionego oficjalnego audio i przyciskami „Użyj oficjalnego audio” / „Zostaw film”; pobieranie nie rusza samo, dopóki sprawa jest otwarta.
-   - Kliknij „Użyj oficjalnego audio”: karta pokazuje wydanie z oficjalnym audio, utwór „Oficjalne audio”, pobieranie rusza samo („Dodano do kolejki”).
+   - Oczekiwane (od decyzji 2026-12-11 w `docs/decyzje.md`): bez pytania karta pokazuje album z oficjalnym audio (np. „OK Computer OKNOTOK 1997 2017”, wykonawca „Radiohead”, nie „Playlista”), utwór „Oficjalne audio” z odnośnikiem „Użyj filmu”, pobieranie rusza samo („Dodano do kolejki”).
+   - Sprawa „Do sprawdzenia” z przyciskami „Użyj oficjalnego audio” / „Zostaw film” pojawia się tylko, gdy oficjalne audio nie mieści się w tolerancji długości; wtedy pobieranie nie rusza, dopóki sprawa jest otwarta.
 4. **„Pobieraj bez klikania” bez spraw.** Przy włączonym przełączniku wklej link albumu, którego nie ma w bibliotece próbnej (np. OK Computer).
    - Oczekiwane: album trafia do kolejki bez żadnego kliknięcia, gdy dopasowanie jest pewne i nie ma spraw.
 5. **Ustawienia.** Ekran Ustawienia: zmiana formatu domyślnego i szablonu zapisuje się po odświeżeniu strony.
@@ -162,7 +162,7 @@ Przed testem ustaw w przeglądarce `localStorage.setItem('dlad.downloadImmediate
    - Oczekiwane: lista nazw pod spodem przelicza się od razu; po pobraniu pliki leżą dokładnie pod tymi ścieżkami. Ikona „Przywróć automatyczny folder” przy polu wraca do automatycznej.
 2. Przed pobraniem zmień szablon w Ustawieniach (np. „Z rokiem”; potem „Z kafelków”: przeciągnij kafelek myszą i przesuń strzałkami ←/→).
    - Oczekiwane: podgląd nazw w Ustawieniach pokazuje przykład, nazwy w podglądzie pobierania się zmieniają, ostrzeżenia pod szablonem (np. brak tytułu) nie blokują zapisu.
-3. Po pobraniu: Biblioteka → karta albumu → „Zmień folder” → „Nowy folder albumu” (lub „Istniejący folder”).
+3. Po pobraniu: Biblioteka → karta albumu → „Zmień folder” → wpisz ścieżkę względem biblioteki (np. `Radiohead/Amnesiac`) → „Przenieś”.
    - Oczekiwane: pliki i `cover.jpg` są pod nową ścieżką (sprawdź `ls`), album w Bibliotece wskazuje nową; pliki grają się dalej.
 
 ## P8. Okładki z kilku źródeł [sieć]
@@ -216,7 +216,7 @@ Aktualizacja w trybie natywnym instaluje yt-dlp do środowiska, w którym dział
 ## P12. Link do kanału [sieć]
 
 1. Wklej `https://www.youtube.com/@radiohead`.
-   - Oczekiwane: panel „Kanał” z kafelkami albumów i singli (okładka, tytuł), filtry „Albumy”, „Single”, „Wydania”, przycisk „Zaznacz widoczne”; pobieranie nie rusza.
+   - Oczekiwane: panel „Kanał” z kafelkami albumów i singli (okładka, tytuł), filtry „Wszystko”, „Albumy”, „Single” (i „Wydania”, gdy kanał ma inne rodzaje), przycisk „Zaznacz widoczne”; pobieranie nie rusza.
 2. Zaznacz dwa albumy i kliknij „Otwórz podgląd (2)”.
    - Oczekiwane: dwa osobne podglądy jeden pod drugim, każdy z własnym przyciskiem „Pobierz”.
 3. Wklej link do nieistniejącego kanału (np. `https://www.youtube.com/@portishead`).
