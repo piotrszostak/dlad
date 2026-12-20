@@ -98,7 +98,7 @@ async def measure(url: str, timeout: float) -> Run:
                     run.sources.setdefault(source.value, now)
                     run.states[source.value] = state
             if p.release is not None:
-                run.title = f"{p.release.artist} - {p.release.title}"
+                run.title = f"{p.release.album_artist} - {p.release.album}"
             elif p.playlist_name:
                 run.title = p.playlist_name
             if run.basic is not None and all(s != "pending" for s in p.source_status.values()):
