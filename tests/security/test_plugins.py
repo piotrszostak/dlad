@@ -15,7 +15,7 @@ import pytest
 
 from app import pot
 from app.worker import entry
-from tests.test_pot import DIST_INFO, _hash, make_plugin
+from tests.test_pot import DIST_INFO, _fake_plugin_pins, _hash, make_plugin  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -159,10 +159,6 @@ def _plant_forged_pyc(install: Path, marker: Path) -> Path:
     return cache
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-01: verify_plugin skips __pycache__, so a forged unchecked .pyc runs unverified code",
-)
 def test_forged_pyc_in_pycache_does_not_get_past_the_plugin_check(tmp_path: Path) -> None:
     install = make_plugin(tmp_path / "data")
     marker = tmp_path / "pwned.txt"
@@ -188,10 +184,6 @@ def test_forged_pyc_in_pycache_does_not_get_past_the_plugin_check(tmp_path: Path
     assert not marker.exists(), "code that is not in RECORD ran although verify_plugin passed"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-02: the plugin check trusts the RECORD inside the plugin folder (self-attested)",
-)
 def test_plugin_with_replaced_files_and_rewritten_record_is_rejected(tmp_path: Path) -> None:
     """Files are compared with RECORD, but RECORD sits in the same folder: rewriting both passes.
 
@@ -211,10 +203,6 @@ def test_plugin_with_replaced_files_and_rewritten_record_is_rejected(tmp_path: P
         pot.verify_plugin(data)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="S-03: _disable_plugin_dirs silently returns when yt_dlp.globals.plugin_dirs is missing",
-)
 def test_plugin_guard_fails_closed_when_ytdlp_changes_its_plugin_api(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

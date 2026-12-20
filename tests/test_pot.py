@@ -38,12 +38,26 @@ def _hash(data: bytes) -> str:
     return "sha256=" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
 
 
+REAL_PLUGIN_PINS = dict(pot.PLUGIN_FILE_HASHES)  # before the autouse fixture swaps them
+DEFAULT_PLUGIN_FILES = {
+    "yt_dlp_plugins/extractor/getpot_bgutil.py": "MARK = 'bgutil'\n",
+    "yt_dlp_plugins/extractor/getpot_bgutil_http.py": "MARK = 'bgutil_http'\n",
+}
+
+
+@pytest.fixture(autouse=True)
+def _fake_plugin_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The plugin check pins the real wheel's file hashes; tests pin their fake plugin instead."""
+    monkeypatch.setattr(
+        pot,
+        "PLUGIN_FILE_HASHES",
+        {rel: _hash(text.encode()) for rel, text in DEFAULT_PLUGIN_FILES.items()},
+    )
+
+
 def make_plugin(data_dir: Path, files: dict[str, str] | None = None) -> Path:
     """A plugin folder like `pip install --target` leaves it, with a matching RECORD."""
-    files = files or {
-        "yt_dlp_plugins/extractor/getpot_bgutil.py": "MARK = 'bgutil'\n",
-        "yt_dlp_plugins/extractor/getpot_bgutil_http.py": "MARK = 'bgutil_http'\n",
-    }
+    files = files or DEFAULT_PLUGIN_FILES
     install = pot.plugin_root(data_dir) / pot.PLUGIN_NAME
     rows = []
     for rel, text in files.items():
@@ -82,12 +96,32 @@ def test_pins_agree_with_compose_and_docs() -> None:
 
 
 def test_verify_accepts_exact_plugin(tmp_path: Path) -> None:
-    install = make_plugin(tmp_path)
-    (install / "yt_dlp_plugins" / "extractor" / "__pycache__").mkdir()
-    (install / "yt_dlp_plugins" / "extractor" / "__pycache__" / "x.cpython-312.pyc").write_bytes(
-        b""
-    )
+    make_plugin(tmp_path)
     assert pot.verify_plugin(tmp_path) == pot.plugin_root(tmp_path)
+
+
+def test_bytecode_is_rejected_unless_purged_first(tmp_path: Path) -> None:
+    """pip compiles on install; the worker purges __pycache__, then verifies strictly."""
+    install = make_plugin(tmp_path)
+    cache = install / "yt_dlp_plugins" / "extractor" / "__pycache__"
+    cache.mkdir()
+    (cache / "x.cpython-312.pyc").write_bytes(b"")
+    with pytest.raises(pot.PluginError):
+        pot.verify_plugin(tmp_path)
+    assert pot.verify_plugin(tmp_path, ignore_bytecode=True) == pot.plugin_root(tmp_path)
+    pot.purge_bytecode(tmp_path)
+    assert not cache.exists()
+    assert pot.verify_plugin(tmp_path) == pot.plugin_root(tmp_path)
+
+
+def test_real_pins_are_the_three_wheel_files() -> None:
+    real = REAL_PLUGIN_PINS
+    assert sorted(real) == [
+        "yt_dlp_plugins/extractor/getpot_bgutil.py",
+        "yt_dlp_plugins/extractor/getpot_bgutil_http.py",
+        "yt_dlp_plugins/extractor/getpot_bgutil_script.py",
+    ]
+    assert all(re.fullmatch(r"sha256=[A-Za-z0-9_-]{43}", h) for h in real.values())
 
 
 @pytest.mark.parametrize(
@@ -158,8 +192,12 @@ def test_system_status_reports_pot(database: Config, monkeypatch: pytest.MonkeyP
 # ---------------------------------------------------------------- worker loads only this plugin
 
 _WORKER_CODE = r"""
-import json, sys
+import json, os, sys
+from app import pot
 from app.worker import entry
+# the fake plugin of the test, pinned in place of the real wheel's files
+pot.PLUGIN_FILE_HASHES.clear()
+pot.PLUGIN_FILE_HASHES.update(json.loads(os.environ["DLAD_TEST_PINS"]))
 if sys.argv[1] == "select":
     entry.select_ytdlp(None)
 import yt_dlp
@@ -169,7 +207,8 @@ mods = sorted(
     if m.startswith("yt_dlp_plugins.") and getattr(mod, "__file__", None)
 )
 args = ydl.params.get("extractor_args", {}).get("youtubepot-bgutilhttp")
-print(json.dumps({"modules": mods, "dirs": list(yt_dlp.globals.plugin_dirs.value), "args": args}))
+print(json.dumps({"modules": mods, "dirs": list(yt_dlp.globals.plugin_dirs.value), "args": args,
+                  "no_plugins": os.environ.get("YTDLP_NO_PLUGINS")}))
 """
 
 
@@ -189,6 +228,7 @@ def _run_worker(tmp_path: Path, mode: str = "select") -> dict:
         "XDG_DATA_HOME": str(data_home),
         "XDG_CONFIG_HOME": str(config_home),
         "PYTHONPATH": os.pathsep.join([str(ROOT), str(tmp_path / "pythonpath")]),
+        "DLAD_TEST_PINS": json.dumps(pot.PLUGIN_FILE_HASHES),
     }
     env.pop("YTDLP_NO_PLUGINS", None)
     result = subprocess.run(
@@ -213,6 +253,7 @@ def test_worker_loads_no_plugins_when_off(tmp_path: Path) -> None:
     out = _run_worker(tmp_path)
     assert out["dirs"] == []
     assert out["modules"] == []
+    assert out["no_plugins"] == "1"  # S-03: second lock while the gateway is off
 
 
 def test_worker_loads_only_the_pinned_plugin(tmp_path: Path) -> None:
@@ -220,6 +261,7 @@ def test_worker_loads_only_the_pinned_plugin(tmp_path: Path) -> None:
     make_plugin(data_dir)
     enable(data_dir)
     out = _run_worker(tmp_path)
+    assert out["no_plugins"] is None
     assert out["dirs"] == [str(pot.plugin_root(data_dir))]
     assert out["modules"] == [
         "yt_dlp_plugins.extractor.getpot_bgutil",

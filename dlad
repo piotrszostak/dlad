@@ -1202,7 +1202,7 @@ pot_plugin_install() {
 	printf '%s==%s --hash=sha256:%s\n' "$pot_plugin" "$pot_version" "$pot_sha256" >"$staging/requirements.txt"
 	info "Instaluję wtyczkę $pot_plugin $pot_version…"
 	if ! "$@" -m pip install --disable-pip-version-check --no-input --only-binary=:all: \
-		--no-deps --require-hashes --target "$staging/$pot_plugin" -r "$staging/requirements.txt"; then
+		--no-compile --no-deps --require-hashes --target "$staging/$pot_plugin" -r "$staging/requirements.txt"; then
 		rm -rf -- "$staging"
 		die "Instalacja wtyczki $pot_plugin nie powiodła się."
 	fi

@@ -133,18 +133,27 @@ def _disable_plugin_dirs() -> None:
     YoutubeDL() loads plugins lazily on first init, so setting the value right
     after import (before any YoutubeDL) is enough.
     """
+    # S-03, fail closed. `YTDLP_NO_PLUGINS` is also read by yt_dlp/plugins.py `load_plugins`
+    # (`if os.environ.get('YTDLP_NO_PLUGINS') or not plugin_dirs.value: return`; checked in
+    # the installed yt-dlp source 2026-12-20), so it is a second lock that does not depend
+    # on the globals API: set it always, and clear it only when the PO token plugin is on.
+    os.environ["YTDLP_NO_PLUGINS"] = "1"
     try:
         ytdlp_globals = importlib.import_module("yt_dlp.globals")
     except ImportError:  # versions without the plugin globals (or test stubs)
         return
     plugin_dirs = getattr(ytdlp_globals, "plugin_dirs", None)
-    if plugin_dirs is not None:
-        plugin_dirs.value = []
-        # == T24: PO token plugin ==
-        _enable_pot_plugin(plugin_dirs)
+    if plugin_dirs is None or not hasattr(plugin_dirs, "value"):
+        raise RuntimeError(
+            "yt-dlp has no yt_dlp.globals.plugin_dirs: cannot turn plugins off, job aborted"
+        )
+    plugin_dirs.value = []
+    # == T24: PO token plugin ==
+    if _enable_pot_plugin(plugin_dirs):
+        os.environ.pop("YTDLP_NO_PLUGINS", None)
 
 
-def _enable_pot_plugin(plugin_dirs: Any) -> None:
+def _enable_pot_plugin(plugin_dirs: Any) -> bool:
     """When `dlad pot on` is in effect, search plugins only in the checked pot folder.
 
     An explicit directory replaces "default", so user, system and PYTHONPATH
@@ -156,11 +165,14 @@ def _enable_pot_plugin(plugin_dirs: Any) -> None:
 
     found = pot.worker_plugin(config.data_dir())
     if found is None:
-        return
+        return False
     root, base_url = found
+    # S-01: no new bytecode in the plugin folder (worker_plugin already purged old one).
+    sys.dont_write_bytecode = True
     plugin_dirs.value = [str(root)]
     if base_url != pot.DEFAULT_BASE_URL:
         _default_pot_base_url(pot.PROVIDER_ARG_KEY, base_url)
+    return True
 
 
 def _default_pot_base_url(arg_key: str, base_url: str) -> None:
