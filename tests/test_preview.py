@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from app import cover_sources, db, events, fetch, library
+from app import config, cover_sources, db, events, fetch, library
 from app import preview as pv
 from app.metadata import deezer, musicbrainz, ytmusic
 from app.models import (
@@ -459,6 +459,29 @@ async def test_duplicate_issue(world: World) -> None:
     assert p.auto_ready is False
     p = await pv.patch_preview(p.id, {"issue": {"id": "duplicate", "action": "download"}})
     assert p.auto_ready is True
+
+
+async def test_album_in_library_keeps_its_folder(world: World) -> None:
+    library = config.get_config().library
+    folder = library / "Moje" / "OK Computer: stary"
+    folder.mkdir(parents=True)
+    db.execute(
+        "INSERT INTO library_albums (folder_path, layout, album_artist, album, origin) "
+        "VALUES (?, 'album', 'Radiohead', 'OK Computer', 'scan')",
+        (str(folder),),
+    )
+    p = await settled()
+    assert issue(p, "duplicate") is not None and p.folder_override is None
+    assert {Path(x.rel_path).parent.as_posix() for x in p.paths.values()} == {
+        "Moje/OK Computer: stary"
+    }
+    # "Dobierz brakujące" has no duplicate issue but completes the same folder.
+    pid = await pv.create_preview(ALBUM_URL, allow_duplicate=True)
+    p = await pv.wait_settled(pid, 5)
+    assert p is not None and issue(p, "duplicate") is None
+    assert all(x.rel_path.startswith("Moje/OK Computer: stary/") for x in p.paths.values())
+    p = await pv.patch_preview(pid, {"folder": "A/B"})
+    assert all(x.rel_path.startswith("A/B/") for x in p.paths.values())
 
 
 async def test_fetch_missing_preview_has_no_duplicate_issue(world: World) -> None:

@@ -520,6 +520,7 @@ async def test_archived_track_from_other_album_is_copied_not_skipped(
     other = await make_preview(2)
     assert other.release is not None
     other.release.album = "Album Y"
+    other.release.mb_release_id = "mb-release-2"
     preview.store_preview(other)
     job_id = await manager.submit(make_spec(other))
     job = await wait_job(manager, job_id)
@@ -533,6 +534,26 @@ async def test_archived_track_from_other_album_is_copied_not_skipped(
     assert OggOpus(lib / "Album X" / "01 - Song 1.opus")["album"] == ["Album X"]
     assert "kopiuję" in manager.job_log(job_id)
     assert_clean_library()
+
+
+async def test_album_in_library_gets_new_files_in_its_folder(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    # Another source spelled the title differently: still one album, one folder.
+    first = await make_preview(2)
+    await wait_job(manager, await manager.submit(make_spec(first)))
+    other = await make_preview(2)
+    assert other.release is not None
+    other.release.album = "Album: X"
+    other.release.mb_release_id = None
+    preview.store_preview(other)
+    job = await wait_job(manager, await manager.submit(make_spec(other, "mp3")))
+
+    assert job["state"] == "done"
+    lib = config.get_config().library / "Artist A"
+    assert [d.name for d in lib.iterdir()] == ["Album X"]
+    assert (lib / "Album X" / "01 - Song 1.mp3").is_file()
+    assert len(db.query("SELECT * FROM library_albums")) == 1
 
 
 async def test_archive_entry_without_file_downloads_again(

@@ -84,12 +84,15 @@ def build_paths(
     folder_override: str | None,
     existing: set[str],
     collision_policy: Literal["skip", "overwrite", "number"] = "skip",
+    existing_folder: str | None = None,
 ) -> dict[str, PathResult]:
     """Relative target paths for `tracks` (key -> PathResult).
 
     "number": picks a free "… (2).ext" name within the length limits.
     SINGLE: album_artist = first artist of the track; PLAYLIST: fixed layout,
     number = playlist_position.
+    existing_folder: folder of the album already in the library, relative to the root; used
+    exactly as it is (it may have a name dlad would not create). folder_override wins.
 
     Collisions are compared case-insensitively (after NFC), because the library
     may live on (or be copied to) Windows/macOS file systems. Two tracks of the
@@ -110,6 +113,7 @@ def build_paths(
             folder_override=folder_override,
             playlist_width=width,
             ext=ext,
+            existing_folder=existing_folder,
         )
         results[track.key] = _resolve(plan, ext, taken_existing, taken_batch, collision_policy)
     return results
@@ -175,6 +179,7 @@ class _Plan:
     shrink_order: list[str]  # fields to shorten, in this order
     shrink_labels: dict[str, str]  # field -> Polish problem text
     problems: list[str] = field(default_factory=list)
+    folder: str = ""  # existing folder put before the rendered name, never cleaned
 
 
 def _plan_for(
@@ -188,6 +193,7 @@ def _plan_for(
     folder_override: str | None,
     playlist_width: int,
     ext: str,
+    existing_folder: str | None = None,
 ) -> _Plan:
     problems: list[str] = []
     if layout is LayoutMode.ALBUM:
@@ -271,13 +277,18 @@ def _plan_for(
         labels[first] = labels[last] if first == last else "skrócono nazwę folderu wykonawcy"
         for f in middle:
             labels[f] = "skrócono nazwę folderu"
+    folder = existing_folder if existing_folder and not dirs else ""
+    if folder:
+        dir_part = ""
 
     cleaned: dict[str, str | int | None] = {}
     chars_changed = False
     for name, value in values.items():
         if isinstance(value, str):
             clean = _clean_value(value)
-            chars_changed |= clean != _normalize(value)
+            # With an existing folder, only the fields of the file name reach the path.
+            if not folder or f"%({name}" in file_part:
+                chars_changed |= clean != _normalize(value)
             cleaned[name] = clean
         else:
             cleaned[name] = value
@@ -285,7 +296,7 @@ def _plan_for(
         problems.append("zamieniono niedozwolone znaki")
 
     full = f"{dir_part}/{file_part}" if dir_part else file_part
-    return _Plan(full, cleaned, order, labels, problems)
+    return _Plan(full, cleaned, order, labels, problems, folder)
 
 
 def first_artist(artist: str) -> str:
@@ -427,6 +438,8 @@ def _render(plan: _Plan, values: dict[str, str | int | None], suffix: str, ext: 
         chars_changed |= not fixed and clean != _normalize(piece)
         parts.append(clean)
     parts[-1] += suffix + (f".{ext}" if ext else "")
+    if plan.folder:
+        parts = [*plan.folder.split("/"), *parts]
     return _Rendered(parts, chars_changed, reserved)
 
 

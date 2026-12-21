@@ -319,6 +319,24 @@ def test_move_to_other_allowed_root_and_collision(lib: config.Config, sine_files
     assert (extra / "A" / "C" / "02 - Hall.opus").is_file()
 
 
+def test_existing_album_folder_rules(lib: config.Config, sine_files) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    find = library.existing_album_folder
+    args = ("Nora Bright", "Two Rooms!", None)
+    default = "%(album_artist)s/%(album)s/%(track_number)02d - %(title)s"
+    assert find(*args, lib.library, default) == "nora bright/Two Rooms"
+    assert find("Nora Bright", "Other", None, lib.library, default) is None
+    assert find(*args, lib.folders[0], default) is None  # another root was chosen
+    # Templates that split an album into folders, or use none, keep their own layout.
+    per_disc = "%(album)s/CD%(disc_number)s/%(title)s"
+    assert find(*args, lib.library, per_disc) is None
+    assert find(*args, lib.library, "%(artist)s/%(title)s") is None
+    assert find(*args, lib.library, "%(title)s") is None
+    shutil.rmtree(folder)
+    assert find(*args, lib.library, default) is None
+
+
 # ---------------------------------------------------------------- refresh
 
 

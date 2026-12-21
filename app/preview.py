@@ -1496,6 +1496,9 @@ async def _compute_paths(ctx: _Ctx) -> None:
         "folder_override": p.folder_override,
         "existing": [],
         "collision_policy": ctx.collision_policy,
+        "existing_folder": await asyncio.to_thread(
+            existing_folder, p, ctx.options["target_root"], ctx.options["template"]
+        ),
     }
     helper = pool.get_pool()
     result = await helper.helper("naming.build_paths", payload)
@@ -1540,6 +1543,18 @@ def _find_duplicate(release: ReleaseMeta) -> dict | None:
     from app import library
 
     return library.find_duplicate(release.album_artist, release.album, release.mb_release_id)
+
+
+def existing_folder(p: Preview, target_root: str, template: str) -> str | None:
+    """Folder of the previewed album in the library (one rule for the preview and the job)."""
+    from app import library
+
+    if p.layout is not LayoutMode.ALBUM or p.release is None:
+        return None
+    r = p.release
+    return library.existing_album_folder(
+        r.album_artist, r.album, r.mb_release_id, target_root, template
+    )
 
 
 def _mb_finished(p: Preview) -> bool:

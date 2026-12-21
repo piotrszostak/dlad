@@ -299,6 +299,7 @@ def _build_paths(payload: dict) -> dict:
         folder_override=payload.get("folder_override"),
         existing=set(payload.get("existing") or []),
         collision_policy=payload.get("collision_policy", "skip"),
+        existing_folder=payload.get("existing_folder"),
     )
     return {"paths": models.to_dict(paths)}
 

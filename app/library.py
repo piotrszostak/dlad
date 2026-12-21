@@ -23,6 +23,7 @@ import contextlib
 import dataclasses
 import logging
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -469,6 +470,34 @@ def find_duplicate(album_artist: str, album: str, mb_release_id: str | None) -> 
         if _norm_artist(row["album_artist"]) == artist_key and _norm(row["album"]) == album_key:
             return result(row)
     return None
+
+
+# Fields that differ between tracks of one album: a folder built from them is not the album's.
+_TRACK_FIELD_RE = re.compile(r"%\((?:artist|title|track_number|disc_number)\b")
+
+
+def existing_album_folder(
+    album_artist: str,
+    album: str,
+    mb_release_id: str | None,
+    target_root: str | Path,
+    template: str,
+) -> str | None:
+    """Folder (relative to `target_root`) of this album when the library already has it.
+
+    New files join it even when a source spelled the title differently this time. None when
+    the folder is gone or in another root, or when the template has no single album folder.
+    """
+    dirs, slash, _name = template.rpartition("/")
+    if not slash or _TRACK_FIELD_RE.search(dirs):
+        return None
+    found = find_duplicate(album_artist, album, mb_release_id)
+    if found is None:
+        return None
+    folder, root = Path(found["folder_path"]), Path(target_root).resolve()
+    if folder == root or not folder.is_relative_to(root) or not folder.is_dir():
+        return None
+    return folder.relative_to(root).as_posix()
 
 
 # --------------------------------------------------------------------------- listing

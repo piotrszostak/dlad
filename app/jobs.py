@@ -1233,6 +1233,9 @@ class JobManager:
             "folder_override": p.folder_override,
             "existing": existing,
             "collision_policy": spec.collision_policy,
+            "existing_folder": await asyncio.to_thread(
+                preview.existing_folder, p, spec.target_root, spec.template
+            ),
         }
         result = await self._pool().helper("naming.build_paths", payload)
         if "error" in result:

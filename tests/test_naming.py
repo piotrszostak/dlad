@@ -72,6 +72,7 @@ def album_paths(
     existing: set[str] | None = None,
     policy: str = "skip",
     folder_override: str | None = None,
+    existing_folder: str | None = None,
     ext: str = "opus",
 ) -> dict[str, PathResult]:
     return naming.build_paths(
@@ -82,9 +83,31 @@ def album_paths(
         ext=ext,
         playlist_name=None,
         folder_override=folder_override,
+        existing_folder=existing_folder,
         existing=existing or set(),
         collision_policy=policy,  # type: ignore[arg-type]
     )
+
+
+def test_existing_folder_is_used_exactly() -> None:
+    rel = make_release([track("Airbag")], album="OK Computer: OKNOTOK")
+    folder = "Radiohead/OK Computer: OKNOTOK..."  # not a name dlad would create
+    result = album_paths(rel, existing_folder=folder)
+    path = next(iter(result.values()))
+    assert path.rel_path == f"{folder}/01 - Airbag.opus" and not path.problems
+    clash = album_paths(rel, existing_folder=folder, existing={path.rel_path})
+    assert next(iter(clash.values())).collision
+    # A folder typed by the user wins.
+    typed = album_paths(rel, existing_folder=folder, folder_override="A/B")
+    assert next(iter(typed.values())).rel_path == "A/B/01 - Airbag.opus"
+
+
+def test_existing_folder_counts_towards_the_length_limit() -> None:
+    folder = "A" * 80 + "/" + "B" * 80
+    result = album_paths(make_release([track("T" * 120)]), existing_folder=folder)
+    path = next(iter(result.values())).rel_path
+    assert path.startswith(folder + "/01 - T")
+    check_limits(path)
 
 
 def single_path(t: TrackMeta, *, existing: set[str] | None = None) -> PathResult:
