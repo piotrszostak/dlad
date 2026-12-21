@@ -1514,7 +1514,8 @@ def _video_album_track(ctx: _Ctx, merged: ReleaseMeta) -> list[TrackMeta]:
         listed = next((t for t in ctx.yt.tracks if t.track_number == official.track_number), None)
         found = next((t for t in merged.tracks if listed and t.key == listed.key), None)
     track = copy.deepcopy(found or official)
-    track.video_id, track.duration_s = official.video_id, official.duration_s
+    track.video_id = official.video_id
+    track.duration_s = official.duration_s or track.duration_s
     track.key = video.key if video is not None else official.key
     track.origin = AudioOrigin.OFFICIAL
     track.original_video_id = official.original_video_id
