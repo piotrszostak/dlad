@@ -1330,10 +1330,11 @@ class JobManager:
         if cover_failed:
             reasons.append("Nie udało się dołączyć okładki.")
 
+        full = preview.full_release(p)
         tagged: list[TrackMeta] = []
         for track in to_place:
             self._progress(job_id, track.key, "tag")
-            tags = tagging.basic_tags_for(track, p.release, p.layout)
+            tags = tagging.basic_tags_for(track, p.release, p.layout, full=full)
             try:
                 await asyncio.to_thread(tagging.write_tags, tmp_paths[track.key], tags, cover)
             except Exception as exc:

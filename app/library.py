@@ -907,6 +907,7 @@ _FIELD_LABELS = {
     "artist": "Wykonawca",
     "track": "Numer",
     "disc": "Płyta",
+    "total": "Utworów na płycie",
 }
 
 
@@ -1004,7 +1005,7 @@ async def _template() -> str:
 
 
 def _current_track_fields(tracks: list[Any]) -> dict[int, dict]:
-    """Title, artist, track and disc from each file's tags; unreadable files are left out."""
+    """Title, artist, numbers and total from each file's tags; unreadable files are left out."""
     out: dict[int, dict] = {}
     for lt in tracks:
         try:
@@ -1017,6 +1018,7 @@ def _current_track_fields(tracks: list[Any]) -> dict[int, dict]:
             "artist": t.get("artist"),
             "track": t.get("track_number"),
             "disc": t.get("disc_number"),
+            "total": t.get("total_tracks"),
         }
     return out
 
@@ -1091,6 +1093,18 @@ async def _plan_refresh(album_id: int) -> dict:
                 )
                 if (old or None) != (new or None)
             ]
+            # Files from before 2026-12-21 have the total of the whole album.
+            if release.total_discs > 1 and lt["id"] in on_disk:
+                total = tagging.disc_track_total(release, meta.disc_number)
+                if cur["total"] != total:
+                    changes.append(
+                        {
+                            "field": "total",
+                            "label": _FIELD_LABELS["total"],
+                            "old": cur["total"],
+                            "new": total,
+                        }
+                    )
             planned.append(
                 {
                     "id": lt["id"],

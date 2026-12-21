@@ -415,6 +415,25 @@ def test_refresh_diff_sees_tags_changed_by_another_program(lib: config.Config, s
     assert [(c["field"], c["old"], c["new"]) for c in changes] == [("title", "Wrong title", "Hall")]
 
 
+def test_refresh_diff_shows_old_album_wide_track_total(lib: config.Config, sine_files):
+    _folder, album_id = _with_release(lib.library, sine_files)
+    client = api_client()
+    assert client.post(f"/api/library/{album_id}/refresh/apply").status_code == 200
+    hall = lib.library / "Nora Bright" / "Two Rooms" / "1-02 - Hall.opus"
+    audio = mutagen.File(hall)
+    audio["tracktotal"] = "6"  # the whole album, as written before 2026-12-21
+    audio.save()
+
+    diff = client.post(f"/api/library/{album_id}/refresh").json()
+
+    by_name = {t["old_name"]: t for t in diff["tracks"]}
+    changes = by_name["Nora Bright/Two Rooms/1-02 - Hall.opus"]["changes"]
+    assert [(c["label"], c["old"], c["new"]) for c in changes] == [("Utworów na płycie", 6, 3)]
+    assert client.post(f"/api/library/{album_id}/refresh/apply").status_code == 200
+    assert tagging.read_tags(hall)["total_tracks"] == 3
+    assert not client.post(f"/api/library/{album_id}/refresh").json()["has_changes"]
+
+
 def test_refresh_without_mb_id_and_no_match(lib: config.Config, sine_files, monkeypatch) -> None:
     folder = _two_rooms(lib.library, sine_files)
     _scan()

@@ -360,6 +360,23 @@ def _release_from_summary(d: dict | None) -> ReleaseMeta | None:
     )
 
 
+def full_release(p: Preview) -> ReleaseMeta | None:
+    """Source release that numbered a multi-disc album, with all its tracks.
+
+    p.release may hold fewer: one pasted track, or tracks missing from YouTube Music.
+    """
+    if p.release is None or p.release.total_discs <= 1:
+        return None
+    order = [Source.DEEZER]
+    if p.match.chosen is Source.MUSICBRAINZ:
+        order.insert(0, Source.MUSICBRAINZ)
+    for source in order:
+        rel = _release_from_summary(p.sources.get(source))
+        if rel is not None and rel.total_discs == p.release.total_discs:
+            return rel
+    return None
+
+
 def _user_summary(ctx: _Ctx) -> dict:
     out: dict[str, Any] = {}
     if ctx.release_patch:

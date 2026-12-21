@@ -75,8 +75,25 @@ def first_artist(artist: str) -> str:
 # ---------------------------------------------------------------- basic_tags_for
 
 
-def basic_tags_for(track: TrackMeta, release: ReleaseMeta | None, layout: LayoutMode) -> BasicTags:
-    """Build the tag set for a track (layout rules: SINGLE, PLAYLIST, compilations)."""
+def disc_track_total(release: ReleaseMeta, disc: int | None) -> int | None:
+    """Tracks on one disc, None when the release does not list all its tracks."""
+    if disc is None or len(release.tracks) < release.total_tracks:
+        return None
+    return sum(t.disc_number == disc for t in release.tracks) or None
+
+
+def basic_tags_for(
+    track: TrackMeta,
+    release: ReleaseMeta | None,
+    layout: LayoutMode,
+    *,
+    full: ReleaseMeta | None = None,
+) -> BasicTags:
+    """Build the tag set for a track (layout rules: SINGLE, PLAYLIST, compilations).
+
+    On a multi-disc album the track total is that of the disc (user decision 2026-12-21),
+    counted in `full` when `release` may lack some tracks of the album.
+    """
     if layout is LayoutMode.SINGLE:
         return BasicTags(
             title=track.title,
@@ -110,7 +127,9 @@ def basic_tags_for(track: TrackMeta, release: ReleaseMeta | None, layout: Layout
         album=rel.album,
         album_artist=VARIOUS_ARTISTS if rel.compilation else first_artist(rel.album_artist),
         track_number=track.track_number,
-        total_tracks=rel.total_tracks or None,
+        total_tracks=disc_track_total(full or rel, track.disc_number)
+        if multi_disc
+        else rel.total_tracks or None,
         disc_number=track.disc_number if multi_disc else None,
         total_discs=rel.total_discs if multi_disc else None,
         release_year=rel.release_year,

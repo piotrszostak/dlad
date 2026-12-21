@@ -214,6 +214,28 @@ def test_basic_tags_album_multi_disc_and_compilation() -> None:
     assert tags.album_artist == VARIOUS_ARTISTS and tags.compilation
 
 
+def _two_discs(first: int, second: int, **kw: object) -> ReleaseMeta:
+    tracks = [_track(key=f"a{i}", track_number=i, disc_number=1) for i in range(1, first + 1)]
+    tracks += [_track(key=f"b{i}", track_number=i, disc_number=2) for i in range(1, second + 1)]
+    return _release(**{"total_discs": 2, "total_tracks": first + second, "tracks": tracks, **kw})
+
+
+def test_basic_tags_multi_disc_counts_tracks_of_the_disc() -> None:
+    rel = _two_discs(3, 5)
+    one = tagging.basic_tags_for(_track(disc_number=1), rel, LayoutMode.ALBUM)
+    two = tagging.basic_tags_for(_track(disc_number=2), rel, LayoutMode.ALBUM)
+    assert (one.total_tracks, two.total_tracks) == (3, 5)
+
+
+def test_basic_tags_multi_disc_counts_from_the_full_release() -> None:
+    partial = _two_discs(3, 5, tracks=[_track(disc_number=2)])
+    track = _track(disc_number=2)
+    full = tagging.basic_tags_for(track, partial, LayoutMode.ALBUM, full=_two_discs(3, 5))
+    assert full.total_tracks == 5
+    # Without a complete list the count is unknown: no number is better than a wrong one.
+    assert tagging.basic_tags_for(track, partial, LayoutMode.ALBUM).total_tracks is None
+
+
 def test_basic_tags_playlist_uses_track_release() -> None:
     real = _release(album="Prawdziwy album", album_artist="X")
     tags = tagging.basic_tags_for(

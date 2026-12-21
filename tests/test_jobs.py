@@ -324,6 +324,31 @@ async def test_job_without_library_album_has_no_album_id(
     assert jobs.JobManager().get_job(queued)["album_id"] is None
 
 
+async def test_multi_disc_track_total_is_that_of_the_disc(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    """One pasted track of a 2-disc album (3 + 2 tracks): the total comes from the source."""
+    p = await make_preview(1)
+    assert p.release is not None
+    for t in (*p.tracks, *p.release.tracks):
+        t.disc_number = 2
+    p.release.total_tracks, p.release.total_discs = 5, 2
+    numbers = [(1, 1), (1, 2), (1, 3), (2, 1), (2, 2)]
+    p.sources[Source.DEEZER] = {
+        "album": "Album X",
+        "total_tracks": 5,
+        "total_discs": 2,
+        "tracks": [{"disc_number": d, "track_number": n} for d, n in numbers],
+    }
+    preview.store_preview(p)
+    job = await wait_job(manager, await manager.submit(make_spec(p)))
+    assert job["state"] == "done"
+    [path] = (config.get_config().library / "Artist A" / "Album X").glob("*.opus")
+    tags = tagging.read_tags(path)
+    assert (tags["track_number"], tags["total_tracks"]) == (1, 2)
+    assert (tags["disc_number"], tags["total_discs"]) == (2, 2)
+
+
 async def test_files_have_only_basic_tags_and_cover(
     manager: jobs.JobManager, fake_pool: FakePool
 ) -> None:
