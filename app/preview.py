@@ -29,7 +29,8 @@ How a preview is built (T14):
 - Playlist: one flat extraction -> layout PLAYLIST; then ytmusic.track_release for every
   track (at most TRACK_RELEASE_PARALLEL at once) sets track.release. No Deezer/MusicBrainz.
 - Single video: one full extraction -> first preview (layout SINGLE, audio from the video),
-  then ytmusic.find_official. A confident match with a known album switches to layout ALBUM
+  then ytmusic.pasted_official (the video already is album audio: kept as it is), else
+  ytmusic.find_official. A confident match with a known album switches to layout ALBUM
   with that one track (Deezer and MusicBrainz then run like for an album); a confident match
   without an album stays SINGLE with the official audio; an uncertain match keeps the video
   and opens an "audio_match" issue; nothing found keeps the video (SINGLE).
@@ -767,10 +768,13 @@ async def _stage_video(ctx: _Ctx) -> None:
     if chapters:
         return
 
-    (track, release, match), segments = await asyncio.gather(
-        ytmusic.find_official(artist, title, duration, original_title=str(info.get("title") or "")),
-        lookup,
-    )
+    found = await ytmusic.pasted_official(video_id)
+    if found is None:
+        found = await ytmusic.find_official(
+            artist, title, duration, original_title=str(info.get("title") or "")
+        )
+    track, release, match = found
+    segments = await lookup
     async with ctx.lock:
         _store_segments(ctx, segments)
         p.match = match

@@ -520,6 +520,35 @@ async def find_official(
     return track, release, _result("confident" if best.confident else "uncertain", reasons)
 
 
+async def pasted_official(
+    video_id: str,
+) -> tuple[TrackMeta, ReleaseMeta | None, MatchResult] | None:
+    """The pasted video itself when it already is album audio, None for any other video.
+
+    Such a track is kept (user decision 2026-12-21): the search could pick another release
+    of the recording, and the album would then download the track a second time.
+    `videoType` and `album` of a watch playlist track checked on real data 2026-12-21.
+    """
+    try:
+        watch = await _call("get_watch_playlist", "metadata", videoId=video_id, limit=1)
+    except YTMusicError as exc:
+        log.info("Watch data of %s unavailable: %s", video_id, exc)
+        return None
+    raw = next((t for t in (watch or {}).get("tracks") or [] if t.get("videoId") == video_id), None)
+    if raw is None or raw.get("videoType") != ALBUM_AUDIO_VIDEO_TYPE:
+        return None
+    track = _track_from_result(raw)
+    track.duration_s = _parse_length(raw.get("length"))
+    album_id = (raw.get("album") or {}).get("id")
+    release = await _album_by_id(album_id) if album_id else None
+    if release is not None:
+        in_album = _find_in_album(release, [video_id], track.title, track.duration_s)
+        if in_album is not None:
+            track.track_number = in_album.track_number
+    reasons = ["Wklejony utwór to oficjalne audio z YouTube Music."]
+    return track, release, _result("confident", reasons)
+
+
 # ------------------------------------------------------------------ track release
 
 

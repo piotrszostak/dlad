@@ -304,6 +304,36 @@ def test_search_is_cached(fake: FakeYTMusic) -> None:
     assert fake.calls.count(("search_songs", "Eminem Walk On Water")) == 1
 
 
+# ------------------------------------------------------------------ pasted_official
+
+
+def test_pasted_official_audio_is_kept_with_its_album(fake: FakeYTMusic) -> None:
+    found = run(ytmusic.pasted_official("JrIoKNaM-8w"))
+    assert found is not None
+    track, rel, match = found
+    assert (track.video_id, track.track_number) == ("JrIoKNaM-8w", 2)
+    assert track.origin is AudioOrigin.OFFICIAL and track.artist.startswith("Eminem")
+    assert rel is not None and rel.album == "Revival" and len(rel.tracks) == 19
+    assert match.status == "confident"
+    assert not any(method.startswith("search") for method, _arg in fake.calls)
+
+
+def test_pasted_official_audio_is_kept_without_album_data(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(browseId: str) -> dict:  # noqa: N803 (ytmusicapi name)
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(fake, "get_album", broken)
+    found = run(ytmusic.pasted_official("JrIoKNaM-8w"))
+    assert found is not None and found[0].video_id == "JrIoKNaM-8w" and found[1] is None
+
+
+def test_pasted_music_video_is_not_official_audio(fake: FakeYTMusic) -> None:
+    assert run(ytmusic.pasted_official("vabnZ9-ex7o")) is None
+    assert run(ytmusic.pasted_official("xxxxxxxxxxx")) is None
+
+
 # ------------------------------------------------------------------ track_release
 
 

@@ -117,6 +117,7 @@ class World:
         self.fetched: dict[str, ReleaseMeta] = {}
         self.official: tuple[TrackMeta | None, ReleaseMeta | None, MatchResult] | None = None
         self.track_releases: dict[str, ReleaseMeta | None] = {}
+        self.pasted_official: dict[str, tuple[TrackMeta, ReleaseMeta | None, MatchResult]] = {}
         # Album tracks that are videos: title -> find_official result (default: confident).
         self.album_official: dict[str, tuple[TrackMeta | None, ReleaseMeta | None, MatchResult]]
         self.album_official = {}
@@ -187,6 +188,10 @@ def world(database: Any, monkeypatch: pytest.MonkeyPatch) -> World:
     async def track_release(video_id: str) -> ReleaseMeta | None:
         return copy.deepcopy(w.track_releases.get(video_id))
 
+    async def pasted_official(video_id: str) -> Any:
+        return copy.deepcopy(w.pasted_official.get(video_id))
+
+    monkeypatch.setattr(ytmusic, "pasted_official", pasted_official)
     monkeypatch.setattr(ytmusic, "album", album)
     monkeypatch.setattr(ytmusic, "find_official", find_official)
     monkeypatch.setattr(ytmusic, "track_release", track_release)
@@ -995,6 +1000,20 @@ async def test_video_with_official_audio_in_album(world: World) -> None:
     assert p.paths["AAAAAAAAAAA"].rel_path.startswith("Radiohead/Single/")
     p = await pv.patch_preview(p.id, {"track_version": {"AAAAAAAAAAA": "official"}})
     assert p.layout is LayoutMode.ALBUM
+
+
+async def test_pasted_official_audio_is_not_replaced(world: World) -> None:
+    """Nick Drake "Introduction": the search would pick another release of the recording."""
+    world.pool.results["extract_full"] = _video_info()
+    world.official = _official()
+    own = _official()
+    own[0].video_id = own[1].tracks[0].video_id = "AAAAAAAAAAA"
+    world.pasted_official["AAAAAAAAAAA"] = own
+    p = await settled(VIDEO_URL)
+    t = p.tracks[0]
+    assert p.layout is LayoutMode.ALBUM and t.track_number == 1
+    assert (t.video_id, t.original_video_id) == ("AAAAAAAAAAA", None)
+    assert t.origin is AudioOrigin.OFFICIAL and world.official_calls == []
 
 
 async def test_video_uncertain_official_audio(world: World) -> None:
