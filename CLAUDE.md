@@ -94,6 +94,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Serwer z atrapą źródła (skrypt podmieniający np. `deezer.find_best` i wołający `uvicorn.run`): kod w `if __name__ == "__main__":`, bo pula procesów startuje przez spawn i bez tego proces pomocniczy pada (`build_paths failed: helper crashed`).
 - Bramka uruchamia `.venv/bin/…` ścieżką względną, a worktree nie ma `.venv`: na czas commitu dowiązanie `.venv` do głównej kopii, po commicie usuń.
 - `tests/test_paths.py::test_free_space` porównuje wolne miejsce dwa razy z rzędu: gdy podagenci równolegle zapisują na dysk, bramka potrafi paść na nim przypadkiem; ponów commit, zanim zaczniesz szukać błędu.
+- Zanik sieci w teście: serwer z `HTTPS_PROXY` na własne małe proxy, które wyłączasz w trakcie. Działa na yt-dlp i ytmusicapi; `app/fetch.py` pomija proxy (`trust_env=False`).
 - Próba kontenera: `podman compose -p dlad -f packaging/compose.yaml` ze zmiennymi ustawionymi ręcznie (`PUID=0`, `DLAD_*` w folderze tymczasowym), nie `dlad install` (dotyka `~/.local/bin` i konfiguracji). Podman bez roota losuje przy każdym starcie sieć, do której przekazuje opublikowany port: zmianę sieci sprawdzaj kilkoma restartami (`--force-recreate`). Po próbie usuń własne obrazy (`podman rmi`), nie `podman image prune`.
 - Nagranie od użytkownika (`.webm`, bez dźwięku): klatki co 2 s z czasem (`ffmpeg … fps=1/2,drawtext`) zebrane w arkusze `tile=5x2`, wtedy 2 minuty to 6 obrazów.
 
