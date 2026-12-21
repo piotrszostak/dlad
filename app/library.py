@@ -437,6 +437,17 @@ def folder_suggestions(q: str, limit: int = 20) -> list[dict]:
     return out[: max(0, limit)]
 
 
+def _duplicate_info(row: Any) -> dict:
+    return {
+        "id": row["id"],
+        "folder_path": row["folder_path"],
+        "formats": db.loads(row["formats"], []),
+        "album_artist": row["album_artist"],
+        "album": row["album"],
+        "origin": row["origin"],
+    }
+
+
 def find_duplicate(album_artist: str, album: str, mb_release_id: str | None) -> dict | None:
     """Album already in the library: same MusicBrainz release, else same artist and title
     (case/accent/punctuation-insensitive, "The X" == "X"). Albums (layout ALBUM) only.
@@ -450,26 +461,29 @@ def find_duplicate(album_artist: str, album: str, mb_release_id: str | None) -> 
         "FROM library_albums WHERE layout = 'album' ORDER BY id"
     )
 
-    def result(row: Any) -> dict:
-        return {
-            "id": row["id"],
-            "folder_path": row["folder_path"],
-            "formats": db.loads(row["formats"], []),
-            "album_artist": row["album_artist"],
-            "album": row["album"],
-            "origin": row["origin"],
-        }
-
     if mb_release_id:
         for row in rows:
             if row["mb_release_id"] == mb_release_id:
-                return result(row)
+                return _duplicate_info(row)
     if not artist_key or not album_key:
         return None
     for row in rows:
         if _norm_artist(row["album_artist"]) == artist_key and _norm(row["album"]) == album_key:
-            return result(row)
+            return _duplicate_info(row)
     return None
+
+
+def find_chapter_album(video_id: str | None) -> dict | None:
+    """Album cut from this one video (a track per chapter); result as in find_duplicate."""
+    if not video_id:
+        return None
+    rows = db.query(
+        "SELECT id, folder_path, album_artist, album, formats, origin FROM library_albums "
+        "WHERE layout = 'album' AND id IN (SELECT album_id FROM library_tracks "
+        "WHERE video_id = ? AND chapter_index >= 0) ORDER BY id LIMIT 1",
+        (video_id,),
+    )
+    return _duplicate_info(rows[0]) if rows else None
 
 
 # Fields that differ between tracks of one album: a folder built from them is not the album's.

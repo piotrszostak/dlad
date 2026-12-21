@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app import fetch, paths, settings
+from app import db, fetch, paths, settings
 from app import preview as pv
 from app.models import AudioOrigin, LayoutMode, Source
 from app.worker import download
@@ -334,6 +334,30 @@ async def test_preview_chapter_album(world: World, segments: list) -> None:  # n
     assert p.tracks[2].selected is False
     p = await pv.set_sponsorblock(p.id, True)
     assert p.tracks[0].sponsorblock_cut_s == 20.0
+
+
+async def test_same_chapter_video_warns_after_names_were_corrected(
+    world: World,  # noqa: F811
+    segments: list,
+) -> None:
+    """Names corrected before the first download: the link pasted again has the names from the
+    video title, but the album in the library is still recognised by the video."""
+    world.pool.results["extract_full"] = _chapter_video()
+    world.deezer_found = False
+    assert "duplicate" not in [i.kind for i in (await settled(VIDEO_URL)).issues]
+    album_id = db.execute(
+        "INSERT INTO library_albums (folder_path, layout, album_artist, album, formats, origin) "
+        "VALUES ('/music/Own/Names', 'album', 'Own', 'Names', '[\"opus\"]', 'dlad')"
+    )
+    db.execute(
+        "INSERT INTO library_tracks (album_id, path, format, title, video_id, chapter_index) "
+        "VALUES (?, '/music/Own/Names/01.opus', 'opus', 'Airbag', ?, 1)",
+        (album_id, VIDEO_ID),
+    )
+    p = await settled(VIDEO_URL)
+    found = [i.message for i in p.issues if i.kind == "duplicate"]
+    assert found == ["Ten album jest już w bibliotece: /music/Own/Names."]
+    assert p.auto_ready is False
 
 
 async def test_preview_plain_video_gets_cut(world: World, segments: list) -> None:  # noqa: F811

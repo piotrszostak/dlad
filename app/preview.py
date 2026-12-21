@@ -216,7 +216,11 @@ _ctxs: dict[str, _Ctx] = {}
 
 def _default_options() -> dict:
     try:
-        opts = settings_mod.resolve_job_options(None)
+        # The same preset and format as in a job started from the UI (download.js).
+        opts = settings_mod.resolve_job_options(
+            settings_mod.FALLBACK_PRESET,
+            {"format": settings_mod.get_settings()["default_format"]},
+        )
     except Exception:  # broken settings must not break the preview
         log.exception("Resolving default job options failed")
         s = settings_mod.DEFAULT_SETTINGS
@@ -1548,11 +1552,22 @@ def _existing_files(target_root: str, folders: list[str]) -> list[str]:
     return found
 
 
-def _find_duplicate(release: ReleaseMeta) -> dict | None:
-    """Album already in the library; one rule for the preview and the library (T20)."""
+def _find_duplicate(p: Preview) -> dict | None:
+    """Album already in the library; one rule for the preview and the library (T20).
+
+    An album cut from one video is also recognised by the video: its names come only from the
+    video title, so names corrected before the first download would hide it.
+    """
     from app import library
 
-    return library.find_duplicate(release.album_artist, release.album, release.mb_release_id)
+    r = p.release
+    assert r is not None
+    found = library.find_duplicate(r.album_artist, r.album, r.mb_release_id)
+    if found is None:
+        chapter = next((t for t in p.tracks if t.origin is AudioOrigin.CHAPTER), None)
+        if chapter is not None:
+            found = library.find_chapter_album(chapter.video_id)
+    return found
 
 
 def existing_folder(p: Preview, target_root: str, template: str) -> str | None:
@@ -1762,7 +1777,7 @@ async def _refresh(ctx: _Ctx, *, with_paths: bool = True) -> None:
     if with_paths or not p.paths:
         await _compute_paths(ctx)
     if p.layout is LayoutMode.ALBUM and p.release is not None and not ctx.allow_duplicate:
-        ctx.duplicate = await asyncio.to_thread(_find_duplicate, p.release)
+        ctx.duplicate = await asyncio.to_thread(_find_duplicate, p)
     else:
         ctx.duplicate = None
     p.issues = _issues(ctx)

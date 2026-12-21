@@ -448,6 +448,19 @@ async def test_collision_issue_and_actions(world: World, app_env: Any) -> None:
     assert p.paths[key].rel_path.endswith("01 - Airbag.mp3") and not p.paths[key].collision
 
 
+async def test_new_preview_uses_default_format_from_settings(world: World, app_env: Any) -> None:
+    """Names and "file exists" follow the format the job will use, not the preset's opus."""
+    settings.update_settings({"default_format": "m4a", "default_preset": "album-mp3-car"})
+    folder = app_env.library / "Radiohead" / "OK Computer"
+    folder.mkdir(parents=True)
+    (folder / "01 - Airbag.m4a").write_bytes(b"x")
+    p = await settled()
+    paths = [p.paths[t.key] for t in p.tracks]
+    assert paths[0].rel_path == "Radiohead/OK Computer/01 - Airbag.m4a"
+    assert paths[0].collision
+    assert not paths[1].collision
+
+
 async def test_duplicate_issue(world: World) -> None:
     db.execute(
         "INSERT INTO library_albums (folder_path, layout, album_artist, album, origin, formats) "
