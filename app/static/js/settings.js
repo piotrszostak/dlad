@@ -165,9 +165,12 @@ function downloadCard() {
     if (!(await save({ default_format: v }))) fmt.set(state.settings.default_format);
   }, { label: 'Domyślny format' });
   const tpl = templatePicker(s.template, (v) => { if (v !== state.settings.template) save({ template: v }); });
+  const discs = ui.buttonRow([{ value: 'single', label: 'Jednopłytowe' }, { value: 'multi', label: 'Wielopłytowe' }], s.release_discs,
+    async (v) => { if (!(await save({ release_discs: v }))) discs.set(state.settings.release_discs); }, { label: 'Preferowane wydanie' });
   return card({ title: 'Pobieranie', iconName: 'download' },
     row('Domyślny format', fmt.el, 'opus i m4a bez ponownej konwersji, mp3 najbardziej zgodny'),
-    row('Szablon nazwy', tpl, 'Podgląd na przykładowym albumie. Rozszerzenie dochodzi samo.'));
+    row('Szablon nazwy', tpl, 'Podgląd na przykładowym albumie. Rozszerzenie dochodzi samo.'),
+    row('Preferowane wydanie', discs.el, 'Ten sam album bywa wydany na jednej płycie i na kilku, np. na podwójnym winylu. Przy tej samej liczbie utworów aplikacja wybierze wydanie wskazane tutaj. Jednopłytowe daje nazwy „01 - Tytuł”, wielopłytowe „1-01 - Tytuł”. Gdy Deezer dzieli album na płyty, zawsze pierwszeństwo ma wielopłytowe. Zmiana działa od następnego wklejonego linku.'));
 }
 
 function coversCard() {

@@ -56,6 +56,7 @@ def test_stored_sponsorblock_choice_survives_new_default(database) -> None:
         {"cover_sources_order": ["deezer", "nope"]},
         {"sponsorblock_categories": ["sponsor", "sponsor"]},
         {"collision_policy": "delete"},
+        {"release_discs": "vinyl"},
         {"default_preset": "missing"},
     ],
 )

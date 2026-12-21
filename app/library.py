@@ -934,7 +934,10 @@ async def _release_for(row: Any, tracks: list[Any]) -> ReleaseMeta:
     try:
         if row["mb_release_id"]:
             return await musicbrainz.fetch_release(row["mb_release_id"])
-        match, release = await musicbrainz.match_release(_reference_release(row, tracks))
+        reference = _reference_release(row, tracks)
+        match, release = await musicbrainz.match_release(
+            reference, prefer_multi_disc=reference.total_discs > 1
+        )
     except fetch.FetchError as exc:
         raise LibraryError("network", f"MusicBrainz nie odpowiada: {exc}", 502) from exc
     if match.status != "confident" or release is None or not release.mb_release_id:

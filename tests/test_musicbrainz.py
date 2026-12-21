@@ -213,6 +213,47 @@ def test_year_is_the_first_release_of_the_album(first: str | None, year: int) ->
     assert mb.release_from_json(data).release_year == year
 
 
+def _kid_a(rid: str, date: str, discs: list[int]) -> dict:
+    numbers = iter(range(1, sum(discs) + 1))
+    return {
+        "id": rid,
+        "title": "Kid A",
+        "date": date,
+        "score": 100,
+        "track-count": sum(discs),
+        "artist-credit": [{"name": "Radiohead", "artist": {"id": "a", "name": "Radiohead"}}],
+        "release-group": {"id": "g", "first-release-date": "2000-10-02"},
+        "media": [
+            {
+                "position": d,
+                "track-count": count,
+                "tracks": [
+                    {"position": i, "title": f"T{next(numbers)}", "length": 200000}
+                    for i in range(1, count + 1)
+                ],
+            }
+            for d, count in enumerate(discs, start=1)
+        ],
+    }
+
+
+@pytest.mark.parametrize(("multi", "discs"), [(False, 1), (True, 2)])
+async def test_equal_editions_differ_only_in_discs(monkeypatch, multi: bool, discs: int) -> None:
+    # Kid A: the double vinyl even has the "right" year, the one-disc edition is a reissue.
+    vinyl = _kid_a("fbf7f1b6-427f-4035-be1d-1b88064d8a62", "2000-08-03", [2, 2])
+    digital = _kid_a("94ccfe26-223a-4591-8aaa-e985c146e4f2", "2007-09-25", [4])
+
+    async def get_json(url: str, **kw: Any) -> dict:
+        found = [r for r in (vinyl, digital) if url.endswith(r["id"])]
+        return found[0] if found else {"releases": [vinyl, digital]}
+
+    monkeypatch.setattr(mb.fetch, "get_json", get_json)
+    ref = make_ref("Kid A", "Radiohead", [200.0] * 4, year=2000)
+    match, release = await mb.match_release(ref, prefer_multi_disc=multi)
+    assert match.status == "confident" and release is not None
+    assert release.total_discs == discs and release.release_year == 2000
+
+
 async def test_deluxe_found_through_release_group(fake) -> None:
     f = fake("search_northern.json")
     ref = make_ref("Northern Lights (Deluxe Edition)", "Aurora Vale", [*STD_LEN_S, 198, 221, 240])

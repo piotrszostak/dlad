@@ -999,13 +999,23 @@ async def _enrich_musicbrainz(ctx: _Ctx) -> None:
         _spawn(ctx, _more_covers(ctx))
 
 
+def _prefer_multi_disc(deezer_release: ReleaseMeta | None) -> bool:
+    """Which of otherwise equal MusicBrainz editions to take (user decision 2026-12-21)."""
+    if deezer_release is not None and deezer_release.total_discs > 1:
+        return True
+    return settings_mod.get_settings()["release_discs"] == "multi"
+
+
 async def _match_musicbrainz(ctx: _Ctx) -> None:
     p = ctx.preview
     async with ctx.lock:
         reference, fallback = _mb_reference(ctx)
         reference = copy.deepcopy(reference)
     try:
-        match, release = await musicbrainz.match_release(reference, fallback_source=fallback)
+        prefer_multi = await asyncio.to_thread(_prefer_multi_disc, ctx.deezer)
+        match, release = await musicbrainz.match_release(
+            reference, fallback_source=fallback, prefer_multi_disc=prefer_multi
+        )
         state: Literal["ok", "empty", "error"] = "empty" if match.status == "not_found" else "ok"
     except (fetch.FetchError, musicbrainz.BudgetExceeded, ValueError) as exc:
         message = getattr(exc, "message_pl", None) or "MusicBrainz nie odpowiedział."

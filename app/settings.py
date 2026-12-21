@@ -60,6 +60,7 @@ DEFAULT_SETTINGS: dict = {
     "queue_autostart": True,
     "download_immediately": False,
     "collision_policy": "skip",
+    "release_discs": "single",  # among equal MusicBrainz editions: "single" or "multi"
 }
 
 BUILTIN_PRESETS: list[dict] = [
@@ -89,6 +90,7 @@ BUILTIN_PRESETS: list[dict] = [
     },
 ]
 
+RELEASE_DISCS = ("single", "multi")
 COLLISION_POLICIES = ("skip", "overwrite", "number")
 FALLBACK_PRESET = "album-opus"
 MAX_TEMPLATE_LEN = 500
@@ -191,6 +193,8 @@ def _validate_setting(key: str, value: Any) -> Any:
             return _int_in(key, value, 0, 50)
         case "collision_policy":
             return _choice(key, value, COLLISION_POLICIES)
+        case "release_discs":
+            return _choice(key, value, RELEASE_DISCS)
     raise ValueError(f"Nieznane ustawienie „{key}”.")
 
 

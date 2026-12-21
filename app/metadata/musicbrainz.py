@@ -333,6 +333,7 @@ async def match_release(
     *,
     fallback_source: Source = Source.YTMUSIC,
     budget: RequestBudget | None = None,
+    prefer_multi_disc: bool = False,
 ) -> tuple[MatchResult, ReleaseMeta | None]:
     """Find the release matching `reference` (from YT Music / Deezer).
 
@@ -340,6 +341,8 @@ async def match_release(
     Returns (match, release as ReleaseMeta when confident or best candidate, else None).
     MatchResult.chosen is MUSICBRAINZ only when status == "confident"; otherwise it is
     `fallback_source` (the source `reference` came from). FetchError propagates.
+    Editions with the same track count: one disc wins, or several with prefer_multi_disc
+    (a double vinyl of a one-disc album would give names like "1-01 - ...").
     """
     budget = budget or RequestBudget()
     if not reference.album.strip() or not reference.album_artist.strip():
@@ -372,10 +375,11 @@ async def match_release(
             None,
         )
 
-    # Exact track count first, then by search score (stable sort keeps API order on ties).
-    def rank(s: _Summary) -> tuple[int, int, int]:
+    # Exact track count first, then the disc split, then by search score (stable sort keeps API order on ties).
+    def rank(s: _Summary) -> tuple[int, bool, int, int]:
         return (
             abs(s.track_count - reference.total_tracks),
+            (s.disc_count > 1) != prefer_multi_disc,
             len(s.differences),
             -s.score,
         )

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from app import config, cover_sources, db, events, fetch, library
+from app import config, cover_sources, db, events, fetch, library, settings
 from app import preview as pv
 from app.metadata import deezer, musicbrainz, ytmusic
 from app.models import (
@@ -153,8 +153,11 @@ def world(database: Any, monkeypatch: pytest.MonkeyPatch) -> World:
     async def get_album(album_id: str) -> ReleaseMeta:
         return deezer_album()
 
-    async def match_release(reference: ReleaseMeta, *, fallback_source: Source) -> Any:
+    async def match_release(
+        reference: ReleaseMeta, *, fallback_source: Source, prefer_multi_disc: bool
+    ) -> Any:
         w.mb_references.append(copy.deepcopy(reference))
+        w.prefer_multi_disc = prefer_multi_disc
         if isinstance(w.mb, Exception):
             raise w.mb
         return copy.deepcopy(w.mb)
@@ -459,6 +462,24 @@ async def test_duplicate_issue(world: World) -> None:
     assert p.auto_ready is False
     p = await pv.patch_preview(p.id, {"issue": {"id": "duplicate", "action": "download"}})
     assert p.auto_ready is True
+
+
+async def test_multi_disc_editions_only_when_asked_for(world: World) -> None:
+    await settled()
+    assert world.prefer_multi_disc is (deezer_album().total_discs > 1)
+    settings.update_settings({"release_discs": "multi"})
+    await settled()
+    assert world.prefer_multi_disc is True
+
+
+async def test_deezer_split_into_discs_prefers_multi_disc(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for discs, expected in ((1, False), (2, True)):
+        release = deezer_album()
+        release.total_discs = discs
+        assert pv._prefer_multi_disc(release) is expected
+    assert pv._prefer_multi_disc(None) is False
 
 
 async def test_album_in_library_keeps_its_folder(world: World) -> None:
