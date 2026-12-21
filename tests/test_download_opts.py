@@ -115,6 +115,24 @@ def test_rate_limit_cookies_and_retry_backoff(tmp_dir: Path) -> None:
     assert [sleep(n) for n in range(8)] == [1, 2, 4, 8, 16, 32, 60, 60]
 
 
+@pytest.mark.parametrize("kind", ["http", "fragment", "extractor"])
+def test_retry_pause_is_called_by_ytdlp(
+    tmp_dir: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """yt-dlp calls the pause function itself (`sleep_func(n=…)`): use its code, not ours."""
+    from yt_dlp.utils import RetryManager
+    from yt_dlp.utils import _utils as ytdlp_utils
+
+    slept: list[float] = []
+    monkeypatch.setattr(ytdlp_utils.time, "sleep", slept.append)
+    sleep = download.build_ydl_opts(_payload(tmp_dir))["retry_sleep_functions"][kind]
+    for count in (1, 2, 3):
+        RetryManager.report_retry(
+            "connection lost", count, 5, sleep_func=sleep, info=str, warn=str, error=str
+        )
+    assert slept == [1, 2, 4]
+
+
 def test_unknown_format_rejected(tmp_dir: Path) -> None:
     with pytest.raises(download.YtdlpError):
         download.build_ydl_opts(_payload(tmp_dir, "flac"))

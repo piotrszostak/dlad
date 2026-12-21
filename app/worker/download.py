@@ -172,6 +172,8 @@ _ERROR_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "name or service not known",
             "temporary failure in name resolution",
             "network is unreachable",
+            "no route to host",
+            "unable to connect to proxy",
             "incompleteread",
             "transporterror",
             "ssl:",
@@ -200,9 +202,13 @@ def classify_error(message: str, *, warnings: tuple[str, ...] | list[str] = ()) 
 # ---------------------------------------------------------------- options
 
 
-def retry_sleep(attempt: int) -> float:
-    """Growing pause between retries: 1, 2, 4, 8 … s, at most RETRY_SLEEP_MAX_S."""
-    return float(min(2 ** max(attempt, 0), RETRY_SLEEP_MAX_S))
+def retry_sleep(n: int) -> float:
+    """Growing pause between retries: 1, 2, 4, 8 … s, at most RETRY_SLEEP_MAX_S.
+
+    yt-dlp passes the attempt by name, `sleep_func(n=…)` (RetryManager.report_retry, checked in
+    2026.12.12), so the parameter must be called `n`.
+    """
+    return float(min(2 ** max(n, 0), RETRY_SLEEP_MAX_S))
 
 
 def safe_basename(track_key: str) -> str:
