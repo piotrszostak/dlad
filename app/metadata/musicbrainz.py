@@ -241,15 +241,17 @@ def release_from_json(data: dict) -> ReleaseMeta:
                     mb_recording_id=recording.get("id"),
                 )
             )
+    group = data.get("release-group") or {}
     return ReleaseMeta(
         album=data.get("title") or "",
         album_artist=VARIOUS_ARTISTS if various else first_name,
-        release_year=_year(data.get("date")),
+        # The year the album first came out, not that of the matched edition (reissues).
+        release_year=_year(group.get("first-release-date")) or _year(data.get("date")),
         total_tracks=len(tracks),
         total_discs=total_discs,
         compilation=various,
         mb_release_id=data.get("id"),
-        mb_release_group_id=(data.get("release-group") or {}).get("id"),
+        mb_release_group_id=group.get("id"),
         tracks=tracks,
     )
 

@@ -199,6 +199,20 @@ async def test_deluxe_found_in_search_results(fake) -> None:
     assert release is not None and release.total_tracks == 11
 
 
+@pytest.mark.parametrize(
+    ("first", "year"), [("2000-10-02", 2000), ("2000", 2000), ("", 2007), (None, 2007)]
+)
+def test_year_is_the_first_release_of_the_album(first: str | None, year: int) -> None:
+    # A matched reissue (Kid A, 2007) must not hide the year the album came out (2000).
+    data = {
+        "id": "x",
+        "title": "Kid A",
+        "date": "2007-01-01",
+        "release-group": {"id": "g", "first-release-date": first},
+    }
+    assert mb.release_from_json(data).release_year == year
+
+
 async def test_deluxe_found_through_release_group(fake) -> None:
     f = fake("search_northern.json")
     ref = make_ref("Northern Lights (Deluxe Edition)", "Aurora Vale", [*STD_LEN_S, 198, 221, 240])

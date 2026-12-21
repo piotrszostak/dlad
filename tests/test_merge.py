@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from app.metadata import deezer, merge, ytmusic
 from app.models import MatchResult, ReleaseMeta, Source, TrackMeta
 
@@ -125,7 +127,8 @@ def test_musicbrainz_wins_when_chosen() -> None:
     assert fields["release_year"]["values"]["deezer"] == 2009
     titles = [m for m in mismatches if m["field"] == "title"]
     assert [m["track_key"] for m in titles] == ["vid2"]
-    assert {m["field"] for m in merge.important(mismatches)} == {"album", "release_year"}
+    # MusicBrainz has the earliest year (first release): a reissue year is not worth asking.
+    assert {m["field"] for m in merge.important(mismatches)} == {"album"}
 
 
 def test_uncertain_musicbrainz_is_ignored_deezer_wins() -> None:
@@ -187,3 +190,16 @@ def test_real_fixtures_ok_computer() -> None:
 def test_normalize() -> None:
     assert merge.normalize("Łódź – “Live”!") == merge.normalize("łódź live")
     assert merge.normalize(None) == ""
+
+
+@pytest.mark.parametrize(("mb_year", "asks"), [(1997, False), (2017, False), (2018, True)])
+def test_year_issue_only_when_another_source_is_earlier(mb_year: int, asks: bool) -> None:
+    mismatch = {
+        "field": "release_year",
+        "track_key": None,
+        "values": {"musicbrainz": mb_year, "deezer": 2017, "ytmusic": None},
+        "chosen": "musicbrainz",
+    }
+    assert bool(merge.important([mismatch])) is asks
+    without_mb = {**mismatch, "values": {"deezer": 1997, "ytmusic": 2017}, "chosen": "deezer"}
+    assert merge.important([without_mb]) == [without_mb]

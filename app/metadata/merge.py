@@ -196,6 +196,18 @@ def merge(
     return merged, mismatches
 
 
+def _is_reissue_year(mismatch: dict) -> bool:
+    """MusicBrainz gives the year of the first release, the others that of a reissue."""
+    if mismatch["field"] != "release_year" or mismatch["chosen"] != Source.MUSICBRAINZ.value:
+        return False
+    years = [y for y in mismatch["values"].values() if y is not None]
+    return mismatch["values"][Source.MUSICBRAINZ.value] == min(years)
+
+
 def important(mismatches: list[dict]) -> list[dict]:
     """Release-level mismatches worth an issue (album, album artist, year, track count)."""
-    return [m for m in mismatches if m["track_key"] is None and m["field"] in IMPORTANT_FIELDS]
+    return [
+        m
+        for m in mismatches
+        if m["track_key"] is None and m["field"] in IMPORTANT_FIELDS and not _is_reissue_year(m)
+    ]
