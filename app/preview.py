@@ -1509,7 +1509,12 @@ def _video_album_track(ctx: _Ctx, merged: ReleaseMeta) -> list[TrackMeta]:
     video = ctx.video_track
     assert official is not None
     found = next((t for t in merged.tracks if t.video_id == official.video_id), None)
+    if found is None and official.track_number is not None and ctx.yt is not None:
+        # The album page may list the music video of this track, under another id.
+        listed = next((t for t in ctx.yt.tracks if t.track_number == official.track_number), None)
+        found = next((t for t in merged.tracks if listed and t.key == listed.key), None)
     track = copy.deepcopy(found or official)
+    track.video_id, track.duration_s = official.video_id, official.duration_s
     track.key = video.key if video is not None else official.key
     track.origin = AudioOrigin.OFFICIAL
     track.original_video_id = official.original_video_id

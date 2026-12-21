@@ -1016,6 +1016,25 @@ async def test_pasted_official_audio_is_not_replaced(world: World) -> None:
     assert t.origin is AudioOrigin.OFFICIAL and world.official_calls == []
 
 
+async def test_pasted_audio_of_a_track_listed_as_video_keeps_album_numbers(world: World) -> None:
+    """OKNOTOK: the album page lists the music video, the pasted link is its album audio."""
+    world.pool.results["extract_full"] = _video_info()
+    own = _official()
+    own[0].video_id = "AAAAAAAAAAA"  # the album still lists another id at number 1
+    world.pasted_official["AAAAAAAAAAA"] = own
+    match, mb = world.mb  # type: ignore[misc]
+    mb.total_discs = 2
+    for i, t in enumerate(mb.tracks):
+        t.disc_number, t.track_number = (1, i + 1) if i < 6 else (2, i - 5)
+    world.mb = (match, mb)
+    p = await settled(VIDEO_URL)
+    t = p.tracks[0]
+    assert (t.video_id, t.disc_number, t.track_number) == ("AAAAAAAAAAA", 1, 1)
+    assert t.mb_recording_id == mb.tracks[0].mb_recording_id and t.duration_s == own[0].duration_s
+    full = pv.full_release(p)
+    assert full is not None and len(full.tracks) == 12
+
+
 async def test_video_uncertain_official_audio(world: World) -> None:
     world.pool.results["extract_full"] = _video_info()
     world.official = _official("uncertain")
