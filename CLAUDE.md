@@ -109,10 +109,12 @@ Uzupełnienie zasad ogólnych z `~/.claude/CLAUDE.md` (te działają tu w cało�
 - Przed zmianą wyglądu lub działania, która dotyka kilku miejsc: krótki plan bez ścieżek plików i żargonu (co zobaczę na ekranie, kroki, jak sprawdzisz, czego nie ruszasz, „Podagenci: które kroki równolegle”), start po moim „ok”. Przed większą funkcją najpierw `/wypytaj`.
 - Moje „ok” na plan to wyraźna prośba o podagentów z punktu „Podagenci”. Po „ok” kroki idą jeden po drugim bez stawania. Przerwa tylko na kartę decyzji, sprawdzenie na telefonie albo błąd.
 - Pod koniec kroku usuwasz własne pliki robocze (szkice, makiety po wyborze, stare kopie i wersje) i wymieniasz je w raporcie.
+- `HANDOVER.md` skillem `przekazanie` piszesz też po sesji zakończonej decyzjami, planem albo wynikami testów bez commita. Jest w `.gitignore`: nie dodajesz go do commita.
 - Zaproponuj w porę także: kopię w prywatnym repozytorium (projekt nie ma zdalnego repozytorium; karta z porównaniem serwisów, konto zakładam sam, wysyłka tylko na moją prośbę); testy głównych ścieżek w przeglądarce (3–5 scenariuszy, uruchamiane przed wydaniem i po większych zmianach, nie przy każdym commicie); `/na-telefonie` po zmianach dotyku, przeciągania, animacji albo wydajności.
 
 # Praca z kodem
 
 - Przed commitem uruchamiasz formatowanie projektu (komenda w „Ten projekt”).
 - `zbuduj`, `narzedzia/` i `.githooks/` (np. `SPRAWDZANE` i `SPRAWDZENIE` bramki) to pliki projektu, nie ustawienia: zmieniasz je sam narzędziami Edit i Write po mojej zgodzie w oknie, a nie Bashem ani propozycją do centrali.
+- Na ekranie żadne elementy nie mogą się stykać (także ramki, linie i podkreślenia): między nimi zawsze odstęp ze zmiennej.
 - Przed prośbą o sprawdzenie na prawdziwym telefonie sprawdzasz sam, co się da: podgląd w rozmiarze telefonu (`resize_window` `mobile` udaje też przeglądarkę telefonu i ekran dotykowy). Użytkownikowi zostawiasz tylko to, czego nie da się udać, i nazywasz to wprost.
