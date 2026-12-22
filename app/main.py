@@ -6,12 +6,15 @@ Run: uvicorn app.main:app --host 127.0.0.1 --port 8765
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import logging
 import mimetypes
 import os
 import pkgutil
-from collections.abc import AsyncIterator
+import signal
+import threading
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import ModuleType
@@ -22,7 +25,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
-from app import api, db, fetch, pool, security
+from app import api, db, events, fetch, pool, security
 from app.config import APP_VERSION
 
 log = logging.getLogger("dlad")
@@ -65,8 +68,40 @@ def api_modules() -> list[ModuleType]:
     return modules
 
 
+def _end_event_streams_on_exit_signal() -> Callable[[], None]:
+    """Chains onto the server's SIGINT/SIGTERM handlers; returns the undo.
+
+    uvicorn runs the lifespan shutdown only after every open response has
+    finished, and an SSE response (a browser tab on /api/events) never finishes
+    by itself, so without this the server never stops and skips its cleanup.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return lambda: None  # e.g. TestClient: no signals to watch
+    loop = asyncio.get_running_loop()
+    previous: dict[int, Callable] = {}
+
+    def handler(sig: int, frame: object) -> None:
+        loop.call_soon_threadsafe(events.get_bus().close_all)
+        previous[sig](sig, frame)
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        current = signal.getsignal(sig)
+        # Only a server with its own graceful-shutdown handler; never swallow SIG_DFL.
+        if callable(current):
+            previous[sig] = current
+            signal.signal(sig, handler)
+
+    def restore() -> None:
+        for sig, prev in previous.items():
+            if signal.getsignal(sig) is handler:
+                signal.signal(sig, prev)
+
+    return restore
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    restore_signals = _end_event_streams_on_exit_signal()
     db.init()
     await pool.startup()
     started: list[ModuleType] = []
@@ -93,6 +128,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await fetch.aclose()
         except Exception:
             log.exception("Closing HTTP client failed")
+        restore_signals()
 
 
 def create_app() -> FastAPI:

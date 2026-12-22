@@ -58,6 +58,7 @@ class Subscription:
         self.patterns = list(patterns)
         self.queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=QUEUE_SIZE)
         self.closed = False
+        self._closed_event = asyncio.Event()
 
     def matches(self, topic: str) -> bool:
         return any(topic_matches(p, topic) for p in self.patterns)
@@ -75,7 +76,21 @@ class Subscription:
     async def __anext__(self) -> dict:
         if self.closed:
             raise StopAsyncIteration
-        return await self.queue.get()
+        if not self.queue.empty():
+            return self.queue.get_nowait()
+        # close() must wake a reader blocked here, otherwise an open SSE response
+        # never finishes and uvicorn waits for it forever on shutdown.
+        getter = asyncio.ensure_future(self.queue.get())
+        closer = asyncio.ensure_future(self._closed_event.wait())
+        try:
+            await asyncio.wait({getter, closer}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            closer.cancel()
+            if not getter.done():
+                getter.cancel()
+        if getter.done() and not getter.cancelled():
+            return getter.result()
+        raise StopAsyncIteration
 
     async def aclose(self) -> None:
         self.close()
@@ -83,6 +98,7 @@ class Subscription:
     def close(self) -> None:
         if not self.closed:
             self.closed = True
+            self._closed_event.set()
             self._bus._unsubscribe(self)
 
 
@@ -103,6 +119,7 @@ class EventBus:
         self._topics: dict[str, _TopicState] = {}
         self._subs: list[Subscription] = []
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._closed_all = False
 
     # ------------------------------------------------------------------ publish
 
@@ -147,8 +164,19 @@ class EventBus:
         self._remember_loop()
         sub = Subscription(self, topics)
         with self._lock:
-            self._subs.append(sub)
+            if self._closed_all:
+                sub.close()
+            else:
+                self._subs.append(sub)
         return sub
+
+    def close_all(self) -> None:
+        """Server shutdown: ends every open stream and every later one."""
+        with self._lock:
+            self._closed_all = True
+            subs = list(self._subs)
+        for sub in subs:
+            sub.close()
 
     def _unsubscribe(self, sub: Subscription) -> None:
         with self._lock:

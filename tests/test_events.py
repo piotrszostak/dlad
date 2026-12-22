@@ -150,6 +150,37 @@ async def test_unsubscribe_on_close(bus) -> None:
     assert _drain(sub) == []
 
 
+async def test_close_wakes_a_waiting_reader(bus) -> None:
+    b, _, _ = bus
+    sub = b.subscribe(["queue"])
+    reader = asyncio.ensure_future(sub.__anext__())
+    await asyncio.sleep(0)
+    sub.close()
+    with pytest.raises(StopAsyncIteration):
+        await asyncio.wait_for(reader, timeout=1)
+
+
+async def test_close_all_ends_streams_and_refuses_new_ones(bus) -> None:
+    b, _, _ = bus
+    sub = b.subscribe(["queue"])
+    stream = events_api.sse_stream(sub, _never_disconnected, heartbeat_s=60)
+    assert await anext(stream) == "retry: 3000\n\n"
+    pending = asyncio.ensure_future(anext(stream))
+    await asyncio.sleep(0)
+    b.close_all()
+    with pytest.raises(StopAsyncIteration):
+        await asyncio.wait_for(pending, timeout=1)
+    assert b.subscriber_count == 0
+    late = b.subscribe(["queue"])
+    with pytest.raises(StopAsyncIteration):
+        await asyncio.wait_for(late.__anext__(), timeout=1)
+    assert b.subscriber_count == 0
+
+
+async def _never_disconnected() -> bool:
+    return False
+
+
 def test_topic_matches() -> None:
     assert topic_matches("job:*", "job:abc")
     assert not topic_matches("job:*", "preview:abc")
