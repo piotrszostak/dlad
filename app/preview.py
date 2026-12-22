@@ -88,6 +88,10 @@ log = logging.getLogger("dlad.preview")
 
 AUTO_READY_TIMEOUT_S = 30.0
 TRACK_RELEASE_PARALLEL = 4
+EMPTY_PLAYLIST_PL = (
+    "Playlista jest pusta albo niedostępna (prywatna lub usunięta). "
+    "Sprawdź, czy otwiera się na YouTube po wylogowaniu."
+)
 COVER_MIN_PX = 600
 MAX_IN_MEMORY = 200
 MAX_EXISTING_FILES = 5000
@@ -661,10 +665,13 @@ async def _stage_playlist(ctx: _Ctx) -> None:
     async with ctx.lock:
         ctx.playlist_tracks = tracks
         p.playlist_name = str(info.get("title") or "") or None
-        p.source_status[Source.YOUTUBE] = "ok" if tracks else "empty"
         p.sources[Source.YOUTUBE] = {"playlist_name": p.playlist_name, "total_tracks": len(tracks)}
-        if not tracks:
-            p.source_status[Source.YTMUSIC] = "empty"
+        if tracks:
+            p.source_status[Source.YOUTUBE] = "ok"
+        else:
+            # Nothing to download: the UI and the CLI show it as a failed link.
+            p.sources[Source.YOUTUBE]["error"] = EMPTY_PLAYLIST_PL
+            _fail_pending(ctx, EMPTY_PLAYLIST_PL)
         await _refresh(ctx)
     if not tracks:
         return

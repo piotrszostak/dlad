@@ -947,6 +947,16 @@ async def test_playlist_extract_error(world: World) -> None:
     assert p.source_status[Source.YOUTUBE] == "error" and not p.auto_ready
 
 
+async def test_empty_playlist_fails_with_reason(world: World) -> None:
+    # An empty or private playlist is a failure card, not "Playlista · 0 z 0 utworów".
+    world.pool.results["extract_flat"] = {"info": {"title": "Pusta", "entries": []}}
+    p = await settled(PLAYLIST_URL)
+    assert p.tracks == [] and not p.auto_ready
+    assert p.source_status[Source.YOUTUBE] == "error"
+    assert p.match.reasons == [pv.EMPTY_PLAYLIST_PL]
+    assert p.sources[Source.YOUTUBE]["error"] == pv.EMPTY_PLAYLIST_PL
+
+
 # ------------------------------------------------------------------ single video
 
 
