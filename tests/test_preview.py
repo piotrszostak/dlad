@@ -940,11 +940,22 @@ async def test_playlist_with_track_release(world: World) -> None:
 
 async def test_playlist_extract_error(world: World) -> None:
     world.pool.results["extract_flat"] = {
+        "error": {"code": "network", "message_pl": "Brak połączenia.", "detail": None}
+    }
+    p = await settled(PLAYLIST_URL)
+    assert p.tracks == [] and p.match.reasons == ["Brak połączenia."]
+    assert p.source_status[Source.YOUTUBE] == "error" and not p.auto_ready
+
+
+async def test_unavailable_playlist_explains_playlist_not_video(world: World) -> None:
+    # yt-dlp says "The playlist does not exist." for a private playlist; the card must
+    # not talk about a video.
+    world.pool.results["extract_flat"] = {
         "error": {"code": "unavailable", "message_pl": "Film jest niedostępny.", "detail": None}
     }
     p = await settled(PLAYLIST_URL)
-    assert p.tracks == [] and p.match.reasons == ["Film jest niedostępny."]
-    assert p.source_status[Source.YOUTUBE] == "error" and not p.auto_ready
+    assert p.match.reasons == [pv.EMPTY_PLAYLIST_PL]
+    assert p.sources[Source.YOUTUBE]["error"] == pv.EMPTY_PLAYLIST_PL
 
 
 async def test_empty_playlist_fails_with_reason(world: World) -> None:

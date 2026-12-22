@@ -637,9 +637,13 @@ async def _stage_playlist(ctx: _Ctx) -> None:
         on_event=_ignore_event,
     )
     if "error" in result:
+        message = _error_message(result)
+        if (result["error"] or {}).get("code") == "unavailable":
+            # The generic reason talks about a video; for a playlist say what it is.
+            message = EMPTY_PLAYLIST_PL
         async with ctx.lock:
-            p.sources[Source.YOUTUBE] = {"error": _error_message(result)}
-            _fail_pending(ctx, _error_message(result))
+            p.sources[Source.YOUTUBE] = {"error": message}
+            _fail_pending(ctx, message)
             await _refresh(ctx)
         return
     info = result.get("info") or {}
