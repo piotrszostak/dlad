@@ -97,6 +97,8 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Zanik sieci w teście: serwer z `HTTPS_PROXY` na własne małe proxy, które wyłączasz w trakcie. Działa na yt-dlp i ytmusicapi; `app/fetch.py` pomija proxy (`trust_env=False`).
 - Próba kontenera: `podman compose -p dlad -f packaging/compose.yaml` ze zmiennymi ustawionymi ręcznie (`PUID=0`, `DLAD_*` w folderze tymczasowym), nie `dlad install` (dotyka `~/.local/bin` i konfiguracji). Podman bez roota losuje przy każdym starcie sieć, do której przekazuje opublikowany port: zmianę sieci sprawdzaj kilkoma restartami (`--force-recreate`). Po próbie usuń własne obrazy (`podman rmi`), nie `podman image prune`.
 - Próba `dlad` w kontenerze z XDG w folderze próbnym: `XDG_DATA_HOME` przenosi też magazyn Podmana, więc `podman-restart.service` (autostart) nie widzi kontenera. Gotowy folder próbny `/home/ps/sandbox/dlad-proba-kontener` (skrypt `d`, `CONTAINERS_STORAGE_CONF` na zwykły magazyn) zostaje między sesjami (obraz już zbudowany, więc `./d up` wystarczy; `./d install` zakłada `~/.local/bin/dlad`, usuń go zaraz po nim); nie usuwaj go ani obrazu `dlad:local`, póki zostały niesprawdzone kroki kontenera.
+- uvicorn po łagodnym zamknięciu ponawia przechwycony sygnał: kod wyjścia -15 (w kontenerze 143) to sukces; czy sprzątanie z `lifespan` przeszło, mówi linia „Application shutdown complete” w logu.
+- `dlad up` / `./d up` otwiera kartę w przeglądarce użytkownika: w próbach podstaw na początek `PATH` katalog z atrapą `xdg-open` (skrypt `exit 0`).
 - Nagranie od użytkownika (`.webm`, bez dźwięku): klatki co 2 s z czasem (`ffmpeg … fps=1/2,drawtext`) zebrane w arkusze `tile=5x2`, wtedy 2 minuty to 6 obrazów.
 
 # Jak ze mną pracować
