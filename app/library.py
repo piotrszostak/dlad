@@ -502,13 +502,21 @@ def existing_album_folder(
     New files join it even when a source spelled the title differently this time. None when
     the folder is gone or in another root, or when the template has no single album folder.
     """
-    dirs, slash, _name = template.rpartition("/")
-    if not slash or _TRACK_FIELD_RE.search(dirs):
+    if not _single_album_folder(template):
         return None
     found = find_duplicate(album_artist, album, mb_release_id)
     if found is None:
         return None
-    folder, root = Path(found["folder_path"]), Path(target_root).resolve()
+    return _folder_in_root(Path(found["folder_path"]), target_root)
+
+
+def _single_album_folder(template: str) -> bool:
+    dirs, slash, _name = template.rpartition("/")
+    return bool(slash) and not _TRACK_FIELD_RE.search(dirs)
+
+
+def _folder_in_root(folder: Path, target_root: str | Path) -> str | None:
+    root = Path(target_root).resolve()
     if folder == root or not folder.is_relative_to(root) or not folder.is_dir():
         return None
     return folder.relative_to(root).as_posix()
@@ -1036,6 +1044,10 @@ async def _plan_refresh(album_id: int) -> dict:
     if root is None:
         raise LibraryError("folder_denied", "Album leży poza dozwolonymi folderami.", 409)
     template = await _template()
+    # The album folder keeps its name, like new downloads into it (decision 2026-12-22).
+    keep_folder = (
+        _folder_in_root(Path(row["folder_path"]), root) if _single_album_folder(template) else None
+    )
     album_changes = [
         {"field": f, "label": _FIELD_LABELS[f], "old": row[f], "new": new}
         for f, new in (
@@ -1077,6 +1089,7 @@ async def _plan_refresh(album_id: int) -> dict:
                 "folder_override": None,
                 "existing": [],
                 "collision_policy": "skip",
+                "existing_folder": keep_folder,
             },
         )
         if "error" in result:

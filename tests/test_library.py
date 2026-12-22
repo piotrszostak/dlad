@@ -363,7 +363,8 @@ def test_refresh_diff_lists_changes_without_touching_files(lib: config.Config, s
     }
     by_name = {t["old_name"]: t for t in diff["tracks"]}
     one = by_name["nora bright/Two Rooms/01 - room one.opus"]
-    assert one["new_name"] == "Nora Bright/Two Rooms/1-01 - Room One.opus"
+    # The folder keeps its spelling (decision 2026-12-22), only the file name follows MB.
+    assert one["new_name"] == "nora bright/Two Rooms/1-01 - Room One.opus"
     assert {c["field"] for c in one["changes"]} == {"title", "artist", "disc"}
     assert by_name["nora bright/Two Rooms/01 - room one.mp3"]["new_name"].endswith(".mp3")
     assert sorted(f.name for f in folder.iterdir()) == before
@@ -380,14 +381,14 @@ def test_refresh_apply_rewrites_tags_and_names(lib: config.Config, sine_files) -
     r = api_client().post(f"/api/library/{album_id}/refresh/apply")
 
     assert r.status_code == 200, r.text
-    new = lib.library / "Nora Bright" / "Two Rooms"
+    new = folder  # the album folder keeps its name, tags still get "Nora Bright"
     assert sorted(f.name for f in new.iterdir()) == [
         "1-01 - Room One.mp3",
         "1-01 - Room One.opus",
         "1-02 - Hall.opus",
         "cover.jpg",
     ]
-    assert not folder.exists()
+    assert not (lib.library / "Nora Bright").exists()
     tags = tagging.read_tags(new / "1-01 - Room One.opus")
     assert tags["title"] == "Room One" and tags["album_artist"] == "Nora Bright"
     assert (tags["disc_number"], tags["total_discs"], tags["release_year"]) == (1, 2, 2018)
@@ -402,7 +403,7 @@ def test_refresh_diff_sees_tags_changed_by_another_program(lib: config.Config, s
     _folder, album_id = _with_release(lib.library, sine_files)
     client = api_client()
     assert client.post(f"/api/library/{album_id}/refresh/apply").status_code == 200
-    hall = lib.library / "Nora Bright" / "Two Rooms" / "1-02 - Hall.opus"
+    hall = lib.library / "nora bright" / "Two Rooms" / "1-02 - Hall.opus"
     audio = mutagen.File(hall)
     audio["title"] = "Wrong title"
     audio.save()
@@ -411,7 +412,7 @@ def test_refresh_diff_sees_tags_changed_by_another_program(lib: config.Config, s
 
     assert diff["has_changes"]
     by_name = {t["old_name"]: t for t in diff["tracks"]}
-    changes = by_name["Nora Bright/Two Rooms/1-02 - Hall.opus"]["changes"]
+    changes = by_name["nora bright/Two Rooms/1-02 - Hall.opus"]["changes"]
     assert [(c["field"], c["old"], c["new"]) for c in changes] == [("title", "Wrong title", "Hall")]
 
 
@@ -420,7 +421,7 @@ def test_refresh_aligns_album_tags_spelled_differently(lib: config.Config, sine_
     _folder, album_id = _with_release(lib.library, sine_files)
     client = api_client()
     assert client.post(f"/api/library/{album_id}/refresh/apply").status_code == 200
-    hall = lib.library / "Nora Bright" / "Two Rooms" / "1-02 - Hall.opus"
+    hall = lib.library / "nora bright" / "Two Rooms" / "1-02 - Hall.opus"
     audio = mutagen.File(hall)
     audio["album"] = "Two Rooms: Deluxe"
     audio["albumartist"] = "nora bright"
@@ -431,7 +432,7 @@ def test_refresh_aligns_album_tags_spelled_differently(lib: config.Config, sine_
 
     assert diff["has_changes"]
     by_name = {t["old_name"]: t for t in diff["tracks"]}
-    changes = by_name["Nora Bright/Two Rooms/1-02 - Hall.opus"]["changes"]
+    changes = by_name["nora bright/Two Rooms/1-02 - Hall.opus"]["changes"]
     assert [(c["field"], c["old"], c["new"]) for c in changes] == [
         ("album", "Two Rooms: Deluxe", "Two Rooms"),
         ("album_artist", "nora bright", "Nora Bright"),
@@ -451,7 +452,7 @@ def test_refresh_diff_shows_old_album_wide_track_total(lib: config.Config, sine_
     _folder, album_id = _with_release(lib.library, sine_files)
     client = api_client()
     assert client.post(f"/api/library/{album_id}/refresh/apply").status_code == 200
-    hall = lib.library / "Nora Bright" / "Two Rooms" / "1-02 - Hall.opus"
+    hall = lib.library / "nora bright" / "Two Rooms" / "1-02 - Hall.opus"
     audio = mutagen.File(hall)
     audio["tracktotal"] = "6"  # the whole album, as written before 2026-12-21
     audio.save()
@@ -459,7 +460,7 @@ def test_refresh_diff_shows_old_album_wide_track_total(lib: config.Config, sine_
     diff = client.post(f"/api/library/{album_id}/refresh").json()
 
     by_name = {t["old_name"]: t for t in diff["tracks"]}
-    changes = by_name["Nora Bright/Two Rooms/1-02 - Hall.opus"]["changes"]
+    changes = by_name["nora bright/Two Rooms/1-02 - Hall.opus"]["changes"]
     assert [(c["label"], c["old"], c["new"]) for c in changes] == [("Utworów na płycie", 6, 3)]
     assert client.post(f"/api/library/{album_id}/refresh/apply").status_code == 200
     assert tagging.read_tags(hall)["total_tracks"] == 3
