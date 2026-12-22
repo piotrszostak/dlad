@@ -1019,6 +1019,9 @@ def _current_track_fields(tracks: list[Any]) -> dict[int, dict]:
             "track": t.get("track_number"),
             "disc": t.get("disc_number"),
             "total": t.get("total_tracks"),
+            "album": t.get("album"),
+            "album_artist": t.get("album_artist"),
+            "release_year": t.get("release_year"),
         }
     return out
 
@@ -1093,6 +1096,19 @@ async def _plan_refresh(album_id: int) -> dict:
                 )
                 if (old or None) != (new or None)
             ]
+            # The library row holds one album name per folder, but files in it may carry
+            # another spelling (OKNOTOK: with and without a colon). A file that matches the
+            # row is already covered by the album-wide change.
+            if lt["id"] in on_disk:
+                changes += [
+                    {"field": f, "label": _FIELD_LABELS[f], "old": cur[f], "new": new}
+                    for f, new in (
+                        ("album", release.album),
+                        ("album_artist", release.album_artist),
+                        ("release_year", release.release_year),
+                    )
+                    if (cur[f] or None) not in ((new or None), (row[f] or None))
+                ]
             # Files from before 2026-12-21 have the total of the whole album.
             if release.total_discs > 1 and lt["id"] in on_disk:
                 total = tagging.disc_track_total(release, meta.disc_number)
