@@ -2,7 +2,7 @@
 
 Paste a YouTube Music link, get a clean album: consistent file names, tags, cover art and ReplayGain. A local web app on top of [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/), with metadata from MusicBrainz and Deezer.
 
-![Album preview on the Download screen: track list with target file names, metadata sources and one item to review](docs/img/download-preview.png)
+![Album preview on the Download screen: cover, track list with target file names, metadata sources and format choice](docs/img/download-preview.png)
 
 > **Status:** personal project, version 0.1, tested on Arch Linux only. The user interface is in **Polish**; there is no English translation yet.
 
@@ -18,6 +18,16 @@ Paste a YouTube Music link, get a clean album: consistent file names, tags, cove
 - **Queue and library.** Downloads run in the background with progress per album and per track. The library view shows your albums as a cover grid, scans folders you already have, warns about duplicates, and can change covers, move folders, refresh metadata and check completeness.
 - **Extras.** Splitting a full-album video by chapters, SponsorBlock for non-music segments in videos, `cookies.txt` import, and a yt-dlp update button when a new release appears on PyPI.
 
+## Screenshots
+
+The album in the screenshots is Kimiko Ishizaka's [Open Goldberg Variations](https://opengoldbergvariations.org/), a recording and cover art released into the public domain (CC0).
+
+| Queue | Library |
+|---|---|
+| ![Queue: the album downloading, 11 of 31 tracks done, the current track being processed](docs/img/queue.png) | ![Library: album card with cover, tracks, player and actions such as change cover, refresh metadata and check completeness](docs/img/library-album.png) |
+
+![Settings: library folder, default format, file name template with examples, preferred release, queue and cover sources order](docs/img/settings.png)
+
 ## Requirements
 
 - Linux with systemd (developed on Arch Linux).
@@ -27,12 +37,31 @@ Paste a YouTube Music link, get a clean album: consistent file names, tags, cove
 
 ## Install
 
-```bash
-git clone https://github.com/piotrszostak/dlad.git
-cd dlad
-./dlad install native        # or: ./dlad install container
-dlad up                      # starts the app and opens http://127.0.0.1:8765
-```
+1. Install the programs from [Requirements](#requirements). On Arch, native mode:
+
+   ```bash
+   sudo pacman -S --needed git python ffmpeg deno
+   ```
+
+2. Clone the repository and run the installer as your normal user (not `sudo`):
+
+   ```bash
+   git clone https://github.com/piotrszostak/dlad.git
+   cd dlad
+   ./dlad install native        # or: ./dlad install container
+   ```
+
+3. Start the app; it opens `http://127.0.0.1:8765` in your browser:
+
+   ```bash
+   dlad up
+   ```
+
+4. If something is off, `dlad doctor` lists what is missing; every line should say `[OK]`.
+
+To remove the app later: `dlad uninstall` (your music stays; it asks whether to delete the app's data and config as well).
+
+**Other distributions** (not tested): you need the same programs. On Debian and Ubuntu the virtual environment also needs `python3-venv` (`sudo apt install python3 python3-venv ffmpeg git`). Distribution packages of Deno are often older than 2.3.0; then install it with the [official installer](https://docs.deno.com/runtime/getting_started/installation/). Container mode avoids all of this: it needs only Docker or Podman.
 
 Keep the cloned folder: the `dlad` command is a link to the script in it, and in native mode the service runs the code from it. Run `dlad` as a normal user, never with `sudo`: the script refuses to work as root.
 
