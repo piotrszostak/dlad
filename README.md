@@ -2,31 +2,26 @@
 
 Paste a YouTube Music link, get a clean album: consistent file names, tags, cover art and ReplayGain. A local web app on top of [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/), with metadata from MusicBrainz and Deezer.
 
-![Album preview on the Download screen: cover, track list with target file names, metadata sources and format choice](docs/img/download-preview.png)
+![Album preview on the Download screen: cover, year, track list with target file names, metadata sources and format choice](docs/img/download-preview.png)
+
+| Pick albums from an artist's channel | Browse your library |
+|---|---|
+| ![Artist channel: albums as cover tiles, three of them selected to open as previews](docs/img/artist-channel.png) | ![Library: albums as a cover grid with search and a "needs review" filter](docs/img/library.png) |
 
 > **Status:** personal project, version 0.1, tested on Arch Linux only. The interface and the `dlad` command speak **English and Polish** (see [Language](#language)).
 
 ## What it does
 
 - **Albums first.** Paste a link to an album, playlist, single track, video or artist channel from `music.youtube.com`, `youtube.com` or `youtu.be`. You get a preview with the track list, target file names and cover before anything is downloaded.
+- **A whole artist at once.** A link to an artist channel shows their albums and singles as tiles; select the ones you want and each opens as its own preview.
 - **Official audio, not music videos.** When a link points to a music video, dlad looks up the album version on YouTube Music (matching artist, title and duration) and shows which version it picked.
 - **Metadata from several sources.** YouTube Music gives the instant preview, Deezer adds the release year, disc split and cover, MusicBrainz has the final say. No API keys needed. Differences are shown so you can fix them by hand.
 - **Only what you need in the files.** Title, artist, album, album artist, track and disc numbers, year, compilation flag, embedded square cover and optional ReplayGain. Every other tag is removed. The only extra file is `cover.jpg` in the album folder: no lyrics, no `.lrc`, no playlists.
 - **No needless re-encoding.** Opus and M4A are remuxed as they come from YouTube; MP3 (V0) is the only format that gets encoded.
-- **Consistent names.** File names come from one template (yt-dlp template syntax) with a live preview, for example `Artist/Album (Year)/01 - Title.opus`. Names are always safe for Windows and short enough to copy to a USB stick.
+- **Consistent names.** File names come from one template (yt-dlp template syntax) with a live preview: `Artist/Album/01 - Title.opus` by default, or with the year in the album folder. Names are always safe for Windows and short enough to copy to a USB stick.
 - **Cover art picker.** Covers from Cover Art Archive, iTunes, Deezer and YouTube are shown as tiles with their resolution; you can also paste an image URL or upload a file.
 - **Queue and library.** Downloads run in the background with progress per album and per track. The library view shows your albums as a cover grid, scans folders you already have, warns about duplicates, and can change covers, move folders, refresh metadata and check completeness.
 - **Extras.** Splitting a full-album video by chapters, SponsorBlock for non-music segments in videos, `cookies.txt` import, and a yt-dlp update button when a new release appears on PyPI.
-
-## Screenshots
-
-The album in the screenshots is Kimiko Ishizaka's [Open Goldberg Variations](https://opengoldbergvariations.org/), a recording and cover art released into the public domain (CC0).
-
-| Queue | Library |
-|---|---|
-| ![Queue: the album downloading, 11 of 31 tracks done, the current track being processed](docs/img/queue.png) | ![Library: album card with cover, tracks, player and actions such as change cover, refresh metadata and check completeness](docs/img/library-album.png) |
-
-![Settings: library folder, default format, file name template with examples, preferred release, queue and cover sources order](docs/img/settings.png)
 
 ## Requirements
 
@@ -123,7 +118,7 @@ mb_contact = "me@example.com"         # optional, goes into the MusicBrainz User
 
 **Writing outside the library.** The app writes only to the library and to the folders on the list. To save albums somewhere else (a USB stick for the car, a podcast folder), run `dlad folder add /path/to/folder`, then choose it as the target folder on the Download screen.
 
-**Another port.** Set `port = 8766` in `config.toml`, then `dlad down` and `dlad up`, and open `http://127.0.0.1:8766`. The app checks the `Host` header, so it must be opened under `127.0.0.1` and this port.
+**Another port.** Set `port = 8766` in `config.toml`, then `dlad down` and `dlad up`, and open `http://127.0.0.1:8766`. The app checks the `Host` header, so it must be opened under `127.0.0.1` or `localhost` and this port.
 
 ## Running
 
@@ -134,11 +129,11 @@ mb_contact = "me@example.com"         # optional, goes into the MusicBrainz User
 
 ## Language
 
-The app opens in Polish when your browser is set to Polish, and in English otherwise. To choose the language yourself, use the first field in **Settings**; the choice also applies to the `dlad` command, which otherwise follows the system locale (`DLAD_LANG=en dlad doctor` forces a language for one command). Notes and job logs saved earlier stay in the language they were written in. The screenshots show the Polish version.
+The app opens in Polish when your browser is set to Polish, and in English otherwise. To choose the language yourself, use the first field in **Settings**; the choice also applies to the `dlad` command, which otherwise follows the system locale (`DLAD_LANG=en dlad doctor` forces a language for one command). The folder for downloaded playlists follows the language too (`Playlists` or `Playlisty`). Notes and job logs saved earlier stay in the language they were written in. The screenshots show the Polish version, with album covers replaced by placeholders.
 
 ## Updating
 
-- **yt-dlp** (the usual cause of sudden errors, because YouTube changes often): the app checks PyPI at start and once a day and shows an **Aktualizuj** button; the next download already uses the new version. yt-dlp and yt-dlp-ejs are always updated as a pair. Only prebuilt packages are installed, no install scripts run.
+- **yt-dlp** (the usual cause of sudden errors, because YouTube changes often): the app checks PyPI at start and once a day and shows an **Update** button; the next download already uses the new version. yt-dlp and yt-dlp-ejs are always updated as a pair. Only prebuilt packages are installed, no install scripts run.
 - **Everything else:** `git pull` in the cloned folder, then `dlad update` (native: reinstalls the Python dependencies and restarts the service; container: rebuilds the image without cache and restarts the container).
 - Updating never touches your music or your data.
 
@@ -147,9 +142,9 @@ The app opens in Polish when your browser is set to Polish, and in English other
 | Problem | What to do |
 |---|---|
 | Something does not work | `dlad doctor`, then `dlad logs`. Each download job has its own log, `~/.local/share/dlad/logs/<job id>.log`. |
-| The browser says **"Invalid Host header"** | Open the app as `http://127.0.0.1:<port>/`, not under `localhost`, a host name or another port than the one in `config.toml`. |
+| The browser says **"Invalid Host header"** | Open the app as `http://127.0.0.1:<port>/`, not under a host name or another port than the one in `config.toml`. |
 | The port is taken | Change `port` in `config.toml` (see above). |
-| **"YouTube refused access (error 403)"** or "confirm you're not a bot" | In this order: update yt-dlp (button or `dlad update`); import `cookies.txt` of a logged-in browser in Settings; as a last resort see [PO tokens](#po-tokens-optional). After a 429 or a bot check the queue pauses for 10 minutes on purpose (**Wznów teraz** resumes it); repeating the request would only make the block worse. |
+| **"YouTube refused access (error 403)"** or "confirm you're not a bot" | In this order: update yt-dlp (button or `dlad update`); import `cookies.txt` of a logged-in browser in Settings; as a last resort see [PO tokens](#po-tokens-optional). After a 429 or a bot check the queue pauses for 10 minutes on purpose (**Resume now** resumes it); repeating the request would only make the block worse. |
 | "The JavaScript runtime (Deno) needed by yt-dlp is missing" or doctor shows Deno below 2.3.0 | Install or update Deno (`sudo pacman -S --needed deno`); in container mode run `dlad update`. |
 | "ffmpeg is missing" | `sudo pacman -S --needed ffmpeg` (container mode: `dlad update`). |
 | "No access to the folder" | The target is not on the list: `dlad folder add <path>`. |
@@ -158,7 +153,7 @@ The app opens in Polish when your browser is set to Polish, and in English other
 | `dlad install container` says there is no `compose` command | Install `docker-compose` or `podman-compose`. |
 | Container starts without a folder you added (a USB stick) | `dlad` skips folders that are not present and warns. Plug the stick in and run `dlad up`, or remove the folder with `dlad folder remove <path>`. |
 | The container does not start after logging in | `dlad autostart on` was not set, or you stopped it with `dlad down`. Docker: the `docker.service` must be enabled (the script prints the command). Podman: `podman-restart.service` is enabled by `dlad autostart on`. |
-| The preview waits long for MusicBrainz | MusicBrainz limits requests and is sometimes slow; the app shows "MusicBrainz odpowiada wolno" and keeps the rest usable. The download button is active from the start. |
+| The preview waits long for MusicBrainz | MusicBrainz limits requests and is sometimes slow; the app shows "MusicBrainz is responding slowly" and keeps the rest usable. The download button is active from the start. |
 | Old file names with `...` or a missing title | Use **Refresh metadata** on the album card; it proposes renaming the files. |
 
 ## Security and privacy
