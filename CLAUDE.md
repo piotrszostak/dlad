@@ -100,6 +100,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - uvicorn po łagodnym zamknięciu ponawia przechwycony sygnał: kod wyjścia -15 (w kontenerze 143) to sukces; czy sprzątanie z `lifespan` przeszło, mówi linia „Application shutdown complete” w logu.
 - `dlad up` / `./d up` otwiera kartę w przeglądarce użytkownika: w próbach podstaw na początek `PATH` katalog z atrapą `xdg-open` (skrypt `exit 0`).
 - Próba „Odśwież metadane” bez pobierania: pliki z ffmpeg (`-metadata album=…`) w bibliotece próbnej, skan, potem ID wydania wpisane w `library_albums.mb_release_id` bazy próbnej. MusicBrainz potrafi odpowiadać „server is currently busy”: ponawiaj co ~20 s.
+- Dłuższy opis commita podawaj kilkoma `-m`: blokada gita odrzuca `git commit -F` (także `-F -` z wejścia), a wtedy nie wykonuje się cała komenda, razem z tym, co stało przed commitem.
 - Nagranie od użytkownika (`.webm`, bez dźwięku): klatki co 2 s z czasem (`ffmpeg … fps=1/2,drawtext`) zebrane w arkusze `tile=5x2`, wtedy 2 minuty to 6 obrazów.
 
 # Jak ze mną pracować
