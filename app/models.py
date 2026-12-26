@@ -136,7 +136,8 @@ TEMPLATE_FIELDS: tuple[str, ...] = (
 )
 VARIOUS_ARTISTS = "Various Artists"
 SINGLES_FOLDER = "Single"
-PLAYLISTS_FOLDER = "Playlisty"
+# By interface language; which one a library has: app/playlists.py.
+PLAYLISTS_FOLDERS = {"pl": "Playlisty", "en": "Playlists"}
 
 # ---------------------------------------------------------------- metadata
 

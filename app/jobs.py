@@ -51,17 +51,17 @@ from app import (
     events,
     fetch,
     paths,
+    playlists,
     pool,
     preview,
     replaygain,
     settings,
     tagging,
 )
-from app.i18n import N_, localize, tr
+from app.i18n import N_, begins_like, localize, tr
 from app.models import (
     BRAKE_CODES,
     ERROR_MESSAGES_PL,
-    PLAYLISTS_FOLDER,
     SINGLES_FOLDER,
     AudioOrigin,
     JobSpec,
@@ -1105,9 +1105,16 @@ class JobManager:
         for track, old in archived:
             res = planned.get(track.key)
             try:
-                same = res is None or paths.safe_join(
-                    spec.target_root, res.rel_path
-                ) == paths.ensure_allowed(old)
+                same = res is None
+                if res is not None:
+                    new = paths.safe_join(spec.target_root, res.rel_path)
+                    kept = paths.ensure_allowed(old)
+                    # An untitled chapter ("Chapter 3") is named in the interface language, so
+                    # after a language change the same file has another name.
+                    untitled = track.chapter_index is not None and begins_like(
+                        track.name_override or track.title, N_("Rozdział {i}")
+                    )
+                    same = new == kept or (untitled and new.parent == kept.parent)
             except paths.PathError:
                 same = True  # cannot tell where it would go: keep the old rule and skip
             if same:
@@ -1291,6 +1298,7 @@ class JobManager:
             "existing_folder": await asyncio.to_thread(
                 preview.existing_folder, p, spec.target_root, spec.template
             ),
+            "playlists_folder": playlists.folder(spec.target_root),
         }
         result = await self._pool().helper("naming.build_paths", payload)
         if "error" in result:
@@ -1429,53 +1437,63 @@ class JobManager:
         if self._interrupts.get(job_id) == _CANCEL:
             raise _Cancelled
 
-        placed: list[tuple[TrackMeta, Path]] = []
-        overwrite = spec.collision_policy == "overwrite"
-        for track in tagged:
-            rel = planned[track.key].rel_path
-            self._progress(job_id, track.key, "move")
-            try:
-                dst = paths.safe_join(spec.target_root, rel)
-                final = await asyncio.to_thread(
-                    paths.atomic_move, tmp_paths[track.key], dst, overwrite=overwrite
-                )
-            except paths.PathError as exc:
-                self._track_error(job_id, track, "folder_denied", exc.message_pl)
-                self._log(job_id, f"{track.title}: {exc.message_pl} ({exc.detail})")
-                continue
-            except OSError as exc:
-                code = "no_space" if getattr(exc, "errno", None) == 28 else "unknown"
-                message = (
-                    tr("Plik już istnieje: {rel}.", rel=rel)
-                    if isinstance(exc, FileExistsError)
-                    else error_message(code)
-                )
-                self._track_error(job_id, track, code, message)
-                self._log(job_id, tr("{title}: przeniesienie: {exc}", title=track.title, exc=exc))
-                continue
-            self._set_track(job_id, track.key, state=TrackState.DONE.value, final_path=str(final))
-            self._log(job_id, tr("{title}: zapisano {final}", title=track.title, final=final))
-            placed.append((track, final))
-        self._publish_state(job_id)
-
-        cover_files: dict[Path, Path] = {}
-        if cover is not None and p.layout is LayoutMode.ALBUM:
-            for folder_path in dict.fromkeys(final.parent for _t, final in placed):
+        # The playlists folder may be renamed by a language change, but not in between
+        # moving the files and storing their paths.
+        in_playlists = p.layout is LayoutMode.PLAYLIST and not p.folder_override
+        async with playlists.LOCK if in_playlists else contextlib.nullcontext():
+            placed: list[tuple[TrackMeta, Path]] = []
+            overwrite = spec.collision_policy == "overwrite"
+            for track in tagged:
+                rel = planned[track.key].rel_path
+                if in_playlists:
+                    rel = playlists.current_path(spec.target_root, rel)
+                self._progress(job_id, track.key, "move")
                 try:
-                    written = await asyncio.to_thread(
-                        tagging.write_cover_file, folder_path, cover, p.layout
+                    dst = paths.safe_join(spec.target_root, rel)
+                    final = await asyncio.to_thread(
+                        paths.atomic_move, tmp_paths[track.key], dst, overwrite=overwrite
                     )
-                except (OSError, paths.PathError) as exc:
-                    self._log(job_id, f"cover.jpg: {exc}")
+                except paths.PathError as exc:
+                    self._track_error(job_id, track, "folder_denied", exc.message_pl)
+                    self._log(job_id, f"{track.title}: {exc.message_pl} ({exc.detail})")
                     continue
-                if written is not None:
-                    cover_files[folder_path] = written
+                except OSError as exc:
+                    code = "no_space" if getattr(exc, "errno", None) == 28 else "unknown"
+                    message = (
+                        tr("Plik już istnieje: {rel}.", rel=rel)
+                        if isinstance(exc, FileExistsError)
+                        else error_message(code)
+                    )
+                    self._track_error(job_id, track, code, message)
+                    self._log(
+                        job_id, tr("{title}: przeniesienie: {exc}", title=track.title, exc=exc)
+                    )
+                    continue
+                self._set_track(
+                    job_id, track.key, state=TrackState.DONE.value, final_path=str(final)
+                )
+                self._log(job_id, tr("{title}: zapisano {final}", title=track.title, final=final))
+                placed.append((track, final))
+            self._publish_state(job_id)
 
-        if placed:
-            errors = self._error_reasons(job_id)
-            self._record_library(
-                job_id, spec, p, placed, cover_files, [*errors, *issue_reasons, *reasons]
-            )
+            cover_files: dict[Path, Path] = {}
+            if cover is not None and p.layout is LayoutMode.ALBUM:
+                for folder_path in dict.fromkeys(final.parent for _t, final in placed):
+                    try:
+                        written = await asyncio.to_thread(
+                            tagging.write_cover_file, folder_path, cover, p.layout
+                        )
+                    except (OSError, paths.PathError) as exc:
+                        self._log(job_id, f"cover.jpg: {exc}")
+                        continue
+                    if written is not None:
+                        cover_files[folder_path] = written
+
+            if placed:
+                errors = self._error_reasons(job_id)
+                self._record_library(
+                    job_id, spec, p, placed, cover_files, [*errors, *issue_reasons, *reasons]
+                )
         return reasons
 
     @staticmethod
@@ -1617,7 +1635,7 @@ class JobManager:
     @staticmethod
     def _album_fields(p: Preview, track: TrackMeta) -> tuple[str | None, str | None, int | None]:
         if p.layout is LayoutMode.PLAYLIST:
-            return p.playlist_name or PLAYLISTS_FOLDER, None, None
+            return p.playlist_name or tr("Playlista"), None, None
         tags = tagging.basic_tags_for(track, p.release, p.layout)
         if p.layout is LayoutMode.SINGLE:
             return SINGLES_FOLDER, tags.album_artist, None

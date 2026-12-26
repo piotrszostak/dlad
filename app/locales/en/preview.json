@@ -133,5 +133,6 @@
  "Nieprawidłowy wybór wydania.": "Invalid choice of release.",
  "„{artist} – {title}”": "“{artist} – {title}”",
  "{source}: „{value}”": "{source}: “{value}”",
- "Tytuł utworu": "Track title"
+ "Tytuł utworu": "Track title",
+ "Rozdział {i}": "Chapter {i}"
 }

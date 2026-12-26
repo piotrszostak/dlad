@@ -219,6 +219,17 @@ def safe_unlink(path: str | Path) -> bool:
     return True
 
 
+def rename_dir(src: str | Path, dst: str | Path) -> None:
+    """Rename a folder within its parent; `dst` must not exist or be an empty folder."""
+    s, d = _check_raw(src), _check_raw(dst)
+    if s.is_symlink() or d.is_symlink():
+        raise PathError(tr("Folder nie może być dowiązaniem."), detail=str(s))
+    s, d = ensure_allowed(s), ensure_allowed(d)
+    if s.parent != d.parent or any(r == s or r.is_relative_to(s) for r in allowed_roots()):
+        raise PathError(tr("Nie można zmienić nazwy tego folderu."), detail=str(s))
+    os.rename(s, d)
+
+
 def _is_job_tmp_dir(resolved: Path) -> bool:
     parent = resolved.parent
     if parent == _data_tmp_dir():

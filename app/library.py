@@ -42,7 +42,7 @@ from app import config, covers, db, fetch, paths, pool, preview, settings, taggi
 from app.i18n import N_, begins_like, localize, plural, tr
 from app.metadata import musicbrainz
 from app.models import (
-    PLAYLISTS_FOLDER,
+    PLAYLISTS_FOLDERS,
     SINGLES_FOLDER,
     BasicTags,
     LayoutMode,
@@ -235,7 +235,7 @@ def _mtime(path: Path) -> float:
 
 def _layout_for(folder: Path, root: Path) -> str:
     rel = folder.relative_to(root).parts
-    if rel and rel[0] == PLAYLISTS_FOLDER:
+    if rel and rel[0] in PLAYLISTS_FOLDERS.values():
         return LayoutMode.PLAYLIST.value
     if folder.name == SINGLES_FOLDER:
         return LayoutMode.SINGLE.value

@@ -21,10 +21,8 @@ JS_CATALOGS = ROOT / "app" / "static" / "locales" / "en"
 POLISH = re.compile("[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ„]")
 PLACEHOLDER = re.compile(r"\{[^}]*\}")
 
-# Polish on purpose: folder names and tags must not depend on the language; the rest is
-# data used for recognising names, never shown.
+# Data used for recognising names, never shown.
 PY_NOT_TRANSLATED = {
-    "Rozdział ",
     "różni wykonawcy", "ł", "Ł",
 }  # fmt: skip
 # Names that are the same in both languages.
@@ -32,6 +30,7 @@ JS_SAME = {
     "Album", "album", "Format", "Log", "Start", "SponsorBlock", "ReplayGain", "Cookies", "YouTube",
     "YouTube Music", "Deezer", "iTunes", "Cover Art Archive", "Deno", "Menu", "dlad", "yt-dlp",
     "opus", "m4a", "mp3", "kB/s", "1 album", "Polski", "English", "Sponsor", "https://…", "Język / Language",
+    "Playlisty / Playlists", "OK",
 }  # fmt: skip
 
 

@@ -152,8 +152,15 @@ function templatePicker(initial, onValid) {
 function languageCard() {
   const saved = state.settings.language;
   const apply = async (v) => {
-    if (await save({ language: v })) location.reload();
-    else row.set(saved);
+    if (!await save({ language: v })) { row.set(saved); return; }
+    const { notice } = state.settings;
+    if (!notice) { location.reload(); return; }
+    // The server answers in the new language already; the page follows after the reload.
+    ui.modal({
+      title: 'Playlisty / Playlists',
+      content: el('p', { text: notice }),
+      actions: [{ label: 'OK', kind: 'primary', onClick: () => {} }],
+    }).el.addEventListener('close', () => location.reload());
   };
   const row = ui.buttonRow([{ value: 'auto', label: tr('Automatycznie') }, { value: 'pl', label: 'Polski' }, { value: 'en', label: 'English' }],
     saved, (v) => {
@@ -170,7 +177,7 @@ function languageCard() {
       m.el.addEventListener('close', () => { if (!confirmed) row.set(saved); });
     }, { label: tr('Język') });
   return card({ title: 'Język / Language', iconName: 'languages',
-    hint: tr('Automatycznie: polski, gdy przeglądarka jest po polsku, a w innym wypadku angielski. Wybór dotyczy całej aplikacji i polecenia dlad. Uwagi i logi zapisane wcześniej zostają w języku, w którym powstały.') },
+    hint: tr('Automatycznie: polski, gdy przeglądarka jest po polsku, a w innym wypadku angielski. Wybór dotyczy całej aplikacji i polecenia dlad. Zmiana języka zmienia też nazwę folderu z playlistami (Playlisty albo Playlists). Uwagi, logi i nazwy utworów zapisane wcześniej zostają w języku, w którym powstały.') },
     row.el);
 }
 

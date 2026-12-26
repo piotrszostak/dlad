@@ -61,7 +61,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from app import covers, db, events, fetch, links, paths, pool
+from app import covers, db, events, fetch, links, paths, playlists, pool
 from app import settings as settings_mod
 from app.config import get_config
 from app.i18n import N_, begins_like, tr
@@ -1242,7 +1242,7 @@ def chapter_titles(titles: list[str]) -> list[tuple[str, str]]:
     dashed = [_DASH_TITLE_RE.match(t) for t in clean]
     if clean and all(dashed):
         return [(m.group(1), m.group(2)) for m in dashed if m]
-    return [("", t or f"Rozdział {i}") for i, t in enumerate(clean, 1)]
+    return [("", t or tr("Rozdział {i}", i=i)) for i, t in enumerate(clean, 1)]
 
 
 def album_title(title: str) -> str:
@@ -1556,6 +1556,7 @@ async def _compute_paths(ctx: _Ctx) -> None:
         "existing_folder": await asyncio.to_thread(
             existing_folder, p, ctx.options["target_root"], ctx.options["template"]
         ),
+        "playlists_folder": playlists.folder(ctx.options["target_root"]),
     }
     helper = pool.get_pool()
     result = await helper.helper("naming.build_paths", payload)

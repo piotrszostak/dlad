@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, HTTPException, UploadFile
 
-from app import pool
+from app import library, playlists, pool
 from app import settings as settings_mod
 from app.i18n import tr
 
@@ -35,9 +35,26 @@ async def get_settings() -> dict:
 @router.put("/settings")
 async def put_settings(patch: JsonObject) -> dict:
     try:
-        return settings_mod.update_settings(patch)
+        result = settings_mod.update_settings(patch)
     except ValueError as exc:
         raise _bad_request(exc) from None
+    if "language" in patch:
+        notices = await _rename_playlists_folder()
+        if notices:
+            return {**result, "notice": " ".join(notices)}  # shown once, not a setting
+    return result
+
+
+async def _rename_playlists_folder() -> list[str]:
+    # A scan that saw the old name would drop the renamed files from the library.
+    scanning, status = library.scan_running(), library.scan_status()
+    if scanning:
+        await library.stop_scan()
+    try:
+        return await playlists.rename_to_language()
+    finally:
+        if scanning:
+            library.start_scan(full=bool(status and status["full"]))
 
 
 @router.post("/settings/template-preview")

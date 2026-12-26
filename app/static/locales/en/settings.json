@@ -36,7 +36,7 @@
  "Zmień język": "Change language",
  "Anuluj": "Cancel",
  "Język": "Language",
- "Automatycznie: polski, gdy przeglądarka jest po polsku, a w innym wypadku angielski. Wybór dotyczy całej aplikacji i polecenia dlad. Uwagi i logi zapisane wcześniej zostają w języku, w którym powstały.": "Automatic: Polish when the browser is in Polish, English otherwise. The choice applies to the whole app and to the dlad command. Notes and logs saved earlier stay in the language they were written in.",
+ "Automatycznie: polski, gdy przeglądarka jest po polsku, a w innym wypadku angielski. Wybór dotyczy całej aplikacji i polecenia dlad. Zmiana języka zmienia też nazwę folderu z playlistami (Playlisty albo Playlists). Uwagi, logi i nazwy utworów zapisane wcześniej zostają w języku, w którym powstały.": "Automatic: Polish when the browser is in Polish, English otherwise. The choice applies to the whole app and to the dlad command. Changing the language also renames the playlists folder (Playlisty or Playlists). Notes, logs and track names saved earlier stay in the language they were written in.",
  "biblioteka": "library",
  "dodatkowy": "extra",
  "nie istnieje": "does not exist",

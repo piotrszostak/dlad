@@ -27,9 +27,10 @@ from typing import Literal
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import sanitize_filename, sanitize_path
 
+from app import i18n
 from app.i18n import N_, tr
 from app.models import (
-    PLAYLISTS_FOLDER,
+    PLAYLISTS_FOLDERS,
     SINGLES_FOLDER,
     VARIOUS_ARTISTS,
     LayoutMode,
@@ -58,7 +59,6 @@ _FEAT_SPLIT_RE = re.compile(r"\s*[(\[]?\s*\b(?:feat\.?|ft\.?|featuring)\s+|\s*,\
 # First pass shortens each field down to this many characters, the second down to 1.
 _SHRINK_MIN_LENGTHS = (20, 1)
 _MAX_NUMBER_SUFFIX = 999
-_DEFAULT_PLAYLIST_NAME = "Playlista"
 _SINGLE_FALLBACK_PROBLEM = N_("brak danych albumu, zapisano jak singiel")
 
 _ydl: YoutubeDL | None = None
@@ -86,6 +86,7 @@ def build_paths(
     existing: set[str],
     collision_policy: Literal["skip", "overwrite", "number"] = "skip",
     existing_folder: str | None = None,
+    playlists_folder: str | None = None,
 ) -> dict[str, PathResult]:
     """Relative target paths for `tracks` (key -> PathResult).
 
@@ -94,6 +95,7 @@ def build_paths(
     number = playlist_position.
     existing_folder: folder of the album already in the library, relative to the root; used
     exactly as it is (it may have a name dlad would not create). folder_override wins.
+    playlists_folder: PLAYLIST only, see playlists.folder(); default: in the current language.
 
     Collisions are compared case-insensitively (after NFC), because the library
     may live on (or be copied to) Windows/macOS file systems. Two tracks of the
@@ -115,6 +117,7 @@ def build_paths(
             playlist_width=width,
             ext=ext,
             existing_folder=existing_folder,
+            playlists_folder=playlists_folder,
         )
         results[track.key] = _resolve(plan, ext, taken_existing, taken_batch, collision_policy)
     return results
@@ -195,6 +198,7 @@ def _plan_for(
     playlist_width: int,
     ext: str,
     existing_folder: str | None = None,
+    playlists_folder: str | None = None,
 ) -> _Plan:
     problems: list[str] = []
     if layout is LayoutMode.ALBUM:
@@ -235,11 +239,11 @@ def _plan_for(
         labels = {}
     else:
         template_text = (
-            f"{_escape_literal(PLAYLISTS_FOLDER)}/%(playlist)s/"
+            f"{_escape_literal(playlists_folder or PLAYLISTS_FOLDERS[i18n.current()])}/%(playlist)s/"
             f"%(track_number)0{playlist_width}d - %(artist)s - %(title)s"
         )
         values = {
-            "playlist": playlist_name or _DEFAULT_PLAYLIST_NAME,
+            "playlist": playlist_name or tr("Playlista"),
             "artist": track.artist,
             "track_number": _positive(track.playlist_position) or index + 1,
             "title": track.title,

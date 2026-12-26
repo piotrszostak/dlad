@@ -685,6 +685,39 @@ async def test_playlist_without_cover_file(manager: jobs.JobManager, fake_pool: 
     assert_clean_library()
 
 
+async def test_playlist_after_a_language_change(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    from app import i18n, playlists
+
+    (config.get_config().library / "Playlisty").mkdir()
+    i18n.use("en")
+    p = await make_preview(1, layout=LayoutMode.PLAYLIST)
+    assert await playlists.rename_to_language() == []
+    job = await wait_job(manager, await manager.submit(make_spec(p)))
+    assert job["state"] == "done"
+    rel = [f.relative_to(config.get_config().library).as_posix() for f in library_files()]
+    assert rel == ["Playlists/Moja składanka/01 - Artist A - Song 1.opus"]
+    assert job["folder"] == "Playlists/Moja składanka"
+
+
+async def test_untitled_chapter_is_not_copied_after_a_language_change(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(1)
+    job = await wait_job(manager, await manager.submit(make_spec(p)))
+    old = Path(job["tracks"][0]["final_path"])
+    track = p.tracks[0]
+    track.chapter_index, track.title = 1, "Chapter 1"
+    db.execute("UPDATE archive SET chapter_index = 1")
+    job_id = "again"
+    skipped: list[dict] = []
+    manager._set_track = lambda _j, _k, **f: skipped.append(f)  # type: ignore[method-assign]
+    manager._log = lambda *_a: None  # type: ignore[method-assign]
+    await manager._reuse_archived(job_id, make_spec(p), p, old.parent, [(track, str(old))])
+    assert [f["state"] for f in skipped] == ["skipped"]
+
+
 # ---------------------------------------------------------------- scheduler, logs
 
 
