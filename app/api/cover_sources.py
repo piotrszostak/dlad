@@ -19,13 +19,17 @@ from fastapi import APIRouter, Body, Form, HTTPException, UploadFile
 
 from app import cover_sources, covers, fetch
 from app import preview as preview_mod
+from app.i18n import tr
 from app.models import CoverCandidate, LayoutMode, Source, to_dict
 
 router = APIRouter()
 
 MAX_FIELD_LEN = 300
 MAX_URL_LEN = 2000
-_NOT_FOUND = {"code": "not_found", "message_pl": "Nie ma takiego podglądu."}
+
+
+def _not_found() -> dict:
+    return {"code": "not_found", "message_pl": tr("Nie ma takiego podglądu.")}
 
 
 def _invalid(message_pl: str) -> HTTPException:
@@ -37,7 +41,7 @@ def _text(body: dict[str, Any], key: str, *, limit: int = MAX_FIELD_LEN) -> str 
     if value is None:
         return None
     if not isinstance(value, str) or len(value) > limit:
-        raise _invalid("Nieprawidłowe dane wyszukiwania okładki.")
+        raise _invalid(tr("Nieprawidłowe dane wyszukiwania okładki."))
     return value.strip()
 
 
@@ -45,9 +49,9 @@ def _preview_id(value: Any) -> str | None:
     if value is None or value == "":
         return None
     if not isinstance(value, str) or len(value) > 100:
-        raise _invalid("Nieprawidłowy identyfikator podglądu.")
+        raise _invalid(tr("Nieprawidłowy identyfikator podglądu."))
     if preview_mod.get_preview(value) is None:
-        raise HTTPException(status_code=404, detail=_NOT_FOUND)
+        raise HTTPException(status_code=404, detail=_not_found())
     return value
 
 
@@ -59,7 +63,7 @@ async def _attach(
     try:
         await preview_mod.add_covers(preview_id, found, choose=choose)
     except preview_mod.PreviewNotFound:
-        raise HTTPException(status_code=404, detail=_NOT_FOUND) from None
+        raise HTTPException(status_code=404, detail=_not_found()) from None
 
 
 @router.post("/covers/search")
@@ -73,7 +77,7 @@ async def post_covers_search(body: Annotated[dict[str, Any], Body()]) -> dict:
         if p is not None and p.layout is LayoutMode.ALBUM and p.release is not None:
             mb_release_id = p.release.mb_release_id
     if not artist and not album:
-        raise _invalid("Podaj wykonawcę albo album.")
+        raise _invalid(tr("Podaj wykonawcę albo album."))
     order = cover_sources.source_order()
     found = await cover_sources.search(artist, album, mb_release_id=mb_release_id, order=order)
     await _attach(preview_id, found)
@@ -97,7 +101,7 @@ def _bad_image(exc: fetch.FetchError) -> HTTPException:
 async def post_covers_from_url(body: Annotated[dict[str, Any], Body()]) -> dict:
     url = _text(body, "url", limit=MAX_URL_LEN)
     if not url:
-        raise _invalid("Wklej adres obrazka.")
+        raise _invalid(tr("Wklej adres obrazka."))
     preview_id = _preview_id(body.get("preview_id"))
     try:
         data = await fetch.fetch_untrusted_image(url)  # SSRF checks, limits, JPEG re-encode

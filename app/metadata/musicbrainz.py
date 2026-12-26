@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app import fetch
+from app.i18n import tr
+from app.metadata import deezer
 from app.models import (
     VARIOUS_ARTISTS,
     MatchResult,
@@ -152,20 +154,11 @@ def _year(date: str | None) -> int | None:
     return None
 
 
-def _plural_tracks(n: int) -> str:
-    if n == 1:
-        return "utwór"
-    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
-        return "utwory"
-    return "utworów"
-
-
 def _count_difference(candidate: int, reference: int) -> str | None:
     diff = candidate - reference
     if diff == 0:
         return None
-    word = "więcej" if diff > 0 else "mniej"
-    return f"{abs(diff)} {_plural_tracks(abs(diff))} {word}"
+    return deezer.count_difference(diff)
 
 
 def _escape_phrase(text: str) -> str:
@@ -265,15 +258,15 @@ def _summary_differences(
     """Polish differences; the year is informational and never blocks a confident match."""
     diffs: list[str] = []
     if not _same_artist(reference.album_artist, s.credit):
-        diffs.append("inny wykonawca")
+        diffs.append(tr("inny wykonawca"))
     if not _same_title(s.title, reference.album):
-        diffs.append("inny tytuł")
+        diffs.append(tr("inny tytuł"))
     count = _count_difference(s.track_count, reference.total_tracks)
     if count:
         diffs.append(count)
     year = _year(s.date)
     if with_year and year and reference.release_year and year != reference.release_year:
-        diffs.append(f"inny rok ({year})")
+        diffs.append(tr("inny rok ({year})", year=year))
     return diffs
 
 
@@ -281,7 +274,7 @@ def _duration_differences(release: ReleaseMeta, reference: ReleaseMeta) -> list[
     if len(release.tracks) != len(reference.tracks):
         if len(release.tracks) != reference.total_tracks:
             return []  # already reported as a track count difference
-        return ["nie można porównać długości utworów"]
+        return [tr("nie można porównać długości utworów")]
     off = 0
     unknown = 0
     for mb_track, ref_track in zip(release.tracks, reference.tracks, strict=True):
@@ -293,9 +286,17 @@ def _duration_differences(release: ReleaseMeta, reference: ReleaseMeta) -> list[
             off += 1
     diffs = []
     if off:
-        diffs.append(f"inna długość: {off} {_plural_tracks(off)} (ponad 3 s lub 2%)")
+        diffs.append(
+            tr(
+                "inna długość: {n} {tracks} (ponad 3 s lub 2%)",
+                n=off,
+                tracks=deezer.plural_tracks(off),
+            )
+        )
     if unknown:
-        diffs.append(f"brak długości: {unknown} {_plural_tracks(unknown)}")
+        diffs.append(
+            tr("brak długości: {n} {tracks}", n=unknown, tracks=deezer.plural_tracks(unknown))
+        )
     return diffs
 
 
@@ -346,7 +347,9 @@ async def match_release(
     """
     budget = budget or RequestBudget()
     if not reference.album.strip() or not reference.album_artist.strip():
-        return _not_found(fallback_source, "Brak tytułu albumu lub wykonawcy do wyszukania."), None
+        return _not_found(
+            fallback_source, tr("Brak tytułu albumu lub wykonawcy do wyszukania.")
+        ), None
 
     query = (
         f'release:"{_escape_phrase(base_title(reference.album))}" '
@@ -363,14 +366,14 @@ async def match_release(
     preselected = [s for s in same_title if _same_artist(reference.album_artist, s.credit)]
     if not preselected:
         if not same_title:
-            return _not_found(fallback_source, "MusicBrainz nie zna tego albumu."), None
+            return _not_found(fallback_source, tr("MusicBrainz nie zna tego albumu.")), None
         candidates = [_candidate(s, s.differences) for s in same_title[:MAX_CANDIDATES]]
         return (
             MatchResult(
                 status="uncertain",
                 chosen=fallback_source,
                 candidates=candidates,
-                reasons=["MusicBrainz zna album o tym tytule, ale innego wykonawcy."],
+                reasons=[tr("MusicBrainz zna album o tym tytule, ale innego wykonawcy.")],
             ),
             None,
         )
@@ -421,9 +424,9 @@ async def match_release(
 
     candidates = [_candidate(s, fetched.get(s.id, s.differences)) for s in pool]
     candidates.sort(key=lambda c: (c.ref not in fetched, len(c.differences)))
-    reasons = ["Żadne wydanie w MusicBrainz nie zgadza się w pełni z albumem."]
+    reasons = [tr("Żadne wydanie w MusicBrainz nie zgadza się w pełni z albumem.")]
     if not exact:
-        reasons.append("MusicBrainz nie ma wydania z tą samą liczbą utworów.")
+        reasons.append(tr("MusicBrainz nie ma wydania z tą samą liczbą utworów."))
     return (
         MatchResult("uncertain", fallback_source, candidates[:MAX_CANDIDATES], reasons),
         best[0] if best else None,

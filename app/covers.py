@@ -22,6 +22,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from app import config, cover_hosts, db, fetch, paths
+from app.i18n import tr
 from app.models import CoverCandidate, Source
 
 THUMB_PX = 300
@@ -71,15 +72,15 @@ def _open_image(data: bytes) -> Image.Image:
             img = Image.open(io.BytesIO(data), formats=fetch.ALLOWED_IMAGE_FORMATS)
             width, height = img.size
             if width <= 0 or height <= 0 or width * height > fetch.MAX_IMAGE_PIXELS:
-                raise fetch.FetchError("Obraz ma za dużo pikseli.", detail=f"{width}x{height}")
+                raise fetch.FetchError(tr("Obraz ma za dużo pikseli."), detail=f"{width}x{height}")
             img.load()
             return img
     except fetch.FetchError:
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
-        raise fetch.FetchError("Obraz ma za dużo pikseli.", detail=str(exc)) from exc
+        raise fetch.FetchError(tr("Obraz ma za dużo pikseli."), detail=str(exc)) from exc
     except Exception as exc:  # Pillow raises many types for broken input
-        raise fetch.FetchError("Plik nie jest obrazem.", detail=type(exc).__name__) from exc
+        raise fetch.FetchError(tr("Plik nie jest obrazem."), detail=type(exc).__name__) from exc
 
 
 def _to_rgb(img: Image.Image) -> Image.Image:
@@ -216,7 +217,7 @@ def _cached(cover_id: str, source: Source) -> CoverCandidate | None:
 async def register_remote(url: str, source: Source) -> CoverCandidate:
     """Register a cover from a trusted source URL (fetched via fetch.py, cached, thumbnail)."""
     if cover_hosts.allowed_cover_url(url) is None:
-        raise fetch.FetchError("Adres okładki spoza dozwolonych serwisów.", detail=url[:200])
+        raise fetch.FetchError(tr("Adres okładki spoza dozwolonych serwisów."), detail=url[:200])
     cover_id = _id_for_url(url)
     found = await asyncio.to_thread(_cached, cover_id, source)
     if found is not None:

@@ -17,7 +17,7 @@ dlad to lokalna aplikacja (serwer FastAPI + ekran w przeglądarce, port 8765) do
 
 ## Język i styl
 
-- Kod, nazwy, komentarze w kodzie: po angielsku. Komunikaty dla użytkownika, UI, README, logi widoczne w UI: po polsku.
+- Kod, nazwy, komentarze w kodzie: po angielsku. Teksty widoczne dla użytkownika (UI, komunikaty, logi widoczne w UI, skrypt `dlad`) piszesz po polsku w `tr("…")` (Python: `app/i18n.py`, JS: `js/i18n.js`) i od razu dodajesz angielską wersję w `locales/en/<obszar>.json`; w `dlad` polski i angielski tekst stoją obok siebie w wywołaniu. Pilnuje tego `tests/test_i18n.py`. README po angielsku.
 - Python 3.12 lub nowszy (kod musi działać na 3.12, więc bez składni i modułów z 3.13+), typowanie wszędzie (`from __future__ import annotations`), `dataclasses` lub Pydantic tam, gdzie wymaga tego FastAPI.
 - Formatowanie i lint: `ruff format` i `ruff check` bez ostrzeżeń. Bash: `shellcheck` bez ostrzeżeń.
 - Testy: `pytest`, bez sieci. Każde zadanie kończy się zielonym `pytest -q` dla całego repozytorium, nie tylko dla własnych testów.

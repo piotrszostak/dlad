@@ -39,6 +39,7 @@ from mutagen.mp4 import MP4
 from mutagen.oggopus import OggOpus
 
 from app import config, covers, db, fetch, paths, pool, preview, settings, tagging
+from app.i18n import N_, begins_like, localize, plural, tr
 from app.metadata import musicbrainz
 from app.models import (
     PLAYLISTS_FOLDER,
@@ -57,7 +58,8 @@ AUDIO_FORMATS = {".opus": "opus", ".m4a": "m4a", ".mp3": "mp3"}
 FORMAT_ORDER = ("opus", "m4a", "mp3")
 MEDIA_TYPES = {"opus": "audio/ogg", "m4a": "audio/mp4", "mp3": "audio/mpeg"}
 COVER_FILE = tagging.COVER_FILE_NAME
-MISSING_PREFIX = "Brakuje "  # review reason written by "Sprawdź kompletność"
+# review reason written by "Sprawdź kompletność"
+MISSING_REASON = N_("Brakuje {missing} {word} z wydania w MusicBrainz.")
 PAGE_SIZE = 48
 MAX_PAGE_SIZE = 200
 OPEN_TIMEOUT_S = 10
@@ -115,7 +117,7 @@ def _sorted_formats(formats: Iterable[str]) -> list[str]:
 def _album_row(album_id: int) -> Any:
     row = db.query_one("SELECT * FROM library_albums WHERE id = ?", (album_id,))
     if row is None:
-        raise LibraryError("not_found", "Nie ma takiego albumu w Bibliotece.", 404)
+        raise LibraryError("not_found", tr("Nie ma takiego albumu w Bibliotece."), 404)
     return row
 
 
@@ -534,7 +536,7 @@ def _decode_cursor(cursor: str) -> tuple[float, int]:
         ts, _, ident = cursor.rpartition("_")
         return float(ts), int(ident)
     except ValueError as exc:
-        raise LibraryError("bad_cursor", "Nieprawidłowy kursor listy.") from exc
+        raise LibraryError("bad_cursor", tr("Nieprawidłowy kursor listy.")) from exc
 
 
 def _escape_like(text: str) -> str:
@@ -601,7 +603,7 @@ async def _album_summary(row: Any) -> dict:
         "formats": db.loads(row["formats"], []),
         "origin": row["origin"],
         "needs_review": bool(row["needs_review"]),
-        "review_reasons": db.loads(row["review_reasons"], []),
+        "review_reasons": [localize(r) for r in db.loads(row["review_reasons"], [])],
         "downloaded_at": row["downloaded_at"],
         "has_mb": bool(row["mb_release_id"]),
         "track_count": row["n"] if "n" in row.keys() else None,
@@ -754,7 +756,7 @@ async def set_cover(album_id: int, cover_id: str) -> dict:
     """Use a registered cover: cover.jpg (ALBUM only) + embedded in every track."""
     row = _album_row(album_id)
     if covers.get_candidate(cover_id) is None:
-        raise LibraryError("cover_not_found", "Nie ma takiej okładki.", 404)
+        raise LibraryError("cover_not_found", tr("Nie ma takiej okładki."), 404)
     src = await covers.full_image(cover_id)
     tmp = config.get_config().tmp_dir
     await asyncio.to_thread(tmp.mkdir, parents=True, exist_ok=True)
@@ -786,16 +788,16 @@ async def set_cover(album_id: int, cover_id: str) -> dict:
 async def _sanitize_folder(folder: str) -> str:
     """Each segment of a user folder made Windows-safe by naming.sanitize_component."""
     if not isinstance(folder, str) or not folder.strip() or "\x00" in folder:
-        raise LibraryError("bad_folder", "Podaj nazwę folderu.")
+        raise LibraryError("bad_folder", tr("Podaj nazwę folderu."))
     parts = [p.strip() for p in folder.replace("\\", "/").split("/") if p.strip()]
     if any(p in (".", "..") for p in parts) or not parts:
-        raise LibraryError("bad_folder", "Folder nie może zawierać „..”.")
+        raise LibraryError("bad_folder", tr("Folder nie może zawierać „..”."))
     clean: list[str] = []
     for part in parts:
         result = await pool.get_pool().helper("naming.sanitize_component", {"text": part})
         text = result.get("text") if isinstance(result, dict) else None
         if not text:
-            raise LibraryError("bad_folder", f"Nieprawidłowa nazwa: {part}")
+            raise LibraryError("bad_folder", tr("Nieprawidłowa nazwa: {part}", part=part))
         clean.append(text)
     return "/".join(clean)
 
@@ -850,22 +852,26 @@ def _move_sync(row: Any, target_root: Path, rel: str) -> Path:
     src = paths.ensure_allowed(row["folder_path"], allow_data_dir=False)
     dst = paths.safe_join(target_root, rel)
     if dst == src:
-        raise LibraryError("same_folder", "Album już leży w tym folderze.")
+        raise LibraryError("same_folder", tr("Album już leży w tym folderze."))
     if dst.is_relative_to(src):
-        raise LibraryError("bad_folder", "Nie można przenieść albumu do jego podfolderu.")
+        raise LibraryError("bad_folder", tr("Nie można przenieść albumu do jego podfolderu."))
     other = db.query_one(
         "SELECT id FROM library_albums WHERE folder_path = ? AND id != ?", (str(dst), row["id"])
     )
     if other is not None:
-        raise LibraryError("folder_taken", "Ten folder jest już innym albumem w Bibliotece.", 409)
+        raise LibraryError(
+            "folder_taken", tr("Ten folder jest już innym albumem w Bibliotece."), 409
+        )
     files = _folder_files(src)
     if not files:
-        raise LibraryError("no_files", "W folderze albumu nie ma plików do przeniesienia.", 409)
+        raise LibraryError("no_files", tr("W folderze albumu nie ma plików do przeniesienia."), 409)
     pairs = [(f, dst / f.name) for f in files]
     taken = [d.name for _s, d in pairs if d.exists()]
     if taken:
         raise LibraryError(
-            "collision", f"W nowym folderze są już pliki: {', '.join(taken[:5])}.", 409
+            "collision",
+            tr("W nowym folderze są już pliki: {items}.", items=", ".join(taken[:5])),
+            409,
         )
     moved = _move_files(pairs)
     with db.tx() as conn:
@@ -888,34 +894,36 @@ async def move_album(album_id: int, folder: str, target_root: str | None = None)
     current_root = _root_of(Path(row["folder_path"]))
     root_raw = target_root or (str(current_root) if current_root else None)
     if root_raw is None:
-        raise LibraryError("folder_denied", "Album leży poza dozwolonymi folderami.", 409)
+        raise LibraryError("folder_denied", tr("Album leży poza dozwolonymi folderami."), 409)
     try:
         root = paths.ensure_allowed(root_raw, allow_data_dir=False)
     except paths.PathError as exc:
         raise LibraryError("folder_denied", exc.message_pl) from exc
     if root not in paths.allowed_roots():
-        raise LibraryError("folder_denied", "To nie jest dozwolony folder docelowy.")
+        raise LibraryError("folder_denied", tr("To nie jest dozwolony folder docelowy."))
     rel = await _sanitize_folder(folder)
     try:
         await asyncio.to_thread(_move_sync, row, root, rel)
     except paths.PathError as exc:
         raise LibraryError("folder_denied", exc.message_pl) from exc
     except OSError as exc:
-        raise LibraryError("move_failed", f"Nie udało się przenieść plików: {exc}", 500) from exc
+        raise LibraryError(
+            "move_failed", tr("Nie udało się przenieść plików: {exc}", exc=exc), 500
+        ) from exc
     return await get_album(album_id)
 
 
 # --------------------------------------------------------------------------- MusicBrainz
 
 _FIELD_LABELS = {
-    "album": "Album",
-    "album_artist": "Wykonawca albumu",
-    "release_year": "Rok",
-    "title": "Tytuł",
-    "artist": "Wykonawca",
-    "track": "Numer",
-    "disc": "Płyta",
-    "total": "Utworów na płycie",
+    "album": N_("Album"),
+    "album_artist": N_("Wykonawca albumu"),
+    "release_year": N_("Rok"),
+    "title": N_("Tytuł"),
+    "artist": N_("Wykonawca"),
+    "track": N_("Numer"),
+    "disc": N_("Płyta"),
+    "total": N_("Utworów na płycie"),
 }
 
 
@@ -953,7 +961,7 @@ def _reference_release(row: Any, tracks: list[Any]) -> ReleaseMeta:
 async def _release_for(row: Any, tracks: list[Any]) -> ReleaseMeta:
     """MusicBrainz release of the album (by stored id, else a confident match)."""
     if row["layout"] != LayoutMode.ALBUM.value:
-        raise LibraryError("not_album", "Ta akcja działa tylko dla albumów.")
+        raise LibraryError("not_album", tr("Ta akcja działa tylko dla albumów."))
     try:
         if row["mb_release_id"]:
             return await musicbrainz.fetch_release(row["mb_release_id"])
@@ -962,11 +970,11 @@ async def _release_for(row: Any, tracks: list[Any]) -> ReleaseMeta:
             reference, prefer_multi_disc=reference.total_discs > 1
         )
     except fetch.FetchError as exc:
-        raise LibraryError("network", f"MusicBrainz nie odpowiada: {exc}", 502) from exc
+        raise LibraryError("network", tr("MusicBrainz nie odpowiada: {exc}", exc=exc), 502) from exc
     if match.status != "confident" or release is None or not release.mb_release_id:
         raise LibraryError(
             "no_match",
-            "Nie znaleziono pewnego wydania w MusicBrainz. "
+            tr("Nie znaleziono pewnego wydania w MusicBrainz. ")
             + " ".join(match.reasons or []).strip(),
             409,
         )
@@ -1038,18 +1046,18 @@ async def _plan_refresh(album_id: int) -> dict:
     row = _album_row(album_id)
     tracks = _track_rows(album_id)
     if not tracks:
-        raise LibraryError("no_files", "Album nie ma utworów.", 409)
+        raise LibraryError("no_files", tr("Album nie ma utworów."), 409)
     release = await _release_for(row, tracks)
     root = _root_of(Path(row["folder_path"]))
     if root is None:
-        raise LibraryError("folder_denied", "Album leży poza dozwolonymi folderami.", 409)
+        raise LibraryError("folder_denied", tr("Album leży poza dozwolonymi folderami."), 409)
     template = await _template()
     # The album folder keeps its name, like new downloads into it (decision 2026-12-22).
     keep_folder = (
         _folder_in_root(Path(row["folder_path"]), root) if _single_album_folder(template) else None
     )
     album_changes = [
-        {"field": f, "label": _FIELD_LABELS[f], "old": row[f], "new": new}
+        {"field": f, "label": tr(_FIELD_LABELS[f]), "old": row[f], "new": new}
         for f, new in (
             ("album_artist", release.album_artist),
             ("album", release.album),
@@ -1093,14 +1101,14 @@ async def _plan_refresh(album_id: int) -> dict:
             },
         )
         if "error" in result:
-            raise LibraryError("naming", "Nie udało się wyliczyć nazw plików.", 500)
+            raise LibraryError("naming", tr("Nie udało się wyliczyć nazw plików."), 500)
         by_id = {lt["id"]: lt for lt in group}
         for meta in metas:
             lt = by_id[int(meta.key.split(":", 1)[1])]
             cur = on_disk.get(lt["id"], lt)
             new_path = paths.safe_join(root, result["paths"][meta.key]["rel_path"])
             changes = [
-                {"field": f, "label": _FIELD_LABELS[f], "old": old, "new": new}
+                {"field": f, "label": tr(_FIELD_LABELS[f]), "old": old, "new": new}
                 for f, old, new in (
                     ("title", cur["title"], meta.title),
                     ("artist", cur["artist"], meta.artist),
@@ -1114,7 +1122,7 @@ async def _plan_refresh(album_id: int) -> dict:
             # row is already covered by the album-wide change.
             if lt["id"] in on_disk:
                 changes += [
-                    {"field": f, "label": _FIELD_LABELS[f], "old": cur[f], "new": new}
+                    {"field": f, "label": tr(_FIELD_LABELS[f]), "old": cur[f], "new": new}
                     for f, new in (
                         ("album", release.album),
                         ("album_artist", release.album_artist),
@@ -1129,7 +1137,7 @@ async def _plan_refresh(album_id: int) -> dict:
                     changes.append(
                         {
                             "field": "total",
-                            "label": _FIELD_LABELS["total"],
+                            "label": tr(_FIELD_LABELS["total"]),
                             "old": cur["total"],
                             "new": total,
                         }
@@ -1201,7 +1209,7 @@ def _apply_sync(plan: dict) -> dict:
             tags = tagging.basic_tags_for(t["meta"], release, LayoutMode.ALBUM)
             tagging.write_tags(src, tags, _embedded_cover(src))
         except Exception as exc:
-            errors.append(f"{src.name}: tagi: {exc}")
+            errors.append(tr("{name}: tagi: {exc}", name=src.name, exc=exc))
     # 2. file names; the album folder follows the renamed tracks
     renames = [(Path(t["old_path"]), Path(t["new_path"])) for t in plan["tracks"]]
     renames = [(s, d) for s, d in renames if s != d]
@@ -1217,7 +1225,9 @@ def _apply_sync(plan: dict) -> dict:
         )
         if other is not None:
             raise LibraryError(
-                "folder_taken", f"Folder {new_folder.name} jest już innym albumem.", 409
+                "folder_taken",
+                tr("Folder {name} jest już innym albumem.", name=new_folder.name),
+                409,
             )
         planned = {Path(t["old_path"]) for t in plan["tracks"]}
         for f in _folder_files(old_folder):
@@ -1226,7 +1236,9 @@ def _apply_sync(plan: dict) -> dict:
     sources = {s for s, _d in renames}
     taken = [d.name for _s, d in renames if d.exists() and d not in sources]
     if taken:
-        raise LibraryError("collision", f"Pliki już istnieją: {', '.join(taken[:5])}.", 409)
+        raise LibraryError(
+            "collision", tr("Pliki już istnieją: {items}.", items=", ".join(taken[:5])), 409
+        )
     # Two phases, so names swapped between tracks do not collide.
     staged = [
         (s, s.with_name(f".dlad-refresh-{i}{s.suffix}"), d) for i, (s, d) in enumerate(renames)
@@ -1286,7 +1298,9 @@ async def refresh_apply(album_id: int) -> dict:
     except paths.PathError as exc:
         raise LibraryError("folder_denied", exc.message_pl) from exc
     except OSError as exc:
-        raise LibraryError("move_failed", f"Nie udało się zmienić nazw plików: {exc}", 500) from exc
+        raise LibraryError(
+            "move_failed", tr("Nie udało się zmienić nazw plików: {exc}", exc=exc), 500
+        ) from exc
     out = await get_album(album_id)
     out["errors"] = result["errors"]
     out["renamed"] = result["renamed"]
@@ -1297,10 +1311,10 @@ async def refresh_apply(album_id: int) -> dict:
 
 
 def _set_missing_reason(row: Any, missing: int) -> None:
-    reasons = [r for r in db.loads(row["review_reasons"], []) if not r.startswith(MISSING_PREFIX)]
+    reasons = [r for r in db.loads(row["review_reasons"], []) if not begins_like(r, MISSING_REASON)]
     if missing:
-        word = "utworu" if missing == 1 else "utworów"
-        reasons.append(f"{MISSING_PREFIX}{missing} {word} z wydania w MusicBrainz.")
+        word = plural(missing, "utworu", "utworów", "utworów")
+        reasons.append(tr(MISSING_REASON, missing=missing, word=word))
     db.execute(
         "UPDATE library_albums SET review_reasons = ?, needs_review = ? WHERE id = ?",
         (db.dumps(reasons), int(bool(reasons)), row["id"]),
@@ -1359,11 +1373,13 @@ async def fetch_missing(album_id: int) -> dict:
     """
     info = await completeness(album_id)
     if not info["missing"]:
-        raise LibraryError("complete", "Album jest kompletny.", 409)
+        raise LibraryError("complete", tr("Album jest kompletny."), 409)
     url = _source_url(album_id)
     if url is None:
         raise LibraryError(
-            "no_source", "Nie wiadomo, skąd pobrano ten album. Wklej link na ekranie Pobierz.", 409
+            "no_source",
+            tr("Nie wiadomo, skąd pobrano ten album. Wklej link na ekranie Pobierz."),
+            409,
         )
     preview_id = await preview.create_preview(url, allow_duplicate=True)
     deadline = time.monotonic() + FETCH_MISSING_WAIT_S
@@ -1415,16 +1431,16 @@ def audio_file(album_id: int, track_id: int) -> tuple[Path, str]:
         (track_id, album_id),
     )
     if row is None:
-        raise LibraryError("not_found", "Nie ma takiego utworu.", 404)
+        raise LibraryError("not_found", tr("Nie ma takiego utworu."), 404)
     try:
         path = paths.ensure_allowed(row["path"], allow_data_dir=False)
     except paths.PathError as exc:
         raise LibraryError("folder_denied", exc.message_pl, 403) from exc
     fmt = AUDIO_FORMATS.get(path.suffix.lower())
     if fmt is None:
-        raise LibraryError("not_audio", "To nie jest plik audio.", 403)
+        raise LibraryError("not_audio", tr("To nie jest plik audio."), 403)
     if not path.is_file():
-        raise LibraryError("missing_file", "Pliku nie ma już na dysku.", 404)
+        raise LibraryError("missing_file", tr("Pliku nie ma już na dysku."), 404)
     return path, MEDIA_TYPES[fmt]
 
 
@@ -1458,7 +1474,7 @@ def _open_sync(folder: Path) -> str:
             log.info("gdbus ShowFolders failed: %s", exc)
     opener = shutil.which("xdg-open")
     if opener is None:
-        raise LibraryError("no_opener", "Nie można otworzyć menedżera plików.", 501)
+        raise LibraryError("no_opener", tr("Nie można otworzyć menedżera plików."), 501)
     try:
         subprocess.run(
             [opener, str(folder)],
@@ -1468,7 +1484,7 @@ def _open_sync(folder: Path) -> str:
             start_new_session=True,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise LibraryError("open_failed", "Nie udało się otworzyć folderu.", 500) from exc
+        raise LibraryError("open_failed", tr("Nie udało się otworzyć folderu."), 500) from exc
     return "xdg-open"
 
 
@@ -1476,12 +1492,14 @@ async def open_folder(album_id: int) -> dict:
     """Show the album folder in the file manager (native mode only)."""
     row = _album_row(album_id)
     if config.get_config().mode != "native":
-        raise LibraryError("container_mode", "W trybie kontenerowym skopiuj ścieżkę folderu.", 409)
+        raise LibraryError(
+            "container_mode", tr("W trybie kontenerowym skopiuj ścieżkę folderu."), 409
+        )
     try:
         folder = paths.ensure_allowed(row["folder_path"], allow_data_dir=False)
     except paths.PathError as exc:
         raise LibraryError("folder_denied", exc.message_pl, 403) from exc
     if not folder.is_dir():
-        raise LibraryError("missing_folder", "Folderu albumu nie ma już na dysku.", 404)
+        raise LibraryError("missing_folder", tr("Folderu albumu nie ma już na dysku."), 404)
     method = await asyncio.to_thread(_open_sync, folder)
     return {"ok": True, "method": method}

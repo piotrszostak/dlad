@@ -4,7 +4,7 @@ Paste a YouTube Music link, get a clean album: consistent file names, tags, cove
 
 ![Album preview on the Download screen: cover, track list with target file names, metadata sources and format choice](docs/img/download-preview.png)
 
-> **Status:** personal project, version 0.1, tested on Arch Linux only. The user interface is in **Polish**; there is no English translation yet.
+> **Status:** personal project, version 0.1, tested on Arch Linux only. The interface and the `dlad` command speak **English and Polish** (see [Language](#language)).
 
 ## What it does
 
@@ -128,9 +128,13 @@ mb_contact = "me@example.com"         # optional, goes into the MusicBrainz User
 ## Running
 
 1. `dlad up` starts the app and opens `http://127.0.0.1:8765` (the port from `config.toml`).
-2. On the **Pobierz** (Download) screen paste a link and press Enter. The preview appears in a few seconds; metadata from Deezer and MusicBrainz arrives afterwards without blocking the view. Click **Pobierz** to download.
-3. **Kolejka** (Queue) shows progress live; you can add more links while it works. **Biblioteka** (Library) lists the albums, **Ustawienia** (Settings) holds format, name template, covers order, SponsorBlock categories, `cookies.txt` and tool versions.
+2. On the **Download** screen paste a link and press Enter. The preview appears in a few seconds; metadata from Deezer and MusicBrainz arrives afterwards without blocking the view. Click **Download** to start.
+3. **Queue** shows progress live; you can add more links while it works. **Library** lists the albums, **Settings** holds language, format, name template, covers order, SponsorBlock categories, `cookies.txt` and tool versions.
 4. `dlad autostart on` starts the app with your session. For Podman and rootless Docker in container mode this means "after you log in"; to start at boot without logging in, run `loginctl enable-linger "$USER"` once. The same applies to the native user service.
+
+## Language
+
+The app opens in Polish when your browser is set to Polish, and in English otherwise. To choose the language yourself, use the first field in **Settings**; the choice also applies to the `dlad` command, which otherwise follows the system locale (`DLAD_LANG=en dlad doctor` forces a language for one command). Notes and job logs saved earlier stay in the language they were written in. The screenshots show the Polish version.
 
 ## Updating
 
@@ -143,19 +147,19 @@ mb_contact = "me@example.com"         # optional, goes into the MusicBrainz User
 | Problem | What to do |
 |---|---|
 | Something does not work | `dlad doctor`, then `dlad logs`. Each download job has its own log, `~/.local/share/dlad/logs/<job id>.log`. |
-| The browser says **"Nieprawidłowy nagłówek Host"** (bad Host header) | Open the app as `http://127.0.0.1:<port>/`, not under `localhost`, a host name or another port than the one in `config.toml`. |
+| The browser says **"Invalid Host header"** | Open the app as `http://127.0.0.1:<port>/`, not under `localhost`, a host name or another port than the one in `config.toml`. |
 | The port is taken | Change `port` in `config.toml` (see above). |
-| **"YouTube odmówił dostępu (błąd 403)"** or "confirm you're not a bot" | In this order: update yt-dlp (button or `dlad update`); import `cookies.txt` of a logged-in browser in Settings; as a last resort see [PO tokens](#po-tokens-optional). After a 429 or a bot check the queue pauses for 10 minutes on purpose (**Wznów teraz** resumes it); repeating the request would only make the block worse. |
-| "Brak środowiska JavaScript (Deno)" or doctor shows Deno below 2.3.0 | Install or update Deno (`sudo pacman -S --needed deno`); in container mode run `dlad update`. |
-| "Brak programu ffmpeg" | `sudo pacman -S --needed ffmpeg` (container mode: `dlad update`). |
-| "Brak dostępu do folderu" | The target is not on the list: `dlad folder add <path>`. |
+| **"YouTube refused access (error 403)"** or "confirm you're not a bot" | In this order: update yt-dlp (button or `dlad update`); import `cookies.txt` of a logged-in browser in Settings; as a last resort see [PO tokens](#po-tokens-optional). After a 429 or a bot check the queue pauses for 10 minutes on purpose (**Wznów teraz** resumes it); repeating the request would only make the block worse. |
+| "The JavaScript runtime (Deno) needed by yt-dlp is missing" or doctor shows Deno below 2.3.0 | Install or update Deno (`sudo pacman -S --needed deno`); in container mode run `dlad update`. |
+| "ffmpeg is missing" | `sudo pacman -S --needed ffmpeg` (container mode: `dlad update`). |
+| "No access to the folder" | The target is not on the list: `dlad folder add <path>`. |
 | Docker says it cannot connect, or `dlad` says Docker does not answer | The service is not running, or your user is not in the `docker` group (or rootless Docker is not started: `systemctl --user start docker.service`). |
-| "Podman z uprawnieniami roota nie jest obsługiwany" | Run `dlad` as your normal user, without `sudo`. |
+| "Podman with root privileges is not supported" | Run `dlad` as your normal user, without `sudo`. |
 | `dlad install container` says there is no `compose` command | Install `docker-compose` or `podman-compose`. |
 | Container starts without a folder you added (a USB stick) | `dlad` skips folders that are not present and warns. Plug the stick in and run `dlad up`, or remove the folder with `dlad folder remove <path>`. |
 | The container does not start after logging in | `dlad autostart on` was not set, or you stopped it with `dlad down`. Docker: the `docker.service` must be enabled (the script prints the command). Podman: `podman-restart.service` is enabled by `dlad autostart on`. |
 | The preview waits long for MusicBrainz | MusicBrainz limits requests and is sometimes slow; the app shows "MusicBrainz odpowiada wolno" and keeps the rest usable. The download button is active from the start. |
-| Old file names with `...` or a missing title | Use **Odśwież metadane** on the album card; it proposes renaming the files. |
+| Old file names with `...` or a missing title | Use **Refresh metadata** on the album card; it proposes renaming the files. |
 
 ## Security and privacy
 
@@ -179,7 +183,7 @@ The switch is a command, there is no button in the interface. `dlad pot status` 
 
 1. `dlad install native` (once), then `dlad pot on`.
 2. The command installs the plugin, downloads the token server from the plugin's git tag with `git`, installs its dependencies with Deno, writes the user service `dlad-pot.service` and enables it. The service starts and stops together with `dlad.service` and listens on `127.0.0.1:4416`.
-3. `dlad pot status` should say "włączone" for the plugin and the server. The plugin takes effect from the next download.
+3. `dlad pot status` should say "PO tokens: on" and show the plugin version and a running server. The plugin takes effect from the next download.
 
 **With Docker:**
 
@@ -217,7 +221,7 @@ The full log is in `docs/decyzje.md` (Polish); these are the ones that shape how
 - **The archive key includes the chapter number**, because an album in one video is many tracks with the same video id. An archive entry whose file is gone counts as not downloaded.
 - **A track already downloaded as a single** is copied into the album folder (and tagged like the album) instead of being downloaded again.
 - **The queue brakes** for 10 minutes on a 429 or a bot check, instead of retrying and making the block worse.
-- **"Pobieraj bez klikania"** waits for MusicBrainz, because only then it is known whether the match is certain; an uncertain album stops in "Do sprawdzenia".
+- **"Download without clicking"** waits for MusicBrainz, because only then it is known whether the match is certain; an uncertain album stops in "Needs review".
 - **SponsorBlock** works only for video sources, never for official audio. By default every category that yt-dlp can cut is cut; you can narrow the list in Settings.
 - **No preset list in the interface:** every job uses the built-in "Album opus" preset, with the format picked on the Download screen (default from Settings) and the name template from Settings.
 

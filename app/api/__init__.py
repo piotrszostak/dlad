@@ -7,8 +7,11 @@ from __future__ import annotations
 
 from fastapi import HTTPException
 
+from app.i18n import tr
+
 
 def not_implemented() -> None:
     raise HTTPException(
-        status_code=501, detail={"code": "not_implemented", "message_pl": "Jeszcze niedostępne."}
+        status_code=501,
+        detail={"code": "not_implemented", "message_pl": tr("Jeszcze niedostępne.")},
     )

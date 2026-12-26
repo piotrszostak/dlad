@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal
 
+from app.i18n import N_, tr
+
 # ---------------------------------------------------------------- enums
 
 
@@ -74,30 +76,37 @@ class TrackState(StrEnum):
 
 # Error codes returned by worker processes as {"error": {"code", "message_pl", "detail"}}.
 ERROR_MESSAGES_PL: dict[str, str] = {
-    "bot_check": (
+    "bot_check": N_(
         "YouTube prosi o potwierdzenie, że nie jesteś botem. Spróbuj zaimportować cookies, "
         "zaktualizować yt-dlp albo włączyć tokeny PO (dlad pot on)."
     ),
-    "http_403": (
+    "http_403": N_(
         "YouTube odmówił dostępu (błąd 403). Zwykle pomaga aktualizacja yt-dlp, "
         "cookies albo tokeny PO (dlad pot on)."
     ),
-    "geo": "Ta treść jest niedostępna w Twoim regionie.",
-    "login_required": "Ta treść wymaga zalogowania. Zaimportuj cookies w Ustawieniach.",
-    "no_js_runtime": (
+    "geo": N_("Ta treść jest niedostępna w Twoim regionie."),
+    "login_required": N_("Ta treść wymaga zalogowania. Zaimportuj cookies w Ustawieniach."),
+    "no_js_runtime": N_(
         "Brak środowiska JavaScript (Deno) potrzebnego yt-dlp. "
         "Zobacz https://github.com/yt-dlp/yt-dlp/wiki/EJS"
     ),
-    "no_ffmpeg": "Brak programu ffmpeg. Zainstaluj go: sudo pacman -S ffmpeg",
-    "no_space": "Za mało miejsca na dysku.",
-    "rate_limited": "YouTube ogranicza liczbę zapytań (błąd 429). Kolejka wstrzymana.",
-    "unavailable": "Film jest niedostępny lub został usunięty.",
-    "folder_denied": ("Brak dostępu do folderu. Dodaj go poleceniem: dlad folder add <ścieżka>"),
-    "network": "Błąd sieci. Spróbuj ponownie później.",
-    "cancelled": "Anulowano.",
-    "worker_crashed": "Proces roboczy zakończył się nieoczekiwanie.",
-    "unknown": "Nieznany błąd. Szczegóły w logu zadania.",
+    "no_ffmpeg": N_("Brak programu ffmpeg. Zainstaluj go: sudo pacman -S ffmpeg"),
+    "no_space": N_("Za mało miejsca na dysku."),
+    "rate_limited": N_("YouTube ogranicza liczbę zapytań (błąd 429). Kolejka wstrzymana."),
+    "unavailable": N_("Film jest niedostępny lub został usunięty."),
+    "folder_denied": N_("Brak dostępu do folderu. Dodaj go poleceniem: dlad folder add <ścieżka>"),
+    "network": N_("Błąd sieci. Spróbuj ponownie później."),
+    "cancelled": N_("Anulowano."),
+    "worker_crashed": N_("Proces roboczy zakończył się nieoczekiwanie."),
+    "unknown": N_("Nieznany błąd. Szczegóły w logu zadania."),
 }
+
+
+def error_message(code: str) -> str:
+    """The message of an error code in the current language."""
+    return tr(ERROR_MESSAGES_PL.get(code, ERROR_MESSAGES_PL["unknown"]))
+
+
 ERROR_CODES: tuple[str, ...] = tuple(ERROR_MESSAGES_PL)
 
 # Codes that trigger the queue brake (10 minutes).
@@ -360,7 +369,7 @@ def error_dict(code: str, detail: str | None = None, message_pl: str | None = No
     return {
         "error": {
             "code": code,
-            "message_pl": message_pl or ERROR_MESSAGES_PL[code],
+            "message_pl": message_pl or error_message(code),
             "detail": detail,
         }
     }

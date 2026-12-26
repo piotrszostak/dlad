@@ -7,7 +7,7 @@
 # on localhost only; the plugin's default address is http://127.0.0.1:4416.
 # The service starts and stops together with dlad.service.
 [Unit]
-Description=dlad: serwer tokenów PO (bgutil-ytdlp-pot-provider)
+Description=dlad: @DESCRIPTION@ (bgutil-ytdlp-pot-provider)
 PartOf=dlad.service
 After=dlad.service
 

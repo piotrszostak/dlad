@@ -149,6 +149,7 @@ def env(tmp_path: Path) -> Env:
         "XDG_DATA_HOME": str(data),
         "XDG_CONFIG_HOME": str(config),
         "LANG": "C.UTF-8",
+        "DLAD_LANG": "pl",
         "NO_COLOR": "1",
         "DLAD_START_TIMEOUT": "0",
         "DLAD_TEST_LOG": str(log),
@@ -418,3 +419,32 @@ def test_update_reinstalls_and_restarts_running_service(env: Env) -> None:
     calls = env.calls()
     assert any("--only-binary=:all:" in c and "yt-dlp[default,secretstorage]" in c for c in calls)
     assert "systemctl --user restart dlad.service" in calls
+
+
+# ---------------------------------------------------------------- language
+
+
+def test_language_of_messages(env: Env) -> None:
+    def first_word(**variables: str) -> str:
+        return env.run("help", **variables).stdout.split()[0]
+
+    assert first_word(DLAD_LANG="", LANG="pl_PL.UTF-8") == "Użycie:"
+    assert first_word(DLAD_LANG="", LANG="de_DE.UTF-8") == "Usage:"
+    assert first_word(DLAD_LANG="en", LANG="pl_PL.UTF-8") == "Usage:"
+    choice = env.data / "dlad" / "language"
+    choice.parent.mkdir(parents=True)
+    choice.write_text("en pl\n", encoding="utf-8")  # chosen in the app's Settings
+    assert first_word(DLAD_LANG="", LANG="pl_PL.UTF-8") == "Usage:"
+    choice.write_text("auto en\n", encoding="utf-8")
+    assert first_word(DLAD_LANG="", LANG="pl_PL.UTF-8") == "Użycie:"
+
+
+def test_english_errors_and_questions(env: Env) -> None:
+    result = env.run("folder", "list", DLAD_LANG="en")
+    assert result.returncode == 1
+    assert result.stderr.startswith("Error: No configuration (")
+    env.write_config(env.tmp)
+    result = env.run("uninstall", stdin="y\n", DLAD_LANG="en")
+    assert result.returncode == 0, result.stderr
+    assert "Also delete the app data" in result.stdout and "[y/N]" in result.stdout
+    assert "Data and configuration deleted." in result.stdout

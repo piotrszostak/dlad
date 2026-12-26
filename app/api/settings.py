@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, HTTPException, UploadFile
 
 from app import pool
 from app import settings as settings_mod
+from app.i18n import tr
 
 log = logging.getLogger("dlad.api.settings")
 router = APIRouter()
@@ -22,7 +23,7 @@ def _bad_request(exc: Exception, code: str = "invalid") -> HTTPException:
 def _not_found() -> HTTPException:
     return HTTPException(
         status_code=404,
-        detail={"code": "not_found", "message_pl": "Nie ma takiego zestawu ustawień."},
+        detail={"code": "not_found", "message_pl": tr("Nie ma takiego zestawu ustawień.")},
     )
 
 
@@ -53,7 +54,7 @@ async def post_settings_template_preview(template: Annotated[str, Body(embed=Tru
             status_code=503,
             detail={
                 "code": "helper_unavailable",
-                "message_pl": "Podgląd szablonu jest chwilowo niedostępny. Spróbuj za chwilę.",
+                "message_pl": tr("Podgląd szablonu jest chwilowo niedostępny. Spróbuj za chwilę."),
             },
         ) from None
     if isinstance(result, dict) and "error" in result:
@@ -62,7 +63,7 @@ async def post_settings_template_preview(template: Annotated[str, Body(embed=Tru
             status_code=400,
             detail={
                 "code": error.get("code", "invalid"),
-                "message_pl": error.get("message_pl") or "Nieprawidłowy szablon nazwy.",
+                "message_pl": error.get("message_pl") or tr("Nieprawidłowy szablon nazwy."),
             },
         )
     return {"examples": list(result.get("examples", []))}

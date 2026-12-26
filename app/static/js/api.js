@@ -1,4 +1,6 @@
 // API client with CSRF token and SSE client (owner: T15).
+import { tr } from './i18n.js';
+
 function csrfToken() {
   const m = document.cookie.match(/(?:^|; )dlad_csrf=([^;]+)/);
   return m ? decodeURIComponent(m[1]) : '';
@@ -41,8 +43,8 @@ export function errorCode(err) {
   return errorDetail(err).code || null;
 }
 
-export function errorMessage(err, fallback = 'Coś poszło nie tak.') {
-  if (err && err.status === 0) return 'Brak połączenia z aplikacją.';
+export function errorMessage(err, fallback = tr('Coś poszło nie tak.')) {
+  if (err && err.status === 0) return tr('Brak połączenia z aplikacją.');
   const msg = errorDetail(err).message_pl;
   return typeof msg === 'string' && msg ? msg : fallback;
 }

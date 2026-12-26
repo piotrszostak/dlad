@@ -2,6 +2,7 @@
 // State: GET /api/system/update; changes arrive as SSE "system.update_available" (full state).
 import * as api from './api.js';
 import * as ui from './ui.js';
+import { tr, locale } from './i18n.js';
 
 const { el, icon, button } = ui;
 const DISMISS_KEY = 'dlad.update.dismissed'; // version whose banner was closed
@@ -17,10 +18,10 @@ function setState(next) {
   state = next;
   if (prev && prev.status === 'installing' && next.status === 'done') {
     const v = next.current && next.current.yt_dlp;
-    ui.toast(v ? `Zaktualizowano yt-dlp do wersji ${ui.formatDateVersion(v)}.` : 'Zaktualizowano yt-dlp.', { kind: 'ok' });
+    ui.toast(v ? tr('Zaktualizowano yt-dlp do wersji {version}.', { version: ui.formatDateVersion(v) }) : tr('Zaktualizowano yt-dlp.'), { kind: 'ok' });
   }
   if (prev && prev.status === 'installing' && next.status === 'error') {
-    ui.toast(next.error || 'Aktualizacja nie powiodła się.', { kind: 'error' });
+    ui.toast(next.error || tr('Aktualizacja nie powiodła się.'), { kind: 'error' });
   }
   clearTimeout(pollTimer);
   // Backup for a dropped SSE connection while pip runs.
@@ -40,7 +41,7 @@ async function act(action, fallback) {
   try {
     setState(await api.post('/system/update', { action }));
     if (action === 'check' && state && !state.update_available && !state.check_error) {
-      ui.toast('Masz najnowszą wersję yt-dlp.', { kind: 'ok', timeout: 3000 });
+      ui.toast(tr('Masz najnowszą wersję yt-dlp.'), { kind: 'ok', timeout: 3000 });
     }
   } catch (err) {
     ui.toast(api.errorMessage(err, fallback), { kind: 'error' });
@@ -48,8 +49,8 @@ async function act(action, fallback) {
   }
 }
 
-const install = () => act('install', 'Nie udało się uruchomić aktualizacji.');
-const check = () => act('check', 'Nie udało się sprawdzić wersji.');
+const install = () => act('install', tr('Nie udało się uruchomić aktualizacji.'));
+const check = () => act('check', tr('Nie udało się sprawdzić wersji.'));
 
 function watch(fn) {
   listeners.add(fn);
@@ -66,11 +67,11 @@ function nowrap(text) {
 }
 
 function when(ts) {
-  return ts ? new Date(ts * 1000).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : null;
+  return ts ? new Date(ts * 1000).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) : null;
 }
 
 function installing() {
-  return el('span', { class: 'upd-busy' }, icon('loader', 'icon spin'), el('span', { text: 'Aktualizuję yt-dlp…' }));
+  return el('span', { class: 'upd-busy' }, icon('loader', 'icon spin'), el('span', { text: tr('Aktualizuję yt-dlp…') }));
 }
 
 // ---------------------------------------------------------------- banner
@@ -90,13 +91,13 @@ function renderBanner(container) {
     box.replaceChildren(
       icon(failed ? 'alert' : 'download', 'icon upd-icon'),
       el('span', { class: 'upd-text' },
-        el('span', {}, 'Jest nowa wersja yt-dlp: ', nowrap(ui.formatDateVersion(latest))),
+        el('span', {}, tr('Jest nowa wersja yt-dlp:'), ' ', nowrap(ui.formatDateVersion(latest))),
         failed ? el('span', { class: 'muted', text: s.error })
-          : el('span', { class: 'muted' }, 'Masz ', nowrap(versionText(s.current)), '. Aktualizacja często naprawia błędy pobierania.')),
+          : el('span', { class: 'muted' }, tr('Masz'), ' ', nowrap(versionText(s.current)), tr('. Aktualizacja często naprawia błędy pobierania.'))),
       el('span', { class: 'upd-actions' },
-        button(failed ? 'Spróbuj ponownie' : 'Aktualizuj', install, { kind: 'primary small', iconName: 'download' }),
+        button(failed ? tr('Spróbuj ponownie') : tr('Aktualizuj'), install, { kind: 'primary small', iconName: 'download' }),
         button('', () => { localStorage.setItem(DISMISS_KEY, latest); box.hidden = true; },
-          { kind: 'ghost icon-only', iconName: 'x', title: 'Ukryj do następnej wersji' })));
+          { kind: 'ghost icon-only', iconName: 'x', title: tr('Ukryj do następnej wersji') })));
   });
 }
 
@@ -106,39 +107,37 @@ function renderCard(container) {
   const body = el('div', { class: 'upd-body' });
   const card = el('section', { class: 's-card upd-card' },
     el('div', { class: 's-head' },
-      el('h2', {}, icon('rotate-ccw'), el('span', { text: 'Aktualizacje yt-dlp' })),
-      ui.info('YouTube często coś zmienia, a nieaktualny yt-dlp to najczęstsza przyczyna błędów. '
-        + 'Aplikacja sprawdza nową wersję przy starcie i raz na dobę, ale niczego nie instaluje sama. '
-        + 'Trwające pobierania kończą się na starej wersji.', { label: 'Wyjaśnienie: Aktualizacje yt-dlp' }).el),
+      el('h2', {}, icon('rotate-ccw'), el('span', { text: tr('Aktualizacje yt-dlp') })),
+      ui.info(tr('YouTube często coś zmienia, a nieaktualny yt-dlp to najczęstsza przyczyna błędów. Aplikacja sprawdza nową wersję przy starcie i raz na dobę, ale niczego nie instaluje sama. Trwające pobierania kończą się na starej wersji.'), { label: tr('Wyjaśnienie: Aktualizacje yt-dlp') }).el),
     body);
   container.append(card);
   watch(() => {
     const s = state;
     const source = s.mode === 'container' && s.current
-      ? (s.current.source === 'pylib' ? ' (zaktualizowany w aplikacji)' : ' (z obrazu)') : '';
+      ? (s.current.source === 'pylib' ? ` (${tr('zaktualizowany w aplikacji')})` : ` (${tr('z obrazu')})`) : '';
     const latest = s.latest ? s.latest.yt_dlp : null;
     const checked = when(s.checked_at);
     const rows = [
-      ['Zainstalowana', s.current ? `${versionText(s.current)}${source}` : 'nie udało się sprawdzić'],
-      ['Najnowsza w PyPI', ui.formatDateVersion(latest) || (s.check_error ? 'nie udało się sprawdzić' : 'jeszcze nie sprawdzono')],
+      [tr('Zainstalowana'), s.current ? `${versionText(s.current)}${source}` : tr('nie udało się sprawdzić')],
+      [tr('Najnowsza w PyPI'), ui.formatDateVersion(latest) || (s.check_error ? tr('nie udało się sprawdzić') : tr('jeszcze nie sprawdzono'))],
     ];
     const notes = [];
-    if (checked) notes.push(el('p', { class: 'faint small', text: `Sprawdzono: ${checked}` }));
+    if (checked) notes.push(el('p', { class: 'faint small', text: tr('Sprawdzono: {checked}', { checked }) }));
     if (s.check_error) notes.push(el('p', { class: 's-warn' }, icon('alert'), el('span', { text: s.check_error })));
     if (s.status === 'error' && s.error) notes.push(el('p', { class: 's-error', text: s.error }));
     if (s.latest && !s.update_available && s.status !== 'installing' && s.current) {
-      notes.push(el('p', { class: 'upd-ok small' }, icon('check'), el('span', { text: 'Masz najnowszą wersję.' })));
+      notes.push(el('p', { class: 'upd-ok small' }, icon('check'), el('span', { text: tr('Masz najnowszą wersję.') })));
     }
-    const upd = button('Aktualizuj yt-dlp', install, { kind: 'primary', iconName: 'download' });
+    const upd = button(tr('Aktualizuj yt-dlp'), install, { kind: 'primary', iconName: 'download' });
     upd.disabled = !s.update_available;
     const actions = s.status === 'installing' ? installing()
-      : el('div', { class: 'upd-actions' }, upd, button('Sprawdź teraz', check, { kind: 'ghost', iconName: 'rotate-ccw' }));
+      : el('div', { class: 'upd-actions' }, upd, button(tr('Sprawdź teraz'), check, { kind: 'ghost', iconName: 'rotate-ccw' }));
     body.replaceChildren(
       el('ul', { class: 's-list' }, rows.map(([k, v]) => el('li', {},
         el('span', { class: 's-grow', text: k }), el('span', { class: 'muted small upd-ver', text: v })))),
       ...notes,
       actions,
-      el('p', { class: 'faint small', text: 'ytmusicapi i resztę aplikacji aktualizuje polecenie dlad update.' }));
+      el('p', { class: 'faint small', text: tr('ytmusicapi i resztę aplikacji aktualizuje polecenie dlad update.') }));
   });
 }
 

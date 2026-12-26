@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from app import jobs, settings
+from app.i18n import tr
 from app.jobs import JobError, get_manager, set_manager
 from app.models import Format, JobSpec
 
@@ -50,7 +51,8 @@ def _job_or_404(job_id: str) -> dict:
     job = get_manager().get_job(job_id)
     if job is None:
         raise HTTPException(
-            status_code=404, detail={"code": "not_found", "message_pl": "Nie ma takiego zadania."}
+            status_code=404,
+            detail={"code": "not_found", "message_pl": tr("Nie ma takiego zadania.")},
         )
     return job
 
@@ -68,7 +70,7 @@ async def shutdown() -> None:
 async def post_jobs(body: JobCreate) -> JSONResponse:
     found = jobs.current_preview(body.preview_id)
     if found is None:
-        _raise(JobError("preview_not_found", "Nie znaleziono podglądu. Wklej link ponownie."))
+        _raise(JobError("preview_not_found", tr("Nie znaleziono podglądu. Wklej link ponownie.")))
     overrides = dict(body.overrides)
     # The choice made in the preview's collision issue wins over the preset's policy.
     chosen = next((i.resolved for i in found.issues if i.kind == "collision" and i.resolved), None)

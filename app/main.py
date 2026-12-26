@@ -21,11 +21,11 @@ from types import ModuleType
 
 from fastapi import FastAPI
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
-from app import api, db, events, fetch, pool, security
+from app import api, db, events, fetch, i18n, pool, security, settings
 from app.config import APP_VERSION
 
 log = logging.getLogger("dlad")
@@ -103,6 +103,7 @@ def _end_event_streams_on_exit_signal() -> Callable[[], None]:
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     restore_signals = _end_event_streams_on_exit_signal()
     db.init()
+    i18n.startup(settings.get_settings()["language"])
     await pool.startup()
     started: list[ModuleType] = []
     for module in app.state.api_modules:
@@ -149,11 +150,12 @@ def create_app() -> FastAPI:
     security.install(app)
 
     @app.get("/", include_in_schema=False)
-    async def index() -> FileResponse:
-        return FileResponse(
-            STATIC_DIR / "index.html",
-            media_type="text/html",
-            headers={"Cache-Control": STATIC_CACHE_CONTROL},
+    async def index() -> HTMLResponse:
+        # static/js/i18n.js takes the language from <html lang>.
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(
+            html.replace('<html lang="pl">', f'<html lang="{i18n.current()}">', 1),
+            headers={"Cache-Control": STATIC_CACHE_CONTROL, "Vary": "Accept-Language"},
         )
 
     app.mount("/static", _RevalidatedStaticFiles(directory=STATIC_DIR), name="static")

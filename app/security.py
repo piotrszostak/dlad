@@ -17,7 +17,9 @@ from fastapi import FastAPI
 from starlette.requests import cookie_parser
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app import i18n
 from app.config import get_config
+from app.i18n import tr
 
 CSRF_COOKIE = "dlad_csrf"
 CSRF_HEADER = "X-CSRF-Token"
@@ -65,18 +67,18 @@ def check_request(method: str, headers: dict[str, str]) -> tuple[int, str, str] 
     """
     host = (headers.get("host") or "").strip().lower()
     if host not in allowed_hosts():
-        return 400, "bad_host", "Nieprawidłowy nagłówek Host. Otwórz aplikację pod 127.0.0.1."
+        return 400, "bad_host", tr("Nieprawidłowy nagłówek Host. Otwórz aplikację pod 127.0.0.1.")
     if method.upper() in SAFE_METHODS:
         return None
     origin = (headers.get("origin") or "").strip().lower()
     if origin not in allowed_origins():
-        return 403, "bad_origin", "Zapytanie z innej strony zostało odrzucone."
+        return 403, "bad_origin", tr("Zapytanie z innej strony zostało odrzucone.")
     cookie_token = cookie_parser(headers.get("cookie", "")).get(CSRF_COOKIE)
     header_token = headers.get(CSRF_HEADER.lower())
     if not (_valid_token(cookie_token) and _valid_token(header_token)):
-        return 403, "csrf", "Brak tokenu bezpieczeństwa. Odśwież stronę."
+        return 403, "csrf", tr("Brak tokenu bezpieczeństwa. Odśwież stronę.")
     if not hmac.compare_digest(str(cookie_token).encode(), str(header_token).encode()):
-        return 403, "csrf", "Nieprawidłowy token bezpieczeństwa. Odśwież stronę."
+        return 403, "csrf", tr("Nieprawidłowy token bezpieczeństwa. Odśwież stronę.")
     return None
 
 
@@ -112,7 +114,7 @@ class SecurityMiddleware:
                 await send({"type": "websocket.close", "code": 1008})
             else:
                 await _send_error(
-                    send, 403, "blocked_peer", "Połączenie z tego adresu jest zablokowane."
+                    send, 403, "blocked_peer", tr("Połączenie z tego adresu jest zablokowane.")
                 )
             return
         if scope["type"] == "websocket":
@@ -126,11 +128,15 @@ class SecurityMiddleware:
 
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
         method = scope["method"]
+        accept_language = headers.get("accept-language")
+        i18n.enter_request(accept_language, changes_state=False)
         rejection = check_request(method, headers)
         if rejection is not None:
             status, code, message = rejection
             await _send_error(send, status, code, message)
             return
+        if method not in SAFE_METHODS:
+            i18n.enter_request(accept_language, changes_state=True)
 
         set_cookie: bytes | None = None
         if scope["path"] == "/" and method in SAFE_METHODS:

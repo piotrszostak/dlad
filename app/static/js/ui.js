@@ -1,5 +1,6 @@
 // Shared UI components, screens and extension slots (owner: T15, contract ZADANIA.md 4.8).
 // Rule: external data only via textContent / setAttribute; dynamic styles via el.style or classes.
+import { tr } from './i18n.js';
 
 // ---------------------------------------------------------------- slots and CSS
 const slots = new Map();
@@ -148,7 +149,7 @@ export function toggle(label, checked, onChange) {
 
 // Small "i" button that unfolds an explanation below it (works on touch screens, unlike title).
 // Returns {el}: place el where the long hint used to be. Closes on a second click, Escape or a click outside.
-export function info(text, { label = 'Wyjaśnienie' } = {}) {
+export function info(text, { label = tr('Wyjaśnienie') } = {}) {
   const bubble = el('p', { class: 'info-text small', text });
   bubble.hidden = true;
   const btn = el('button', {
@@ -215,7 +216,7 @@ export function modal({ title = '', content = null, actions = [], wide = false }
   };
   dialog.replaceChildren(...[
     el('header', { class: 'modal-head' }, el('h2', { text: title }),
-      button('', close, { kind: 'ghost icon-only', iconName: 'x', title: 'Zamknij' })),
+      button('', close, { kind: 'ghost icon-only', iconName: 'x', title: tr('Zamknij') })),
     el('div', { class: 'modal-body' }, content),
     actions.length ? el('footer', { class: 'modal-foot' }, actions.map((a) =>
       button(a.label, () => { if (a.onClick() !== false) close(); }, { kind: a.kind || '' }))) : null,
@@ -229,7 +230,7 @@ export function modal({ title = '', content = null, actions = [], wide = false }
 
 // List loaded page by page when its end scrolls into view.
 // fetchPage(cursor) -> {items, next_cursor}; renderItem(item) -> Node.
-export function lazyList({ fetchPage, renderItem, empty = 'Brak pozycji.', cls = '' }) {
+export function lazyList({ fetchPage, renderItem, empty = tr('Brak pozycji.'), cls = '' }) {
   const list = el('div', { class: `lazy-list ${cls}`.trim() });
   const sentinel = el('div', { class: 'lazy-sentinel' });
   const root = el('div', {}, list, sentinel);
@@ -240,7 +241,7 @@ export function lazyList({ fetchPage, renderItem, empty = 'Brak pozycji.', cls =
   async function more() {
     if (loading || done) return;
     loading = true;
-    sentinel.textContent = 'Wczytywanie…';
+    sentinel.textContent = tr('Wczytywanie…');
     try {
       const page = await fetchPage(cursor);
       for (const item of page.items || []) list.append(renderItem(item));
@@ -248,7 +249,7 @@ export function lazyList({ fetchPage, renderItem, empty = 'Brak pozycji.', cls =
       done = !cursor;
       sentinel.textContent = done && !list.childElementCount ? empty : '';
     } catch (err) {
-      sentinel.textContent = 'Nie udało się wczytać listy.';
+      sentinel.textContent = tr('Nie udało się wczytać listy.');
       done = true;
       console.error(err);
     } finally {
@@ -276,7 +277,7 @@ export function inlineEdit(value, onSave, { placeholder = '', type = 'text', cls
   let current = value === null || value === undefined ? '' : String(value);
   const view = el('button', {
     class: `inline-edit ${cls}`.trim(),
-    attrs: { type: 'button', title: label ? `Zmień: ${label}` : 'Kliknij, aby zmienić' },
+    attrs: { type: 'button', title: label ? tr('Zmień: {label}', { label }) : tr('Kliknij, aby zmienić') },
   });
   const show = () => {
     view.textContent = current || placeholder;
@@ -352,7 +353,7 @@ export function toast(message, { kind = '', timeout = null, action = null, actio
     el('div', { class: 'toast-body' },
       el('span', { class: 'toast-msg', text: message }),
       buttons.length ? el('div', { class: 'toast-actions' }, buttons) : null),
-    button('', close, { kind: 'ghost icon-only toast-close', iconName: 'x', title: 'Zamknij' }),
+    button('', close, { kind: 'ghost icon-only toast-close', iconName: 'x', title: tr('Zamknij') }),
   );
   box.append(node);
 

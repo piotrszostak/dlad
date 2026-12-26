@@ -26,7 +26,8 @@ from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
-from app import models
+from app import i18n, models
+from app.i18n import tr
 
 # kind -> "module:function"
 TASKS: dict[str, str] = {
@@ -215,9 +216,12 @@ def select_ytdlp(pylib_dir: str | None) -> dict:
         except Exception as exc:
             sys.path.remove(str(root))
             _forget_modules("yt_dlp", "yt_dlp_ejs")
-            warning = (
-                f"Nie udało się wczytać yt-dlp {candidate[1]} z {root} "
-                f"({type(exc).__name__}: {exc}); używam wersji bazowej."
+            warning = tr(
+                "Nie udało się wczytać yt-dlp {candidate} z {root} ({kind}: {exc}); używam wersji bazowej.",
+                candidate=candidate[1],
+                root=root,
+                kind=type(exc).__name__,
+                exc=exc,
             )
         else:
             _disable_plugin_dirs()
@@ -233,7 +237,7 @@ def select_ytdlp(pylib_dir: str | None) -> dict:
         version, ejs_version = _import_pair(None)
     except Exception as exc:
         version, ejs_version = None, None  # type: ignore[assignment]
-        extra = f"Brak działającego yt-dlp ({type(exc).__name__}: {exc})."
+        extra = tr("Brak działającego yt-dlp ({kind}: {exc}).", kind=type(exc).__name__, exc=exc)
         warning = f"{warning} {extra}" if warning else extra
     else:
         _disable_plugin_dirs()
@@ -370,7 +374,7 @@ def task_main(kind: str, payload: dict, pylib_dir: str | None, conn: Connection)
 
 
 def helper_main(pylib_dir: str | None, conn: Connection) -> None:
-    """Body of the persistent helper: answers ("call", fn, payload) until EOF."""
+    """Body of the persistent helper: answers ("call", fn, payload, lang) until EOF."""
     os.setsid()
     select_ytdlp(pylib_dir)
     # Start-up is over: the pool starts timing calls only after this.
@@ -380,5 +384,6 @@ def helper_main(pylib_dir: str | None, conn: Connection) -> None:
             message = conn.recv()
         except (EOFError, OSError):
             return
-        _, fn, payload = message
+        _, fn, payload, lang = message
+        i18n.use(lang)
         _send(conn, ("result", run_helper(fn, payload)))

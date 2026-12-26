@@ -16,7 +16,8 @@ import asyncio
 import sys
 import time
 
-from app import db, jobs, links, pool, preview, settings
+from app import db, i18n, jobs, links, pool, preview, settings
+from app.i18n import N_, tr
 from app.models import (
     Format,
     JobSpec,
@@ -25,16 +26,16 @@ from app.models import (
 )
 
 STATE_PL = {
-    "queued": "w kolejce",
-    "downloading": "pobieranie",
-    "downloaded": "pobrany",
-    "processing": "przetwarzanie",
-    "tagged": "otagowany",
-    "tagging": "tagowanie",
-    "done": "gotowe",
-    "skipped": "pominięty",
-    "error": "błąd",
-    "cancelled": "anulowane",
+    "queued": N_("w kolejce"),
+    "downloading": N_("pobieranie"),
+    "downloaded": N_("pobrany"),
+    "processing": N_("przetwarzanie"),
+    "tagged": N_("otagowany"),
+    "tagging": N_("tagowanie"),
+    "done": N_("gotowe"),
+    "skipped": N_("pominięty"),
+    "error": N_("błąd"),
+    "cancelled": N_("anulowane"),
 }
 POLL_S = 0.5
 
@@ -50,7 +51,7 @@ async def _build_preview(url: str, options: dict) -> Preview:
     except links.LinkError as exc:
         raise CliError(exc.message_pl) from exc
     except preview.ChannelLink as exc:
-        raise CliError("To link do kanału. Albumy z kanału wybierz w interfejsie.") from exc
+        raise CliError(tr("To link do kanału. Albumy z kanału wybierz w interfejsie.")) from exc
     await preview.patch_preview(
         preview_id,
         {k: options[k] for k in ("format", "template", "target_root")},
@@ -62,9 +63,9 @@ async def _build_preview(url: str, options: dict) -> Preview:
             for data in (p.sources.values() if p else [])
             if isinstance(data, dict) and data.get("error")
         ]
-        raise CliError(errors[0] if errors else "Nie udało się pobrać danych z linku.")
+        raise CliError(errors[0] if errors else tr("Nie udało się pobrać danych z linku."))
     if any(i.kind == "duplicate" and i.resolved is None for i in p.issues):
-        raise CliError("Ten album jest już w bibliotece. Pobierz go ponownie przez interfejs.")
+        raise CliError(tr("Ten album jest już w bibliotece. Pobierz go ponownie przez interfejs."))
     return p
 
 
@@ -73,26 +74,29 @@ def _print_preview(p: Preview) -> None:
         year = f" ({p.release.release_year})" if p.release.release_year else ""
         print(f"{p.release.album_artist} – {p.release.album}{year}", flush=True)
     elif p.playlist_name:
-        print(f"Playlista: {p.playlist_name}", flush=True)
+        print(tr("Playlista: {name}", name=p.playlist_name), flush=True)
     selected = [t for t in p.tracks if t.selected and t.video_id]
-    print(f"Utwory: {len(selected)} z {len(p.tracks)}", flush=True)
+    print(tr("Utwory: {n} z {n2}", n=len(selected), n2=len(p.tracks)), flush=True)
     status = ", ".join(f"{src.value}: {st}" for src, st in p.source_status.items())
-    print(f"Źródła: {status}; dopasowanie: {p.match.status}", flush=True)
+    print(
+        tr("Źródła: {status}; dopasowanie: {status2}", status=status, status2=p.match.status),
+        flush=True,
+    )
     for issue in p.issues:
         if issue.resolved is None:
-            print(f"Do sprawdzenia: {issue.message}", flush=True)
+            print(tr("Do sprawdzenia: {message}", message=issue.message), flush=True)
 
 
 def _print_changes(job: dict, seen: dict[str, str]) -> None:
     state = job["state"]
     if seen.get("") != state:
         seen[""] = state
-        print(f"[{STATE_PL.get(state, state)}] {job['artist']} – {job['title']}", flush=True)
+        print(f"[{tr(STATE_PL.get(state, state))}] {job['artist']} – {job['title']}", flush=True)
     for track in job["tracks"]:
         if seen.get(track["key"]) == track["state"]:
             continue
         seen[track["key"]] = track["state"]
-        line = f"  {track['title']}: {STATE_PL.get(track['state'], track['state'])}"
+        line = f"  {track['title']}: {tr(STATE_PL.get(track['state'], track['state']))}"
         if track["error_message"]:
             line += f" ({track['error_message']})"
         print(line, flush=True)
@@ -100,6 +104,7 @@ def _print_changes(job: dict, seen: dict[str, str]) -> None:
 
 async def _download(url: str, fmt: str | None, preset: str | None) -> int:
     db.init()
+    i18n.startup(settings.get_settings()["language"])
     worker_pool = pool.get_pool()
     await worker_pool.start()
     manager = jobs.JobManager(resume=False)
@@ -111,7 +116,7 @@ async def _download(url: str, fmt: str | None, preset: str | None) -> int:
             options = settings.resolve_job_options(preset, overrides)
         except ValueError as exc:
             raise CliError(str(exc)) from exc
-        print("Pobieram dane (YouTube Music, Deezer, MusicBrainz)…", flush=True)
+        print(tr("Pobieram dane (YouTube Music, Deezer, MusicBrainz)…"), flush=True)
         p = await _build_preview(url, options)
         _print_preview(p)
         spec = JobSpec(
@@ -136,22 +141,35 @@ async def _download(url: str, fmt: str | None, preset: str | None) -> int:
         while True:
             job = manager.get_job(job_id)
             if job is None:
-                raise CliError("Zadanie zniknęło z bazy.")
+                raise CliError(tr("Zadanie zniknęło z bazy."))
             _print_changes(job, seen)
             brake = manager.status()["brake"]
             if brake and not brake_shown:
                 brake_shown = True
                 minutes = max(1, round((brake["until"] - time.time()) / 60))
-                print(f"Hamulec: {brake['reason']} Wznowienie za ok. {minutes} min.", flush=True)
+                print(
+                    tr(
+                        "Hamulec: {reason} Wznowienie za ok. {minutes} min.",
+                        reason=brake["reason"],
+                        minutes=minutes,
+                    ),
+                    flush=True,
+                )
             if job["state"] in ("done", "error", "cancelled"):
                 break
             await asyncio.sleep(POLL_S)
         if job["error"]:
-            print(f"Błąd: {job['error']['message_pl']}", file=sys.stderr)
+            print(tr("Błąd: {message_pl}", message_pl=job["error"]["message_pl"]), file=sys.stderr)
         for reason in job["review_reasons"]:
-            print(f"Do sprawdzenia: {reason}")
+            print(tr("Do sprawdzenia: {reason}", reason=reason))
         if job["folder"]:
-            print(f"Folder: {job['target_root']}/{job['folder']}")
+            print(
+                tr(
+                    "Folder: {target_root}/{folder}",
+                    target_root=job["target_root"],
+                    folder=job["folder"],
+                )
+            )
         print(f"Log: {manager.log_path(job_id)}")
         return 0 if job["state"] == "done" else 1
     finally:
@@ -161,20 +179,22 @@ async def _download(url: str, fmt: str | None, preset: str | None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m app.cli", description="dlad bez interfejsu")
+    parser = argparse.ArgumentParser(
+        prog="python -m app.cli", description=tr("dlad bez interfejsu")
+    )
     sub = parser.add_subparsers(dest="command", required=True)
-    dl = sub.add_parser("download", help="pobierz album, playlistę albo film")
+    dl = sub.add_parser("download", help=tr("pobierz album, playlistę albo film"))
     dl.add_argument("url")
     dl.add_argument("--format", choices=[f.value for f in Format])
-    dl.add_argument("--preset", help="identyfikator zestawu ustawień")
+    dl.add_argument("--preset", help=tr("identyfikator zestawu ustawień"))
     args = parser.parse_args(argv)
     try:
         return asyncio.run(_download(args.url, args.format, args.preset))
     except CliError as exc:
-        print(f"Błąd: {exc}", file=sys.stderr)
+        print(tr("Błąd: {exc}", exc=exc), file=sys.stderr)
         return 2
     except KeyboardInterrupt:
-        print("Przerwano. Zadanie dokończy się przy następnym uruchomieniu aplikacji.")
+        print(tr("Przerwano. Zadanie dokończy się przy następnym uruchomieniu aplikacji."))
         return 1
 
 

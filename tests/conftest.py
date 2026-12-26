@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from app import config, db
+from app import config, db, i18n
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +31,8 @@ def app_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[config.
     monkeypatch.delenv("DLAD_MODE", raising=False)
     monkeypatch.delenv("DLAD_BIND", raising=False)
     monkeypatch.delenv("DLAD_BLOCKED_PEERS", raising=False)
+    monkeypatch.setenv("DLAD_LANG", "pl")  # tests/test_i18n.py covers English
+    i18n.reset()
     config.reset_config_cache()
     db.set_db_path(None)
     yield config.get_config()

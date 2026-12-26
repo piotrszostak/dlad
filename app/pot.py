@@ -30,6 +30,8 @@ import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from app.i18n import tr
+
 PLUGIN_NAME = "bgutil-ytdlp-pot-provider"
 PLUGIN_VERSION = "2.0.2"
 PLUGIN_SHA256 = "4f488008d25a715837df79472aad06ea052d20e14ad3a02609bbb0fbd746b8be"
@@ -120,35 +122,39 @@ def verify_plugin(data_dir: Path, *, ignore_bytecode: bool = False) -> Path:
     """
     root = plugin_root(data_dir)
     if root.is_symlink() or not root.is_dir():
-        raise PluginError("wtyczka nie jest zainstalowana")
+        raise PluginError(tr("wtyczka nie jest zainstalowana"))
     children = sorted(p.name for p in root.iterdir())
     if children != [PLUGIN_NAME]:
-        raise PluginError(f"nieoczekiwana zawartość folderu wtyczek: {', '.join(children)}")
+        raise PluginError(
+            tr("nieoczekiwana zawartość folderu wtyczek: {items}", items=", ".join(children))
+        )
     install = root / PLUGIN_NAME
     if install.is_symlink() or not install.is_dir():
-        raise PluginError("wtyczka nie jest zainstalowana")
+        raise PluginError(tr("wtyczka nie jest zainstalowana"))
     entries = {p.name for p in install.iterdir()}
     if _DIST_INFO not in entries:
         raise PluginError(f"brak {PLUGIN_NAME} {PLUGIN_VERSION}")
     if entries != {_PACKAGE, _DIST_INFO}:
-        raise PluginError(f"nieoczekiwane pliki: {', '.join(sorted(entries - {_DIST_INFO}))}")
+        raise PluginError(
+            tr("nieoczekiwane pliki: {items}", items=", ".join(sorted(entries - {_DIST_INFO})))
+        )
     seen: set[str] = set()
     for path in sorted((install / _PACKAGE).rglob("*")):
         if path.is_symlink():
-            raise PluginError(f"dowiązanie w folderze wtyczki: {path.name}")
+            raise PluginError(tr("dowiązanie w folderze wtyczki: {name}", name=path.name))
         rel = path.relative_to(install)
         if "__pycache__" in rel.parts:
             if ignore_bytecode:
                 continue
-            raise PluginError(f"skompilowany kod w folderze wtyczki: {rel.as_posix()}")
+            raise PluginError(tr("skompilowany kod w folderze wtyczki: {rel}", rel=rel.as_posix()))
         if path.is_dir():
             continue
         expected = PLUGIN_FILE_HASHES.get(rel.as_posix())
         if not expected or _file_hash(path) != expected:
-            raise PluginError(f"plik spoza wtyczki: {rel.as_posix()}")
+            raise PluginError(tr("plik spoza wtyczki: {rel}", rel=rel.as_posix()))
         seen.add(rel.as_posix())
     if seen != set(PLUGIN_FILE_HASHES):
-        raise PluginError("brakuje plików wtyczki")
+        raise PluginError(tr("brakuje plików wtyczki"))
     return root
 
 
@@ -197,9 +203,9 @@ def status(data_dir: Path) -> dict:
         plugin_ok = False
         problem = str(exc) if enabled else None
     if enabled and read_base_url(data_dir) is None:
-        problem = problem or "nieprawidłowy adres serwera tokenów (uruchom: dlad pot on)"
+        problem = problem or tr("nieprawidłowy adres serwera tokenów (uruchom: dlad pot on)")
     if problem and re.search(r"[\x00-\x1f]", problem):
-        problem = "nieprawidłowa zawartość folderu wtyczki"
+        problem = tr("nieprawidłowa zawartość folderu wtyczki")
     return asdict(
         PotStatus(
             enabled=enabled and plugin_ok and problem is None,

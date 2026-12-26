@@ -3,17 +3,18 @@
 import * as api from './api.js';
 import * as ui from './ui.js';
 import { libraryAlbumHash, openAlbumFolder } from './albumlinks.js';
+import { tr } from './i18n.js';
 
 const { el, icon, button } = ui;
 
 const ACTIVE = new Set(['queued', 'downloading', 'processing', 'tagging']);
 const STATE_LABELS = {
-  queued: 'w kolejce', downloading: 'pobieranie', processing: 'przetwarzanie',
-  tagging: 'tagowanie', done: 'gotowe', error: 'błąd', cancelled: 'anulowane',
+  queued: tr('w kolejce'), downloading: tr('pobieranie'), processing: tr('przetwarzanie'),
+  tagging: tr('tagowanie'), done: tr('gotowe'), error: tr('błąd'), cancelled: tr('anulowane'),
 };
 const STAGE_LABELS = {
-  download: 'pobieranie', postprocess: 'przetwarzanie', tag: 'tagowanie',
-  replaygain: 'ReplayGain', move: 'przenoszenie',
+  download: tr('pobieranie'), postprocess: tr('przetwarzanie'), tag: tr('tagowanie'),
+  replaygain: 'ReplayGain', move: tr('przenoszenie'),
 };
 const MAX_PAGES = 10;
 
@@ -79,7 +80,7 @@ async function load() {
     const [queue] = await Promise.all([api.get('/queue'), loadJobs()]);
     setStatus(queue);
   } catch (err) {
-    els.active.replaceChildren(el('p', { class: 'muted', text: api.errorMessage(err, 'Nie udało się wczytać kolejki.') }));
+    els.active.replaceChildren(el('p', { class: 'muted', text: api.errorMessage(err, tr('Nie udało się wczytać kolejki.')) }));
   }
 }
 
@@ -117,10 +118,10 @@ function setBrake(brake) {
   els.brake.replaceChildren(
     icon('alert'),
     el('div', { class: 'q-brake-text' },
-      el('strong', { text: 'Kolejka wstrzymana' }),
-      el('span', { class: 'muted', text: brake.reason || 'YouTube ogranicza zapytania.' })),
-    el('span', { class: 'muted', text: 'wznowienie za' }), time,
-    button('Wznów teraz', async () => {
+      el('strong', { text: tr('Kolejka wstrzymana') }),
+      el('span', { class: 'muted', text: brake.reason || tr('YouTube ogranicza zapytania.') })),
+    el('span', { class: 'muted', text: tr('wznowienie za') }), time,
+    button(tr('Wznów teraz'), async () => {
       if (await act(api.post('/queue/resume'))) setBrake(null);
     }, { kind: 'primary' }));
   els.brake.classList.remove('hidden');
@@ -154,21 +155,21 @@ function errorList(job) {
   if (!failed.length) return null;
   const list = el('ul', { class: 'q-errors' }, failed.map((t) => el('li', {},
     el('span', { text: t.title || t.key }),
-    el('span', { class: 'muted small', text: t.error_message || t.error_code || 'Nieznany błąd.' }))));
-  return ui.collapsible(`Utwory z błędami: ${failed.length}`, list, {
+    el('span', { class: 'muted small', text: t.error_message || t.error_code || tr('Nieznany błąd.') }))));
+  return ui.collapsible(tr('Utwory z błędami: {n}', { n: failed.length }), list, {
     open: openErrors.has(job.id),
     onToggle: (open) => { if (open) openErrors.add(job.id); else openErrors.delete(job.id); },
   });
 }
 
 async function showLog(job) {
-  const pre = el('pre', { class: 'q-log', text: 'Wczytywanie…' });
+  const pre = el('pre', { class: 'q-log', text: tr('Wczytywanie…') });
   ui.modal({ title: `Log: ${job.title || job.id}`, content: pre, wide: true });
   try {
     const text = await api.get(`/jobs/${encodeURIComponent(job.id)}/log`);
-    pre.textContent = typeof text === 'string' && text ? text : 'Log jest pusty.';
+    pre.textContent = typeof text === 'string' && text ? text : tr('Log jest pusty.');
   } catch (err) {
-    pre.textContent = api.errorMessage(err, 'Nie udało się wczytać logu.');
+    pre.textContent = api.errorMessage(err, tr('Nie udało się wczytać logu.'));
   }
 }
 
@@ -190,25 +191,25 @@ function buildCard(job) {
   const id = encodeURIComponent(job.id);
   const inLibrary = job.state === 'done' && job.album_id != null;
   const actions = el('div', { class: 'q-actions' },
-    inLibrary ? el('a', { class: 'btn ghost small q-library', attrs: { href: libraryAlbumHash(job.album_id), title: 'Pokaż album w Bibliotece' } },
-      icon('library'), el('span', { text: 'W bibliotece' })) : null,
+    inLibrary ? el('a', { class: 'btn ghost small q-library', attrs: { href: libraryAlbumHash(job.album_id), title: tr('Pokaż album w Bibliotece') } },
+      icon('library'), el('span', { text: tr('W bibliotece') })) : null,
     inLibrary ? button('', () => openAlbumFolder(job.album_id),
-      { kind: 'ghost icon-only', iconName: 'folder-open', title: 'Otwórz folder' }) : null,
+      { kind: 'ghost icon-only', iconName: 'folder-open', title: tr('Otwórz folder') }) : null,
     ACTIVE.has(job.state)
-      ? button('', () => act(api.post(`/jobs/${id}/cancel`)), { kind: 'icon-only', iconName: 'x', title: 'Anuluj' }) : null,
+      ? button('', () => act(api.post(`/jobs/${id}/cancel`)), { kind: 'icon-only', iconName: 'x', title: tr('Anuluj') }) : null,
     job.state === 'error' || job.state === 'cancelled'
-      ? button('', () => act(api.post(`/jobs/${id}/retry`)), { kind: 'icon-only', iconName: 'rotate-ccw', title: 'Ponów' }) : null,
+      ? button('', () => act(api.post(`/jobs/${id}/retry`)), { kind: 'icon-only', iconName: 'rotate-ccw', title: tr('Ponów') }) : null,
     button('', () => showLog(job), { kind: 'ghost icon-only', iconName: 'file-text', title: 'Log' }));
   const err = job.error && job.state === 'error'
     ? el('p', { class: 'q-err' }, icon('alert'), el('span', { text: job.error.message_pl || job.error.code })) : null;
   const review = job.needs_review
-    ? el('p', { class: 'q-review small', text: `Do sprawdzenia: ${(job.review_reasons || []).join(', ') || 'tak'}` }) : null;
+    ? el('p', { class: 'q-review small', text: tr('Do sprawdzenia: {reasons}', { reasons: (job.review_reasons || []).join(', ') || tr('tak') }) }) : null;
   const root = el('article', { class: `q-card st-${job.state}` },
     job.cover_thumb ? ui.img(job.cover_thumb, '', 'q-cover') : el('div', { class: 'q-cover placeholder' }, icon('music')),
     el('div', { class: 'q-body' },
       el('div', { class: 'q-head' },
         el('div', { class: 'q-title' },
-          el('h3', { text: job.title || 'Bez tytułu' }),
+          el('h3', { text: job.title || tr('Bez tytułu') }),
           el('span', { class: 'muted', text: [job.artist, job.format].filter(Boolean).join(' · ') })),
         el('span', { class: `q-state st-${job.state}`, text: STATE_LABELS[job.state] || job.state })),
       el('div', { class: 'q-prog' }, albumBar.el,
@@ -298,23 +299,23 @@ function render(root) {
     finished: el('div', { class: 'q-list' }),
     activeCount: el('span', { class: 'q-n' }),
     finishedCount: el('span', { class: 'q-n' }),
-    activeEmpty: el('div', { class: 'q-empty faint' }, el('span', { text: 'Nic się nie pobiera.' }),
-      ui.info('Albumy dodasz na ekranie Pobierz.').el),
-    finishedEmpty: el('p', { class: 'faint', text: 'Brak zakończonych zadań.' }),
-    retryAll: button('Ponów', () => bulk(api.post('/jobs/retry-failed'), 'Ponowiono nieudane.'),
-      { kind: 'small', iconName: 'rotate-ccw', title: 'Ponów wszystkie nieudane' }),
-    clearDone: button('Gotowe', () => bulk(api.del('/jobs?state=done')),
-      { kind: 'small ghost', iconName: 'trash-2', title: 'Wyczyść gotowe' }),
-    clearErr: button('Błędy', () => bulk(api.del('/jobs?state=error')),
-      { kind: 'small ghost', iconName: 'trash-2', title: 'Wyczyść błędy' }),
+    activeEmpty: el('div', { class: 'q-empty faint' }, el('span', { text: tr('Nic się nie pobiera.') }),
+      ui.info(tr('Albumy dodasz na ekranie Pobierz.')).el),
+    finishedEmpty: el('p', { class: 'faint', text: tr('Brak zakończonych zadań.') }),
+    retryAll: button(tr('Ponów'), () => bulk(api.post('/jobs/retry-failed'), tr('Ponowiono nieudane.')),
+      { kind: 'small', iconName: 'rotate-ccw', title: tr('Ponów wszystkie nieudane') }),
+    clearDone: button(tr('Gotowe'), () => bulk(api.del('/jobs?state=done')),
+      { kind: 'small ghost', iconName: 'trash-2', title: tr('Wyczyść gotowe') }),
+    clearErr: button(tr('Błędy'), () => bulk(api.del('/jobs?state=error')),
+      { kind: 'small ghost', iconName: 'trash-2', title: tr('Wyczyść błędy') }),
   };
   els.start.hidden = true;
   root.append(
-    el('header', { class: 'q-top' }, el('h1', { text: 'Kolejka' }),
+    el('header', { class: 'q-top' }, el('h1', { text: tr('Kolejka') }),
       el('div', { class: 'q-controls' }, els.start)),
     els.brake,
-    section('W toku', els.activeCount, els.active, els.activeEmpty),
-    section('Gotowe i błędy', els.finishedCount, els.finished, els.finishedEmpty,
+    section(tr('W toku'), els.activeCount, els.active, els.activeEmpty),
+    section(tr('Gotowe i błędy'), els.finishedCount, els.finished, els.finishedEmpty,
       el('div', { class: 'q-tools' }, els.retryAll, els.clearDone, els.clearErr)));
   api.subscribe('job:*', onJob);
   api.subscribe('queue', onQueue);

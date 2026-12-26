@@ -42,6 +42,7 @@ from typing import Any, Literal
 
 from app import db, events, fetch, paths, pool
 from app.config import get_config
+from app.i18n import localize, tr
 
 log = logging.getLogger("dlad.updates")
 
@@ -119,23 +120,28 @@ def parse_release(data: Any) -> Release:
     """Release pair from the PyPI project JSON. Raises UpdateError when unusable."""
     info = data.get("info") if isinstance(data, dict) else None
     if not isinstance(info, dict):
-        raise UpdateError("pypi_bad_response", "PyPI zwróciło nieczytelną odpowiedź.")
+        raise UpdateError("pypi_bad_response", tr("PyPI zwróciło nieczytelną odpowiedź."))
     version = info.get("version")
     if not isinstance(version, str) or not version_key(version):
-        raise UpdateError("pypi_bad_response", "PyPI nie podało wersji yt-dlp.")
+        raise UpdateError("pypi_bad_response", tr("PyPI nie podało wersji yt-dlp."))
     if is_prerelease(version) or info.get("yanked"):
         raise UpdateError(
-            "pypi_no_release", "Najnowsze wydanie yt-dlp w PyPI nie jest stabilne.", version
+            "pypi_no_release", tr("Najnowsze wydanie yt-dlp w PyPI nie jest stabilne."), version
         )
     # The version goes into pip's argv and the pylib folder name: only yt-dlp's
     # calendar versions (2026.12.13, 2026.12.13.1) are accepted.
     if not _RELEASE_VERSION.fullmatch(version):
-        raise UpdateError("pypi_bad_response", "PyPI podało nieprawidłową wersję yt-dlp.", version)
+        raise UpdateError(
+            "pypi_bad_response", tr("PyPI podało nieprawidłową wersję yt-dlp."), version
+        )
     ejs = ejs_pin(info.get("requires_dist"))
     if ejs is None:
         raise UpdateError(
             "pypi_no_ejs_pin",
-            f"Wydanie yt-dlp {version} nie podaje wersji yt-dlp-ejs; aktualizacja wstrzymana.",
+            tr(
+                "Wydanie yt-dlp {version} nie podaje wersji yt-dlp-ejs; aktualizacja wstrzymana.",
+                version=version,
+            ),
         )
     return Release(version=version, ejs=ejs)
 
@@ -217,9 +223,9 @@ async def status() -> dict:
         "latest": latest,
         "update_available": available and row.get("status") != "installing",
         "checked_at": row.get("checked_at"),
-        "check_error": row.get("check_error"),
+        "check_error": localize(row.get("check_error")),
         "status": row.get("status") or "idle",
-        "error": row.get("error"),
+        "error": localize(row.get("error")),
         "started_at": row.get("started_at"),
         "finished_at": row.get("finished_at"),
     }
@@ -242,7 +248,7 @@ async def check() -> dict:
         release = parse_release(data)
     except fetch.FetchError as exc:
         log.info("yt-dlp update check failed: %s", exc)
-        await asyncio.to_thread(_save, check_error="Nie udało się połączyć z PyPI.")
+        await asyncio.to_thread(_save, check_error=tr("Nie udało się połączyć z PyPI."))
         return await status()
     except UpdateError as exc:
         log.info("yt-dlp update check: %s", exc.message_pl)
@@ -290,15 +296,15 @@ def _pip(argv: list[str]) -> None:
         proc = _runner(argv)
     except subprocess.TimeoutExpired as exc:
         raise UpdateError(
-            "pip_timeout", "Instalacja trwała zbyt długo i została przerwana."
+            "pip_timeout", tr("Instalacja trwała zbyt długo i została przerwana.")
         ) from exc
     except OSError as exc:
-        raise UpdateError("pip_failed", "Nie udało się uruchomić pip.", str(exc)) from exc
+        raise UpdateError("pip_failed", tr("Nie udało się uruchomić pip."), str(exc)) from exc
     if proc.returncode != 0:
         tail = "\n".join((proc.stderr or proc.stdout or "").strip().splitlines()[-20:])
         log.warning("pip failed (%s):\n%s", proc.returncode, tail)
         raise UpdateError(
-            "pip_failed", "Instalacja nie powiodła się. Szczegóły są w logu aplikacji.", tail
+            "pip_failed", tr("Instalacja nie powiodła się. Szczegóły są w logu aplikacji."), tail
         )
 
 
@@ -306,7 +312,7 @@ def _pylib_entry(path: Path) -> Path:
     """Check that `path` is a direct child of data_dir/pylib (no symlink tricks)."""
     root = paths.ensure_allowed(get_config().pylib_dir)
     if path.parent.resolve() != root or path.name in ("", ".", ".."):
-        raise UpdateError("bad_path", "Nieprawidłowa ścieżka w folderze pylib.", str(path))
+        raise UpdateError("bad_path", tr("Nieprawidłowa ścieżka w folderze pylib."), str(path))
     return path
 
 
@@ -347,7 +353,9 @@ def _install_container(release: Release) -> None:
     try:
         _pip(pip_command("container", release, python=sys.executable, target=staging))
         if not (staging / "yt_dlp").is_dir() or not (staging / "yt_dlp_ejs").is_dir():
-            raise UpdateError("pip_failed", "Po instalacji brakuje plików yt-dlp lub yt-dlp-ejs.")
+            raise UpdateError(
+                "pip_failed", tr("Po instalacji brakuje plików yt-dlp lub yt-dlp-ejs.")
+            )
         pylib = paths.ensure_allowed(cfg.pylib_dir)
         pylib.mkdir(parents=True, exist_ok=True)
         dest = _pylib_entry(pylib / release.version)
@@ -392,7 +400,7 @@ async def run_install(release: Release) -> dict:
             await asyncio.to_thread(
                 _save,
                 status="error",
-                error="Aktualizacja nie powiodła się.",
+                error=tr("Aktualizacja nie powiodła się."),
                 finished_at=time.time(),
             )
             return await _publish()
@@ -416,15 +424,15 @@ async def install() -> dict:
     """
     global _install_task
     if _lock().locked() or (_install_task is not None and not _install_task.done()):
-        raise UpdateError("busy", "Aktualizacja już trwa.")
+        raise UpdateError("busy", tr("Aktualizacja już trwa."))
     release = await asyncio.to_thread(latest_release)
     if release is None:
         raise UpdateError(
-            "no_update", "Nie wiadomo jeszcze, czy jest nowa wersja. Sprawdź najpierw."
+            "no_update", tr("Nie wiadomo jeszcze, czy jest nowa wersja. Sprawdź najpierw.")
         )
     current = await _current()
     if current is not None and not is_newer(release.version, current.get("yt_dlp")):
-        raise UpdateError("up_to_date", "Masz już najnowszą wersję yt-dlp.")
+        raise UpdateError("up_to_date", tr("Masz już najnowszą wersję yt-dlp."))
     await asyncio.to_thread(
         _save, status="installing", error=None, started_at=time.time(), finished_at=None
     )
@@ -433,7 +441,7 @@ async def install() -> dict:
     state = await _publish()
     # No await between this check and create_task: a concurrent call cannot slip in.
     if _install_task is not None and not _install_task.done():
-        raise UpdateError("busy", "Aktualizacja już trwa.")
+        raise UpdateError("busy", tr("Aktualizacja już trwa."))
     _install_task = asyncio.create_task(run_install(release))
     return state
 
@@ -459,7 +467,7 @@ async def _schedule_loop() -> None:
 def _recover() -> None:
     """An install cut off by a restart is reported as failed."""
     if _row().get("status") == "installing":
-        _save(status="error", error="Aktualizacja została przerwana.", finished_at=time.time())
+        _save(status="error", error=tr("Aktualizacja została przerwana."), finished_at=time.time())
 
 
 async def start() -> None:

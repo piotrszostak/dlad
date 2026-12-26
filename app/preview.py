@@ -64,6 +64,7 @@ from urllib.parse import urlsplit
 from app import covers, db, events, fetch, links, paths, pool
 from app import settings as settings_mod
 from app.config import get_config
+from app.i18n import N_, begins_like, tr
 from app.metadata import deezer, merge, musicbrainz, ytmusic
 from app.models import (
     AudioOrigin,
@@ -88,7 +89,7 @@ log = logging.getLogger("dlad.preview")
 
 AUTO_READY_TIMEOUT_S = 30.0
 TRACK_RELEASE_PARALLEL = 4
-EMPTY_PLAYLIST_PL = (
+EMPTY_PLAYLIST_PL = N_(
     "Playlista jest pusta albo niedostępna (prywatna lub usunięta). "
     "Sprawdź, czy otwiera się na YouTube po wylogowaniu."
 )
@@ -100,7 +101,7 @@ MAX_FOLDER_LEN = 400
 MAX_ALBUM_FIELD_LEN = 300
 # naming.build_paths marks a clash renamed under the "number" policy with this problem text
 # (naming.py cannot be imported here: it imports yt_dlp).
-NUMBERED_CLASH_PREFIX = "plik już istnieje, dodano numer"
+NUMBERED_CLASH = N_("plik już istnieje, dodano numer ({number})")
 
 _MBID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _DEEZER_ID_RE = re.compile(r"^\d{1,20}$")
@@ -109,15 +110,15 @@ _CHANNEL_SUFFIX_RE = re.compile(r"(?:\s*-\s*topic|vevo)$", re.IGNORECASE)
 _THUMB_HOST_RE = re.compile(r"^(?:i\d?\.ytimg\.com|img\.youtube\.com)$")
 
 SOURCE_LABELS_FROM = {
-    Source.YTMUSIC: "Zostaw z YouTube Music",
-    Source.DEEZER: "Zostaw z Deezera",
-    Source.MUSICBRAINZ: "Użyj MusicBrainz",
+    Source.YTMUSIC: N_("Zostaw z YouTube Music"),
+    Source.DEEZER: N_("Zostaw z Deezera"),
+    Source.MUSICBRAINZ: N_("Użyj MusicBrainz"),
 }
 FIELD_LABELS = {
-    "album": "album",
-    "album_artist": "wykonawca albumu",
-    "release_year": "rok wydania",
-    "total_tracks": "liczba utworów",
+    "album": N_("album"),
+    "album_artist": N_("wykonawca albumu"),
+    "release_year": N_("rok wydania"),
+    "total_tracks": N_("liczba utworów"),
 }
 SOURCE_NAMES = {
     Source.YTMUSIC: "YouTube Music",
@@ -498,10 +499,10 @@ async def patch_preview(preview_id: str, patch: dict) -> Preview:
     Raises PreviewNotFound (unknown id) and PreviewError (invalid data, Polish message).
     """
     if not isinstance(patch, dict):
-        raise PreviewError("Nieprawidłowe dane poprawki.")
+        raise PreviewError(tr("Nieprawidłowe dane poprawki."))
     unknown = sorted(set(patch) - _PATCH_KEYS)
     if unknown:
-        raise PreviewError(f"Nieznane pola poprawki: {', '.join(unknown)}.")
+        raise PreviewError(tr("Nieznane pola poprawki: {items}.", items=", ".join(unknown)))
     ctx = await _ctx_for(preview_id)
     async with ctx.lock:
         p = ctx.preview
@@ -561,7 +562,7 @@ async def _run(ctx: _Ctx) -> None:
     except Exception:
         log.exception("Preview %s failed", ctx.preview.id)
         async with ctx.lock:
-            _fail_pending(ctx, "Nie udało się przygotować podglądu.")
+            _fail_pending(ctx, tr("Nie udało się przygotować podglądu."))
             await _refresh(ctx)
 
 
@@ -625,7 +626,7 @@ def _duration(value: Any) -> float | None:
 
 def _error_message(result: dict) -> str:
     error = result.get("error") or {}
-    return str(error.get("message_pl") or "Nie udało się odczytać danych z YouTube.")
+    return str(error.get("message_pl") or tr("Nie udało się odczytać danych z YouTube."))
 
 
 async def _stage_playlist(ctx: _Ctx) -> None:
@@ -640,7 +641,7 @@ async def _stage_playlist(ctx: _Ctx) -> None:
         message = _error_message(result)
         if (result["error"] or {}).get("code") == "unavailable":
             # The generic reason talks about a video; for a playlist say what it is.
-            message = EMPTY_PLAYLIST_PL
+            message = tr(EMPTY_PLAYLIST_PL)
         async with ctx.lock:
             p.sources[Source.YOUTUBE] = {"error": message}
             _fail_pending(ctx, message)
@@ -674,8 +675,8 @@ async def _stage_playlist(ctx: _Ctx) -> None:
             p.source_status[Source.YOUTUBE] = "ok"
         else:
             # Nothing to download: the UI and the CLI show it as a failed link.
-            p.sources[Source.YOUTUBE]["error"] = EMPTY_PLAYLIST_PL
-            _fail_pending(ctx, EMPTY_PLAYLIST_PL)
+            p.sources[Source.YOUTUBE]["error"] = tr(EMPTY_PLAYLIST_PL)
+            _fail_pending(ctx, tr(EMPTY_PLAYLIST_PL))
         await _refresh(ctx)
     if not tracks:
         return
@@ -841,7 +842,7 @@ async def _enrich(ctx: _Ctx) -> None:
     except Exception:
         log.exception("Metadata sources failed for preview %s", ctx.preview.id)
         async with ctx.lock:
-            _fail_pending(ctx, "Nie udało się pobrać metadanych z innych źródeł.")
+            _fail_pending(ctx, tr("Nie udało się pobrać metadanych z innych źródeł."))
             await _refresh(ctx)
 
 
@@ -882,13 +883,17 @@ def _deezer_other_issue(cand: ReleaseCandidate) -> Issue:
         id="deezer_artist",
         kind="release_match",
         message=(
-            f"Deezer ma album „{cand.album}” ({cand.total_tracks} "
-            f"{deezer.plural_tracks(cand.total_tracks)}) tylko pod innym wykonawcą: "
-            f"„{cand.album_artist}”. Użyć jego metadanych i okładki?"
+            tr(
+                "Deezer ma album „{album}” ({total_tracks} {deezer}) tylko pod innym wykonawcą: „{album_artist}”. Użyć jego metadanych i okładki?",
+                album=cand.album,
+                total_tracks=cand.total_tracks,
+                deezer=deezer.plural_tracks(cand.total_tracks),
+                album_artist=cand.album_artist,
+            )
         ),
         actions=[
-            IssueAction(f"use:{cand.ref}", "Użyj z Deezera"),
-            IssueAction("skip", "Pomiń Deezera"),
+            IssueAction(f"use:{cand.ref}", tr("Użyj z Deezera")),
+            IssueAction("skip", tr("Pomiń Deezera")),
         ],
     )
 
@@ -918,7 +923,7 @@ async def _find_album_audio(
             log.exception("Official audio lookup failed for %s", track.key)
             official = None
             match = MatchResult(
-                "not_found", Source.YTMUSIC, [], ["Nie udało się wyszukać oficjalnego audio."]
+                "not_found", Source.YTMUSIC, [], [tr("Nie udało się wyszukać oficjalnego audio.")]
             )
     status: Literal["confident", "uncertain", "not_found"] = (
         "not_found" if official is None or match.status == "pending" else match.status
@@ -1054,7 +1059,7 @@ async def _match_musicbrainz(ctx: _Ctx) -> None:
         )
         state: Literal["ok", "empty", "error"] = "empty" if match.status == "not_found" else "ok"
     except (fetch.FetchError, musicbrainz.BudgetExceeded, ValueError) as exc:
-        message = getattr(exc, "message_pl", None) or "MusicBrainz nie odpowiedział."
+        message = getattr(exc, "message_pl", None) or tr("MusicBrainz nie odpowiedział.")
         match = MatchResult("not_found", fallback, [], [f"MusicBrainz: {message}"])
         release, state = None, "error"
     async with ctx.lock:
@@ -1454,7 +1459,7 @@ async def set_sponsorblock(preview_id: str, enabled: bool) -> Preview:
     async with ctx.lock:
         sb = _sb_state(ctx)
         if sb is None:
-            raise PreviewError("SponsorBlock działa tylko dla dźwięku z filmu.")
+            raise PreviewError(tr("SponsorBlock działa tylko dla dźwięku z filmu."))
         sb["enabled"] = bool(enabled)
         apply_sponsorblock(ctx)
         await _refresh(ctx)
@@ -1642,12 +1647,16 @@ def _issues(ctx: _Ctx) -> list[Issue]:
                 id="audio_match",
                 kind="audio_match",
                 message=(
-                    f"Nie ma pewności, czy „{t.artist} – {t.title}” z YouTube Music to ten sam "
-                    "utwór co film. " + " ".join(ctx.audio_reasons)
+                    tr(
+                        "Nie ma pewności, czy „{artist} – {title}” z YouTube Music to ten sam utwór co film. ",
+                        artist=t.artist,
+                        title=t.title,
+                    )
+                    + " ".join(ctx.audio_reasons)
                 ).strip(),
                 actions=[
-                    IssueAction("use_official", "Użyj oficjalnego audio"),
-                    IssueAction("keep_video", "Zostaw film"),
+                    IssueAction("use_official", tr("Użyj oficjalnego audio")),
+                    IssueAction("keep_video", tr("Zostaw film")),
                 ],
                 track_key=t.key,
             )
@@ -1657,23 +1666,25 @@ def _issues(ctx: _Ctx) -> list[Issue]:
         if state.status == "confident":
             continue
         v = state.video
-        label = f"„{v.artist} – {v.title}”"
+        label = tr("„{artist} – {title}”", artist=v.artist, title=v.title)
         if state.official is not None:
             o = state.official
-            message = (
-                f"W albumie YouTube Music utwór {label} to film, a nie oficjalne audio. "
-                f"Nie ma pewności, czy znalezione „{o.artist} – {o.title}” to ten sam utwór. "
+            message = tr(
+                "W albumie YouTube Music utwór {label} to film, a nie oficjalne audio. Nie ma pewności, czy znalezione „{artist} – {title}” to ten sam utwór. ",
+                label=label,
+                artist=o.artist,
+                title=o.title,
             )
             actions = [
-                IssueAction("use_official", "Użyj oficjalnego audio"),
-                IssueAction("keep_video", "Zostaw film"),
+                IssueAction("use_official", tr("Użyj oficjalnego audio")),
+                IssueAction("keep_video", tr("Zostaw film")),
             ]
         else:
-            message = (
-                f"W albumie YouTube Music utwór {label} to film, a nie oficjalne audio. "
-                "Zostanie pobrany dźwięk z filmu. "
+            message = tr(
+                "W albumie YouTube Music utwór {label} to film, a nie oficjalne audio. Zostanie pobrany dźwięk z filmu. ",
+                label=label,
             )
-            actions = [IssueAction("keep_video", "Zostaw film")]
+            actions = [IssueAction("keep_video", tr("Zostaw film"))]
         add(
             Issue(
                 id=f"audio_match:{key}",
@@ -1700,14 +1711,15 @@ def _issues(ctx: _Ctx) -> list[Issue]:
             for c in p.match.candidates
         ]
         actions += [
-            IssueAction("keep", SOURCE_LABELS_FROM[fallback]),
-            IssueAction("manual", "Wybierz ręcznie"),
+            IssueAction("keep", tr(SOURCE_LABELS_FROM[fallback])),
+            IssueAction("manual", tr("Wybierz ręcznie")),
         ]
         add(
             Issue(
                 id="release_match",
                 kind="release_match",
-                message="Niepewne dopasowanie albumu w MusicBrainz. " + " ".join(p.match.reasons),
+                message=tr("Niepewne dopasowanie albumu w MusicBrainz. ")
+                + " ".join(p.match.reasons),
                 actions=actions,
             )
         )
@@ -1719,14 +1731,20 @@ def _issues(ctx: _Ctx) -> list[Issue]:
                 continue
             values = {Source(s): v for s, v in m["values"].items()}
             ordered = sorted(values, key=lambda s: s.value != m["chosen"])
-            shown = ", ".join(f"{SOURCE_NAMES[s]}: „{values[s]}”" for s in ordered)
+            shown = ", ".join(
+                tr("{source}: „{value}”", source=SOURCE_NAMES[s], value=values[s]) for s in ordered
+            )
             add(
                 Issue(
                     id=f"mismatch:{name}",
                     kind="mismatch",
-                    message=f"Źródła podają różne wartości ({FIELD_LABELS[name]}): {shown}.",
+                    message=tr(
+                        "Źródła podają różne wartości ({field_labels}): {shown}.",
+                        field_labels=tr(FIELD_LABELS[name]),
+                        shown=shown,
+                    ),
                     actions=[
-                        IssueAction(f"source:{s.value}", SOURCE_LABELS_FROM[s]) for s in ordered
+                        IssueAction(f"source:{s.value}", tr(SOURCE_LABELS_FROM[s])) for s in ordered
                     ],
                 )
             )
@@ -1738,20 +1756,22 @@ def _issues(ctx: _Ctx) -> list[Issue]:
         k
         for k, r in p.paths.items()
         if k in selected
-        and (r.collision or any(x.startswith(NUMBERED_CLASH_PREFIX) for x in r.problems))
+        and (r.collision or any(begins_like(x, NUMBERED_CLASH) for x in r.problems))
     ]
     if collisions:
         collision = Issue(
             id="collision",
             kind="collision",
             message=(
-                f"Pliki już istnieją albo mają tę samą nazwę ({len(collisions)}). "
-                "Domyślnie zostaną pominięte."
+                tr(
+                    "Pliki już istnieją albo mają tę samą nazwę ({n}). Domyślnie zostaną pominięte.",
+                    n=len(collisions),
+                )
             ),
             actions=[
-                IssueAction("skip", "Pomiń"),
+                IssueAction("skip", tr("Pomiń")),
                 IssueAction("overwrite", "Nadpisz"),
-                IssueAction("number", "Dodaj numer"),
+                IssueAction("number", tr("Dodaj numer")),
             ],
         )
         add(collision)
@@ -1763,10 +1783,13 @@ def _issues(ctx: _Ctx) -> list[Issue]:
             Issue(
                 id="duplicate",
                 kind="duplicate",
-                message=f"Ten album jest już w bibliotece: {ctx.duplicate['folder_path']}.",
+                message=tr(
+                    "Ten album jest już w bibliotece: {folder_path}.",
+                    folder_path=ctx.duplicate["folder_path"],
+                ),
                 actions=[
-                    IssueAction("download", "Pobierz mimo to"),
-                    IssueAction("cancel", "Anuluj"),
+                    IssueAction("download", tr("Pobierz mimo to")),
+                    IssueAction("cancel", tr("Anuluj")),
                 ],
             )
         )
@@ -1776,17 +1799,19 @@ def _issues(ctx: _Ctx) -> list[Issue]:
         if not any(_big(c) for c in p.covers):
             if p.covers:
                 largest = max(p.covers, key=lambda c: c.width * c.height)
-                message = (
-                    f"Brak okładki o rozdzielczości co najmniej {COVER_MIN_PX}×{COVER_MIN_PX} "
-                    f"(największa: {largest.width}×{largest.height})."
+                message = tr(
+                    "Brak okładki o rozdzielczości co najmniej {cover_min_px}×{cover_min_px} (największa: {width}×{height}).",
+                    cover_min_px=COVER_MIN_PX,
+                    width=largest.width,
+                    height=largest.height,
                 )
                 actions = [
-                    IssueAction("keep", "Zostaw tę okładkę"),
-                    IssueAction("choose", "Wybierz inną okładkę"),
+                    IssueAction("keep", tr("Zostaw tę okładkę")),
+                    IssueAction("choose", tr("Wybierz inną okładkę")),
                 ]
             else:
-                message = "Nie znaleziono okładki."
-                actions = [IssueAction("keep", "Pobierz bez okładki")]
+                message = tr("Nie znaleziono okładki.")
+                actions = [IssueAction("keep", tr("Pobierz bez okładki"))]
             add(Issue(id="cover_low_res", kind="cover_low_res", message=message, actions=actions))
 
     ids = {i.id for i in out}
@@ -1801,7 +1826,7 @@ def _issues(ctx: _Ctx) -> list[Issue]:
 def _candidate_label(
     artist: str, album: str, year: int | None, total: int, differences: list[str]
 ) -> str:
-    label = f"Użyj: {artist} – {album}"
+    label = tr("Użyj: {artist} – {album}", artist=artist, album=album)
     details = [str(year)] if year else []
     details.append(f"{total} utw.")
     details += differences
@@ -1855,21 +1880,23 @@ _PATCH_KEYS = frozenset(
 
 def _check_release(ctx: _Ctx, value: Any) -> dict:
     if ctx.preview.layout is not LayoutMode.ALBUM or ctx.preview.release is None:
-        raise PreviewError("Ten podgląd nie jest albumem, więc nie ma pól albumu do poprawienia.")
+        raise PreviewError(
+            tr("Ten podgląd nie jest albumem, więc nie ma pól albumu do poprawienia.")
+        )
     if not isinstance(value, dict):
-        raise PreviewError("Nieprawidłowe dane albumu.")
+        raise PreviewError(tr("Nieprawidłowe dane albumu."))
     unknown = set(value) - {"album", "album_artist", "release_year"}
     if unknown:
-        raise PreviewError(f"Nieznane pola albumu: {', '.join(sorted(unknown))}.")
+        raise PreviewError(tr("Nieznane pola albumu: {items}.", items=", ".join(sorted(unknown))))
     out: dict[str, Any] = {}
     for name in ("album", "album_artist"):
         if name in value:
             text = value[name]
             if not isinstance(text, str) or not text.strip() or len(text) > MAX_ALBUM_FIELD_LEN:
                 raise PreviewError(
-                    "Tytuł albumu nie może być pusty."
+                    tr("Tytuł albumu nie może być pusty.")
                     if name == "album"
-                    else "Wykonawca albumu nie może być pusty."
+                    else tr("Wykonawca albumu nie może być pusty.")
                 )
             out[name] = text.strip()
     if "release_year" in value:
@@ -1877,35 +1904,40 @@ def _check_release(ctx: _Ctx, value: Any) -> dict:
         if year is not None and (
             isinstance(year, bool) or not isinstance(year, int) or not 1000 <= year <= 2999
         ):
-            raise PreviewError("Rok wydania musi być liczbą czterocyfrową.")
+            raise PreviewError(tr("Rok wydania musi być liczbą czterocyfrową."))
         out["release_year"] = year
     return out
 
 
 def _check_track_map(value: Any, keys: set[str], kind: type) -> dict:
     if not isinstance(value, dict):
-        raise PreviewError("Nieprawidłowa lista utworów.")
+        raise PreviewError(tr("Nieprawidłowa lista utworów."))
     for key, item in value.items():
         if key not in keys:
-            raise PreviewError("Nie ma takiego utworu w podglądzie.")
+            raise PreviewError(tr("Nie ma takiego utworu w podglądzie."))
         if not isinstance(item, kind):
-            raise PreviewError("Nieprawidłowa wartość dla utworu.")
+            raise PreviewError(tr("Nieprawidłowa wartość dla utworu."))
     return dict(value)
 
 
 def _check_names(value: Any, keys: set[str]) -> dict[str, str | None]:
     if not isinstance(value, dict):
-        raise PreviewError("Nieprawidłowe nazwy plików.")
+        raise PreviewError(tr("Nieprawidłowe nazwy plików."))
     out: dict[str, str | None] = {}
     for key, name in value.items():
         if key not in keys:
-            raise PreviewError("Nie ma takiego utworu w podglądzie.")
+            raise PreviewError(tr("Nie ma takiego utworu w podglądzie."))
         if name is None or (isinstance(name, str) and not name.strip()):
             out[key] = None
         elif isinstance(name, str) and len(name) <= MAX_NAME_LEN and "\x00" not in name:
             out[key] = name.strip()
         else:
-            raise PreviewError(f"Nazwa pliku może mieć najwyżej {MAX_NAME_LEN} znaków.")
+            raise PreviewError(
+                tr(
+                    "Nazwa pliku może mieć najwyżej {max_name_len} znaków.",
+                    max_name_len=MAX_NAME_LEN,
+                )
+            )
     return out
 
 
@@ -1913,32 +1945,32 @@ def _check_folder(value: Any) -> str | None:
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
     if not isinstance(value, str) or len(value) > MAX_FOLDER_LEN or "\x00" in value:
-        raise PreviewError("Nieprawidłowa nazwa folderu.")
+        raise PreviewError(tr("Nieprawidłowa nazwa folderu."))
     text = value.strip()
     if text.startswith(("/", "\\", "~")) or re.match(r"^[A-Za-z]:", text):
-        raise PreviewError("Folder albumu musi być ścieżką względną (bez / na początku).")
+        raise PreviewError(tr("Folder albumu musi być ścieżką względną (bez / na początku)."))
     if any(part.strip() == ".." for part in re.split(r"[\\/]", text)):
-        raise PreviewError("Folder albumu nie może zawierać „..”.")
+        raise PreviewError(tr("Folder albumu nie może zawierać „..”."))
     return text
 
 
 def _check_cover(p: Preview, value: Any) -> str:
     if not isinstance(value, str) or all(c.id != value for c in p.covers):
-        raise PreviewError("Nie ma takiej okładki w podglądzie.")
+        raise PreviewError(tr("Nie ma takiej okładki w podglądzie."))
     return value
 
 
 def _check_versions(ctx: _Ctx, value: Any) -> dict[str, str]:
     if not isinstance(value, dict):
-        raise PreviewError("Nieprawidłowy wybór wersji utworu.")
+        raise PreviewError(tr("Nieprawidłowy wybór wersji utworu."))
     video = ctx.video_track
     for key, version in value.items():
         if video is None or key != video.key:
-            raise PreviewError("Nie ma takiego utworu w podglądzie.")
+            raise PreviewError(tr("Nie ma takiego utworu w podglądzie."))
         if version not in ("official", "original"):
-            raise PreviewError("Wersja utworu to „official” albo „original”.")
+            raise PreviewError(tr("Wersja utworu to „official” albo „original”."))
         if version == "official" and ctx.official_track is None:
-            raise PreviewError("Nie znaleziono oficjalnego audio dla tego filmu.")
+            raise PreviewError(tr("Nie znaleziono oficjalnego audio dla tego filmu."))
     return dict(value)
 
 
@@ -1948,7 +1980,7 @@ def _check_options(patch: dict) -> dict:
         try:
             out["format"] = Format(patch["format"]).value
         except ValueError:
-            raise PreviewError("Format to opus, m4a albo mp3.") from None
+            raise PreviewError(tr("Format to opus, m4a albo mp3.")) from None
     try:
         if "template" in patch:
             out["template"] = settings_mod.validate_template(patch["template"])
@@ -1961,13 +1993,13 @@ def _check_options(patch: dict) -> dict:
 
 def _check_issue(p: Preview, value: Any) -> tuple[Issue, str, Any]:
     if not isinstance(value, dict) or not isinstance(value.get("id"), str):
-        raise PreviewError("Nieprawidłowe rozstrzygnięcie sprawy.")
+        raise PreviewError(tr("Nieprawidłowe rozstrzygnięcie sprawy."))
     issue = next((i for i in p.issues if i.id == value["id"]), None)
     if issue is None:
-        raise PreviewError("Nie ma takiej sprawy do sprawdzenia.")
+        raise PreviewError(tr("Nie ma takiej sprawy do sprawdzenia."))
     action = value.get("action")
     if action not in {a.id for a in issue.actions}:
-        raise PreviewError("Nieznane rozwiązanie tej sprawy.")
+        raise PreviewError(tr("Nieznane rozwiązanie tej sprawy."))
     return issue, action, value.get("value")
 
 
@@ -1988,7 +2020,7 @@ async def _apply_issue(ctx: _Ctx, issue: Issue, action: str, value: Any) -> None
         elif action == "manual" and isinstance(value, dict):
             ctx.release_patch.update(_check_release(ctx, value))
         elif action == "manual" and value is not None:
-            raise PreviewError("Nieprawidłowy wybór wydania.")
+            raise PreviewError(tr("Nieprawidłowy wybór wydania."))
     elif issue.kind == "mismatch":
         ctx.field_choices[issue.id.split(":", 1)[1]] = Source(action.split(":", 1)[1])
     elif issue.kind == "collision":
@@ -2012,7 +2044,7 @@ async def _use_ref(ctx: _Ctx, ref: str) -> None:
                 status=p.match.status if p.match.status != "pending" else "uncertain",
                 chosen=Source.MUSICBRAINZ,
                 candidates=p.match.candidates,
-                reasons=[*p.match.reasons, "Wydanie z MusicBrainz wybrane ręcznie."],
+                reasons=[*p.match.reasons, tr("Wydanie z MusicBrainz wybrane ręcznie.")],
             )
         elif _DEEZER_ID_RE.match(ref):
             release = await deezer.get_album(ref)
@@ -2022,7 +2054,7 @@ async def _use_ref(ctx: _Ctx, ref: str) -> None:
             if release.cover_url:
                 _add_cover(ctx, release.cover_url, Source.DEEZER)
         else:
-            raise PreviewError("Nieprawidłowy identyfikator wydania.")
+            raise PreviewError(tr("Nieprawidłowy identyfikator wydania."))
     except fetch.FetchError as exc:
         raise PreviewError(exc.message_pl) from None
 

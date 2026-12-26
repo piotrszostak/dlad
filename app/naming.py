@@ -27,6 +27,7 @@ from typing import Literal
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import sanitize_filename, sanitize_path
 
+from app.i18n import N_, tr
 from app.models import (
     PLAYLISTS_FOLDER,
     SINGLES_FOLDER,
@@ -58,7 +59,7 @@ _FEAT_SPLIT_RE = re.compile(r"\s*[(\[]?\s*\b(?:feat\.?|ft\.?|featuring)\s+|\s*,\
 _SHRINK_MIN_LENGTHS = (20, 1)
 _MAX_NUMBER_SUFFIX = 999
 _DEFAULT_PLAYLIST_NAME = "Playlista"
-_SINGLE_FALLBACK_PROBLEM = "brak danych albumu, zapisano jak singiel"
+_SINGLE_FALLBACK_PROBLEM = N_("brak danych albumu, zapisano jak singiel")
 
 _ydl: YoutubeDL | None = None
 
@@ -131,15 +132,15 @@ def preview_template(template: str) -> list[str]:
             key="example",
             video_id="example",
             chapter_index=None,
-            title="Tytuł utworu",
-            artist="Wykonawca",
+            title=tr("Tytuł utworu"),
+            artist=tr("Wykonawca"),
             duration_s=None,
             track_number=1,
             disc_number=disc,
         )
         release = ReleaseMeta(
             album="Album",
-            album_artist="Wykonawca",
+            album_artist=tr("Wykonawca"),
             release_year=year,
             total_tracks=10,
             total_discs=discs,
@@ -200,7 +201,7 @@ def _plan_for(
         release = release or track.release
         if release is None:
             layout = LayoutMode.SINGLE
-            problems.append(_SINGLE_FALLBACK_PROBLEM)
+            problems.append(tr(_SINGLE_FALLBACK_PROBLEM))
 
     values: dict[str, str | int | None]
     if layout is LayoutMode.ALBUM:
@@ -217,7 +218,7 @@ def _plan_for(
             "title": track.title,
         }
         order = ["title", "album", "album_artist", "artist"]
-        labels = {"album": "skrócono nazwę albumu"}
+        labels = {"album": tr("skrócono nazwę albumu")}
     elif layout is LayoutMode.SINGLE:
         artist = first_artist(track.artist)
         template_text = f"%(album_artist)s/{_escape_literal(SINGLES_FOLDER)}/%(title)s"
@@ -244,12 +245,12 @@ def _plan_for(
             "title": track.title,
         }
         order = ["title", "playlist", "artist"]
-        labels = {"playlist": "skrócono nazwę playlisty"}
+        labels = {"playlist": tr("skrócono nazwę playlisty")}
 
     labels = {
-        "title": "skrócono tytuł",
-        "album_artist": "skrócono nazwę wykonawcy",
-        "artist": "skrócono nazwę wykonawcy utworu",
+        "title": tr("skrócono tytuł"),
+        "album_artist": tr("skrócono nazwę wykonawcy"),
+        "artist": tr("skrócono nazwę wykonawcy utworu"),
         **labels,
     }
     protected, slashes = _protect_template(template_text)
@@ -263,7 +264,7 @@ def _plan_for(
         file_part = "%(_name)s"
         values["_name"] = override
         order = ["_name", *[f for f in order if f != "title"]]
-        labels["_name"] = "skrócono nazwę pliku"
+        labels["_name"] = tr("skrócono nazwę pliku")
 
     dirs = _override_dirs(folder_override)
     if dirs:
@@ -273,10 +274,10 @@ def _plan_for(
         first, last, middle = dir_fields[0], dir_fields[-1], dir_fields[1:-1]
         name_field = order[0]
         order = [name_field, last, *([first] if first != last else []), *middle]
-        labels[last] = "skrócono nazwę folderu albumu"
-        labels[first] = labels[last] if first == last else "skrócono nazwę folderu wykonawcy"
+        labels[last] = tr("skrócono nazwę folderu albumu")
+        labels[first] = labels[last] if first == last else tr("skrócono nazwę folderu wykonawcy")
         for f in middle:
-            labels[f] = "skrócono nazwę folderu"
+            labels[f] = tr("skrócono nazwę folderu")
     folder = existing_folder if existing_folder and not dirs else ""
     if folder:
         dir_part = ""
@@ -293,7 +294,7 @@ def _plan_for(
         else:
             cleaned[name] = value
     if chars_changed:
-        problems.append("zamieniono niedozwolone znaki")
+        problems.append(tr("zamieniono niedozwolone znaki"))
 
     full = f"{dir_part}/{file_part}" if dir_part else file_part
     return _Plan(full, cleaned, order, labels, problems, folder)
@@ -427,7 +428,7 @@ def _render(plan: _Plan, values: dict[str, str | int | None], suffix: str, ext: 
     try:
         raw = _get_ydl().evaluate_outtmpl(plan.template, dict(values))
     except (ValueError, KeyError, TypeError, IndexError) as exc:
-        raise ValueError(f"Błędny szablon nazwy: {exc}") from exc
+        raise ValueError(tr("Błędny szablon nazwy: {exc}", exc=exc)) from exc
     raw = raw.replace(_OPEN, "(").replace(_CLOSE, ")")
     pieces = [p for p in raw.split("/") if p.strip() not in ("", ".", "..")] or ["_"]
     parts: list[str] = []
@@ -483,18 +484,18 @@ def _fit(plan: _Plan, suffix: str, ext: str) -> _Fitted:
 
     rendered = _render(plan, values, suffix, ext)
     problems = list(plan.problems)
-    if rendered.chars_changed and "zamieniono niedozwolone znaki" not in problems:
-        problems.append("zamieniono niedozwolone znaki")
+    if rendered.chars_changed and tr("zamieniono niedozwolone znaki") not in problems:
+        problems.append(tr("zamieniono niedozwolone znaki"))
     if rendered.reserved:
-        problems.append("zmieniono nazwę zarezerwowaną w Windows")
+        problems.append(tr("zmieniono nazwę zarezerwowaną w Windows"))
     for name in shortened:
-        label = plan.shrink_labels.get(name, "skrócono nazwę")
+        label = plan.shrink_labels.get(name, tr("skrócono nazwę"))
         if label not in problems:
             problems.append(label)
     parts = rendered.parts
     if _excess(parts):
         parts = _force_fit(parts, len(suffix) + (len(ext) + 1 if ext else 0))
-        problems.append("ścieżka za długa, skrócono ją na siłę")
+        problems.append(tr("ścieżka za długa, skrócono ją na siłę"))
     return _Fitted("/".join(parts), problems)
 
 
@@ -547,12 +548,15 @@ def _resolve(
             candidate_key = _collision_key(candidate.rel_path)
             if candidate_key not in taken_existing and candidate_key not in taken_batch:
                 taken_batch.add(candidate_key)
-                problems = [*candidate.problems, f"plik już istnieje, dodano numer ({number})"]
+                problems = [
+                    *candidate.problems,
+                    tr("plik już istnieje, dodano numer ({number})", number=number),
+                ]
                 return PathResult(candidate.rel_path, problems, collision=False)
     taken_batch.add(key)
     problems = list(fitted.problems)
     if clash_existing:
-        problems.append("plik już istnieje")
+        problems.append(tr("plik już istnieje"))
     elif clash_batch:
-        problems.append("ta sama nazwa co inny utwór z tej listy")
+        problems.append(tr("ta sama nazwa co inny utwór z tej listy"))
     return PathResult(fitted.rel_path, problems, collision=clash_existing or clash_batch)

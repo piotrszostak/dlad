@@ -64,7 +64,7 @@ from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import Any
 
-from app import models
+from app import i18n, models
 from app.config import get_config
 
 log = logging.getLogger("dlad.pool")
@@ -83,9 +83,12 @@ HELPER_START_TIMEOUT_S = 60.0  # spawn + imports, kept apart from the call limit
 # imports app.worker; the spawned child imports it itself.
 
 
-def _task_bootstrap(kind: str, payload: dict, pylib_dir: str | None, conn: Connection) -> None:
+def _task_bootstrap(
+    kind: str, payload: dict, pylib_dir: str | None, conn: Connection, lang: str
+) -> None:
     from app.worker import entry
 
+    i18n.use(lang)
     entry.task_main(kind, payload, pylib_dir, conn)
 
 
@@ -339,7 +342,7 @@ class WorkerPool:
         parent_conn, child_conn = _CTX.Pipe(duplex=False)
         proc = _CTX.Process(
             target=_task_bootstrap,
-            args=(kind, payload, self._pylib(), child_conn),
+            args=(kind, payload, self._pylib(), child_conn, i18n.current()),
             name=f"dlad-{kind}",
             daemon=True,
         )
@@ -403,11 +406,11 @@ class WorkerPool:
     async def _helper_call(self, fn: str, payload: dict) -> dict:
         conn = await self._ensure_helper()
         try:
-            conn.send(("call", fn, payload))
+            conn.send(("call", fn, payload, i18n.current()))
         except OSError:  # died between calls: restart and send once more
             await self._stop_helper()
             conn = await self._ensure_helper()
-            conn.send(("call", fn, payload))
+            conn.send(("call", fn, payload, i18n.current()))
         try:
             _tag, result = await _recv(conn, self.helper_timeout)
         except TimeoutError:

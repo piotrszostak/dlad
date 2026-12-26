@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app import tagging
+from app.i18n import tr
 from app.models import Format, LayoutMode
 
 RG_REFERENCE_LUFS = -18.0
@@ -88,12 +89,14 @@ def _run_ebur128(inputs: list[str | Path], filter_complex: str) -> str:
             args, capture_output=True, text=True, timeout=FFMPEG_TIMEOUT_S, check=False
         )
     except subprocess.TimeoutExpired as exc:
-        raise MeasurementError("Pomiar głośności przekroczył limit czasu.") from exc
+        raise MeasurementError(tr("Pomiar głośności przekroczył limit czasu.")) from exc
     except OSError as exc:  # ffmpeg not installed or not executable
-        raise MeasurementError(f"Nie udało się uruchomić ffmpeg: {exc.strerror}") from exc
+        raise MeasurementError(
+            tr("Nie udało się uruchomić ffmpeg: {strerror}", strerror=exc.strerror)
+        ) from exc
     if proc.returncode != 0:
         tail = proc.stderr.strip().splitlines()[-1:] or [""]
-        raise MeasurementError(f"ffmpeg nie zmierzył głośności: {tail[0]}")
+        raise MeasurementError(tr("ffmpeg nie zmierzył głośności: {tail}", tail=tail[0]))
     return proc.stderr
 
 
@@ -104,11 +107,11 @@ def _parse_number(text: str) -> float:
 def _parse_summary(log: str) -> Loudness:
     summary = log.rsplit("Summary:", 1)
     if len(summary) != 2:
-        raise MeasurementError("Brak podsumowania ebur128 w wyjściu ffmpeg.")
+        raise MeasurementError(tr("Brak podsumowania ebur128 w wyjściu ffmpeg."))
     integrated = _INTEGRATED_RE.search(summary[1])
     true_peak = _TRUE_PEAK_RE.search(summary[1])
     if integrated is None or true_peak is None:
-        raise MeasurementError("Nie udało się odczytać podsumowania ebur128.")
+        raise MeasurementError(tr("Nie udało się odczytać podsumowania ebur128."))
     peak_db = _parse_number(true_peak.group(1))
     peak = 0.0 if math.isinf(peak_db) else 10 ** (peak_db / 20)
     return Loudness(lufs=_parse_number(integrated.group(1)), peak=peak)

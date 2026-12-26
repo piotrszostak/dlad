@@ -3,14 +3,15 @@
 // registers itself with ui.registerScreen(id, {render, onShow?}).
 import * as api from './api.js';
 import * as ui from './ui.js';
+import { tr } from './i18n.js';
 
 export const MODULES = ['download', 'queue', 'settings', 'library', 'covers', 'channel', 'update'];
 
 const NAV = [
-  { id: 'download', label: 'Pobierz', icon: 'download' },
-  { id: 'queue', label: 'Kolejka', icon: 'queue' },
-  { id: 'library', label: 'Biblioteka', icon: 'library' },
-  { id: 'settings', label: 'Ustawienia', icon: 'settings' },
+  { id: 'download', label: tr('Pobierz'), icon: 'download' },
+  { id: 'queue', label: tr('Kolejka'), icon: 'queue' },
+  { id: 'library', label: tr('Biblioteka'), icon: 'library' },
+  { id: 'settings', label: tr('Ustawienia'), icon: 'settings' },
 ];
 
 export const loaded = {};
@@ -78,7 +79,7 @@ function soonScreen(item) {
   return ui.el('div', { class: 'soon' },
     ui.icon(item.icon, 'icon big'),
     ui.el('h1', { text: item.label }),
-    ui.el('p', { class: 'muted', text: 'Wkrótce.' }));
+    ui.el('p', { class: 'muted', text: tr('Wkrótce.') }));
 }
 
 function route() {
@@ -116,7 +117,7 @@ function setQueueCount(status) {
   queueBadge.classList.toggle('hidden', n === 0);
   menuBadge.textContent = queueBadge.textContent;
   menuBadge.classList.toggle('hidden', n === 0);
-  navLinks.get('queue').setAttribute('title', n ? `Zadania w toku: ${n}` : 'Kolejka');
+  navLinks.get('queue').setAttribute('title', n ? tr('Zadania w toku: {n}', { n }) : tr('Kolejka'));
 }
 
 async function startQueueCounter() {

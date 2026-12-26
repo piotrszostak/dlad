@@ -13,7 +13,9 @@
 .s-head .info, .s-label .info { display: contents; }
 .s-head .info-text, .s-label .info-text { flex-basis: 100%; max-width: none; }
 .s-row { display: flex; flex-direction: column; gap: 8px; }
-.s-row > .btn-row { align-self: flex-start; }
+/* The language card lies above both columns. */
+.s-cols > .s-card { grid-column: 1 / -1; }
+.s-row > .btn-row, .s-card > .btn-row { align-self: flex-start; }
 .s-label { font-weight: 600; color: var(--fg-2); font-size: 0.9rem; }
 .s-label .info-text { font-weight: 400; }
 .s-list, .s-order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

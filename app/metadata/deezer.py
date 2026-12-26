@@ -27,6 +27,7 @@ import unicodedata
 from typing import Any
 
 from app import cover_hosts, db, fetch
+from app.i18n import N_, plural, tr
 from app.models import ReleaseCandidate, ReleaseMeta, Source, TrackMeta
 
 API = "https://api.deezer.com"
@@ -89,7 +90,7 @@ def tracks_url(album_id: str) -> str:
 def _check_id(album_id: str) -> str:
     album_id = str(album_id).strip()
     if not album_id.isdigit():
-        raise DeezerError("Nieprawidłowy identyfikator albumu w Deezerze.", code=None)
+        raise DeezerError(tr("Nieprawidłowy identyfikator albumu w Deezerze."), code=None)
     return album_id
 
 
@@ -104,15 +105,15 @@ def _forget_cached(url: str, params: dict[str, Any] | None) -> None:
 async def _get(url: str, params: dict[str, Any] | None, kind: fetch.CacheKind) -> dict:
     data = await fetch.get_json(url, params=params, kind=kind)
     if not isinstance(data, dict):
-        raise DeezerError("Deezer zwrócił nieczytelną odpowiedź.", code=None)
+        raise DeezerError(tr("Deezer zwrócił nieczytelną odpowiedź."), code=None)
     error = data.get("error")
     if error:
         await asyncio.to_thread(_forget_cached, url, params)
         code = error.get("code") if isinstance(error, dict) else None
         message = str(error.get("message", "")) if isinstance(error, dict) else str(error)
         if code == _NO_DATA_CODE:
-            raise DeezerError("Deezer nie ma tego albumu.", code=code, detail=message)
-        raise DeezerError("Deezer odpowiedział błędem.", code=code, detail=message)
+            raise DeezerError(tr("Deezer nie ma tego albumu."), code=code, detail=message)
+        raise DeezerError(tr("Deezer odpowiedział błędem."), code=code, detail=message)
     return data
 
 
@@ -156,11 +157,13 @@ def _year(release_date: Any) -> int | None:
 
 
 def plural_tracks(n: int) -> str:
-    if n == 1:
-        return "utwór"
-    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
-        return "utwory"
-    return "utworów"
+    return plural(n, "utwór", "utwory", "utworów")
+
+
+def count_difference(delta: int) -> str:
+    """ "2 utwory więcej" / "1 utwór mniej" (delta != 0)."""
+    text = N_("{n} {tracks} więcej") if delta > 0 else N_("{n} {tracks} mniej")
+    return tr(text, n=abs(delta), tracks=plural_tracks(abs(delta)))
 
 
 def _differences(
@@ -174,13 +177,12 @@ def _differences(
 ) -> list[str]:
     diffs: list[str] = []
     if want_album and _norm(album) != _norm(want_album):
-        diffs.append(f"inny tytuł albumu: „{album}”")
+        diffs.append(tr("inny tytuł albumu: „{album}”", album=album))
     if want_artist and not _same_artist(album_artist, want_artist):
-        diffs.append(f"inny wykonawca albumu: „{album_artist}”")
+        diffs.append(tr("inny wykonawca albumu: „{artist}”", artist=album_artist))
     if want_tracks is not None and total_tracks != want_tracks:
         delta = total_tracks - want_tracks
-        word = "więcej" if delta > 0 else "mniej"
-        diffs.append(f"{abs(delta)} {plural_tracks(abs(delta))} {word}")
+        diffs.append(count_difference(delta))
     return diffs
 
 
@@ -256,7 +258,7 @@ def parse_album(album: dict, tracks: dict) -> ReleaseMeta:
                 disc_number=disc if discs > 1 else None,
             )
         )
-    items.sort(key=lambda tr: (tr.disc_number or 1, tr.track_number or 0))
+    items.sort(key=lambda t: (t.disc_number or 1, t.track_number or 0))
     return ReleaseMeta(
         album=str(album.get("title") or ""),
         album_artist=album_artist,

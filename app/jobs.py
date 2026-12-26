@@ -57,6 +57,7 @@ from app import (
     settings,
     tagging,
 )
+from app.i18n import N_, localize, tr
 from app.models import (
     BRAKE_CODES,
     ERROR_MESSAGES_PL,
@@ -71,6 +72,7 @@ from app.models import (
     ProgressEvent,
     TrackMeta,
     TrackState,
+    error_message,
     from_dict,
     to_dict,
 )
@@ -139,9 +141,9 @@ class _Failed(Exception):
     """Ends a job with an error (code from models.ERROR_CODES)."""
 
     def __init__(self, code: str, message_pl: str | None = None, detail: str | None = None):
-        super().__init__(message_pl or ERROR_MESSAGES_PL.get(code, ERROR_MESSAGES_PL["unknown"]))
+        super().__init__(message_pl or error_message(code))
         self.code = code if code in ERROR_MESSAGES_PL else "unknown"
-        self.message_pl = message_pl or ERROR_MESSAGES_PL[self.code]
+        self.message_pl = message_pl or error_message(self.code)
         self.detail = detail
 
 
@@ -211,7 +213,7 @@ async def _settled_preview(preview_id: str) -> Preview | None:
 def _preview_title(p: Preview) -> tuple[str, str]:
     """(title, artist) shown on the queue card."""
     if p.layout is LayoutMode.PLAYLIST:
-        return p.playlist_name or "Playlista", ""
+        return p.playlist_name or tr("Playlista"), ""
     if p.layout is LayoutMode.SINGLE or p.release is None:
         first = next((t for t in p.tracks if t.selected), p.tracks[0] if p.tracks else None)
         if first is None:
@@ -416,11 +418,11 @@ class JobManager:
         _ensure_schema()
         p = current_preview(spec.preview_id)
         if p is None:
-            raise JobError("preview_not_found", "Nie znaleziono podglądu. Wklej link ponownie.")
+            raise JobError("preview_not_found", tr("Nie znaleziono podglądu. Wklej link ponownie."))
         by_key = {t.key: t for t in p.tracks}
         keys = [k for k in dict.fromkeys(spec.selected_keys) if k in by_key and by_key[k].video_id]
         if not keys:
-            raise JobError("nothing_selected", "Nie wybrano żadnego utworu do pobrania.")
+            raise JobError("nothing_selected", tr("Nie wybrano żadnego utworu do pobrania."))
         spec.selected_keys = keys
         job_id = uuid.uuid4().hex
         title, artist = _preview_title(p)
@@ -459,8 +461,14 @@ class JobManager:
             self._only_ids.add(job_id)
         self._log(
             job_id,
-            f"Zadanie utworzone: {title} – {artist} ({len(keys)} utw., "
-            f"format {spec.format.value}, folder {spec.target_root}).",
+            tr(
+                "Zadanie utworzone: {title} – {artist} ({n} utw., format {value}, folder {target_root}).",
+                title=title,
+                artist=artist,
+                n=len(keys),
+                value=spec.format.value,
+                target_root=spec.target_root,
+            ),
         )
         self._publish_state(job_id)
         self._kick()
@@ -470,7 +478,7 @@ class JobManager:
         row = self._job_row_or_raise(job_id)
         state = JobState(row["state"])
         if state not in ACTIVE_STATES:
-            raise JobError("not_active", "To zadanie już się zakończyło.")
+            raise JobError("not_active", tr("To zadanie już się zakończyło."))
         if job_id in self._running:
             self._interrupts[job_id] = _CANCEL
             await self._pool().cancel(job_id)
@@ -482,13 +490,13 @@ class JobManager:
     async def retry(self, job_id: str) -> None:
         row = self._job_row_or_raise(job_id)
         if JobState(row["state"]) in ACTIVE_STATES or job_id in self._running:
-            raise JobError("busy", "To zadanie jeszcze trwa.")
+            raise JobError("busy", tr("To zadanie jeszcze trwa."))
         if not self._requeue_job(job_id):
-            raise JobError("nothing_to_retry", "W tym zadaniu nie ma czego ponawiać.")
+            raise JobError("nothing_to_retry", tr("W tym zadaniu nie ma czego ponawiać."))
         self._released.add(job_id)
         if self._only_ids is not None:
             self._only_ids.add(job_id)
-        self._log(job_id, "Ponowienie nieudanych utworów.")
+        self._log(job_id, tr("Ponowienie nieudanych utworów."))
         self._publish_state(job_id)
         self._kick()
 
@@ -532,7 +540,7 @@ class JobManager:
     def clear(self, state: str) -> int:
         """Delete finished jobs with state "done" or "error" (archive stays)."""
         if state not in ("done", "error"):
-            raise JobError("bad_state", "Można wyczyścić tylko zadania gotowe albo z błędem.")
+            raise JobError("bad_state", tr("Można wyczyścić tylko zadania gotowe albo z błędem."))
         states = tuple(s.value for s in STATE_GROUPS[state])
         marks = ",".join("?" * len(states))
         rows = db.query(f"SELECT id FROM jobs WHERE state IN ({marks})", states)
@@ -587,7 +595,7 @@ class JobManager:
     ) -> dict:
         """{"items": [job dict], "next_cursor": str|None}"""
         if state is not None and state not in STATE_GROUPS:
-            raise JobError("bad_state", "Nieznany filtr stanu zadań.")
+            raise JobError("bad_state", tr("Nieznany filtr stanu zadań."))
         limit = max(1, min(int(limit), 200))
         ascending = state == "active"
         where: list[str] = []
@@ -606,7 +614,7 @@ class JobManager:
                 created_text, cursor_id = cursor.split(":", 1)
                 created = float(created_text)
             except ValueError as exc:
-                raise JobError("bad_cursor", "Nieprawidłowy kursor listy.") from exc
+                raise JobError("bad_cursor", tr("Nieprawidłowy kursor listy.")) from exc
             where.append(f"(j.created_at, j.id) {'>' if ascending else '<'} (?, ?)")
             params.extend([created, cursor_id])
         order = "ASC" if ascending else "DESC"
@@ -631,7 +639,7 @@ class JobManager:
 
     def job_log(self, job_id: str) -> str:
         if self._job_row(job_id) is None:
-            raise JobError("not_found", "Nie ma takiego zadania.")
+            raise JobError("not_found", tr("Nie ma takiego zadania."))
         path = self.log_path(job_id)
         try:
             return path.read_text(encoding="utf-8", errors="replace")
@@ -648,7 +656,7 @@ class JobManager:
     def _job_row_or_raise(self, job_id: str) -> Any:
         row = self._job_row(job_id)
         if row is None:
-            raise JobError("not_found", "Nie ma takiego zadania.")
+            raise JobError("not_found", tr("Nie ma takiego zadania."))
         return row
 
     @staticmethod
@@ -689,12 +697,14 @@ class JobManager:
                     "state": state.value,
                     "percent": pct,
                     "error_code": t["error_code"],
-                    "error_message": t["error_message"],
+                    "error_message": localize(t["error_message"]),
                     "final_path": t["final_path"],
                 }
             )
         total = len(tracks)
         error = db.loads(row["error"]) if row["error"] else None
+        if error is not None:
+            error["message_pl"] = localize(error.get("message_pl"))
         return {
             "id": row["id"],
             "preview_id": row["preview_id"],
@@ -710,7 +720,7 @@ class JobManager:
             "finished_at": row["finished_at"],
             "error": error,
             "needs_review": bool(row["needs_review"]),
-            "review_reasons": db.loads(row["review_reasons"], []) or [],
+            "review_reasons": [localize(r) for r in db.loads(row["review_reasons"], []) or []],
             "progress": {
                 "done": done,
                 "total": total,
@@ -820,14 +830,21 @@ class JobManager:
         if self._brake_active():
             return
         self._brake_until = _now() + BRAKE_SECONDS
-        self._brake_reason = ERROR_MESSAGES_PL.get(code, ERROR_MESSAGES_PL["rate_limited"])
+        self._brake_reason = error_message(code)
         log.warning("Queue brake for %s s (%s)", BRAKE_SECONDS, code)
         events.publish(
             "system", "system.brake", {"reason": self._brake_reason, "until": self._brake_until}
         )
         for job_id in list(self._running):
             self._interrupts.setdefault(job_id, _BRAKE)
-            self._log(job_id, f"Hamulec: kolejka wstrzymana na {BRAKE_SECONDS // 60} min ({code}).")
+            self._log(
+                job_id,
+                tr(
+                    "Hamulec: kolejka wstrzymana na {brake_seconds} min ({code}).",
+                    brake_seconds=BRAKE_SECONDS // 60,
+                    code=code,
+                ),
+            )
             asyncio.get_running_loop().create_task(self._pool().cancel(job_id))
         if self._brake_timer is not None:
             self._brake_timer.cancel()
@@ -887,7 +904,7 @@ class JobManager:
         except _Cancelled:
             self._finish_cancelled(job_id)
         except asyncio.CancelledError:
-            self._log(job_id, "Zadanie przerwane przy zamykaniu aplikacji.")
+            self._log(job_id, tr("Zadanie przerwane przy zamykaniu aplikacji."))
             raise
         except Exception as exc:
             log.exception("Job %s failed", job_id)
@@ -901,8 +918,12 @@ class JobManager:
                 self._publish_queue()
 
     def _fail(self, job_id: str, code: str, message_pl: str | None, detail: str | None) -> None:
-        message = message_pl or ERROR_MESSAGES_PL.get(code, ERROR_MESSAGES_PL["unknown"])
-        self._log(job_id, f"Błąd zadania [{code}]: {message}" + (f" ({detail})" if detail else ""))
+        message = message_pl or error_message(code)
+        self._log(
+            job_id,
+            tr("Błąd zadania [{code}]: {message}", code=code, message=message)
+            + (f" ({detail})" if detail else ""),
+        )
         self._set_job(
             job_id,
             state=JobState.ERROR.value,
@@ -920,7 +941,7 @@ class JobManager:
             conn.execute("UPDATE jobs SET state = ? WHERE id = ?", (JobState.QUEUED.value, job_id))
         if reason == _BRAKE:
             self._released.add(job_id)  # restarts after the brake even without autostart
-        self._log(job_id, "Zadanie wraca do kolejki.")
+        self._log(job_id, tr("Zadanie wraca do kolejki."))
         self._publish_state(job_id)
 
     def _finish_cancelled(self, job_id: str, spec_json: str | None = None) -> None:
@@ -933,7 +954,7 @@ class JobManager:
                 "UPDATE jobs SET state = ?, error = ?, finished_at = ? WHERE id = ?",
                 (
                     JobState.CANCELLED.value,
-                    _error_json("cancelled", ERROR_MESSAGES_PL["cancelled"]),
+                    _error_json("cancelled", error_message("cancelled")),
                     _now(),
                     job_id,
                 ),
@@ -944,7 +965,7 @@ class JobManager:
             spec = db.loads(row["spec"]) if row else None
         if spec:
             self._remove_tmp(job_id, spec.get("target_root"))
-        self._log(job_id, "Zadanie anulowane.")
+        self._log(job_id, tr("Zadanie anulowane."))
         self._publish_state(job_id)
 
     def _remove_tmp(self, job_id: str, target_root: str | None) -> None:
@@ -971,14 +992,16 @@ class JobManager:
         spec = from_dict(JobSpec, db.loads(row["spec"]))
         p = current_preview(spec.preview_id)
         if p is None:
-            raise _Failed("unknown", "Podgląd tego zadania już nie istnieje. Wklej link ponownie.")
+            raise _Failed(
+                "unknown", tr("Podgląd tego zadania już nie istnieje. Wklej link ponownie.")
+            )
         self._set_job(
             job_id,
             state=JobState.DOWNLOADING.value,
             error=None,
             started_at=row["started_at"] or _now(),
         )
-        self._log(job_id, "Start zadania.")
+        self._log(job_id, tr("Start zadania."))
         self._publish_state(job_id)
         try:
             tmp = await asyncio.to_thread(paths.tmp_dir_for, spec.target_root, job_id)
@@ -993,8 +1016,12 @@ class JobManager:
                 if free < need:
                     raise _Failed(
                         "no_space",
-                        f"{ERROR_MESSAGES_PL['no_space']} Potrzeba ok. {need // 2**20} MB, "
-                        f"wolne {free // 2**20} MB.",
+                        tr(
+                            "{no_space} Potrzeba ok. {need} MB, wolne {free} MB.",
+                            no_space=error_message("no_space"),
+                            need=need // 2**20,
+                            free=free // 2**20,
+                        ),
                         where,
                     )
             await self._download_all(job_id, spec, p, to_download, tmp)
@@ -1034,7 +1061,7 @@ class JobManager:
                     key,
                     state=TrackState.ERROR.value,
                     error_code="unavailable",
-                    error_message="Utworu nie ma już w podglądzie.",
+                    error_message=tr("Utworu nie ma już w podglądzie."),
                 )
                 continue
             chapter = track.chapter_index if track.chapter_index is not None else -1
@@ -1048,8 +1075,11 @@ class JobManager:
                     continue
                 self._log(
                     job_id,
-                    f"{track.title}: plik z archiwum zniknął z dysku ({archived['path']}), "
-                    "pobieram ponownie.",
+                    tr(
+                        "{title}: plik z archiwum zniknął z dysku ({path}), pobieram ponownie.",
+                        title=track.title,
+                        path=archived["path"],
+                    ),
                 )
             # == T19: chapters ==
             _t19_sponsorblock_choice(spec, p)
@@ -1086,21 +1116,32 @@ class JobManager:
                     track.key,
                     state=TrackState.SKIPPED.value,
                     final_path=old,
-                    error_message="Już pobrany w tym formacie.",
+                    error_message=tr("Już pobrany w tym formacie."),
                 )
-                self._log(job_id, f"{track.title}: już pobrany ({old}), pomijam.")
+                self._log(
+                    job_id, tr("{title}: już pobrany ({old}), pomijam.", title=track.title, old=old)
+                )
                 continue
             copy = tmp / f"archived-{uuid.uuid4().hex}{Path(old).suffix}"
             try:
                 await asyncio.to_thread(paths.safe_copy, old, copy)
             except (paths.PathError, OSError) as exc:
-                self._track_error(job_id, track, "unknown", "Nie udało się skopiować pliku.")
-                self._log(job_id, f"{track.title}: kopia z {old}: {exc}")
+                self._track_error(job_id, track, "unknown", tr("Nie udało się skopiować pliku."))
+                self._log(
+                    job_id, tr("{title}: kopia z {old}: {exc}", title=track.title, old=old, exc=exc)
+                )
                 continue
             self._set_track(
                 job_id, track.key, state=TrackState.DOWNLOADED.value, tmp_path=str(copy)
             )
-            self._log(job_id, f"{track.title}: już pobrany ({old}), kopiuję do tego albumu.")
+            self._log(
+                job_id,
+                tr(
+                    "{title}: już pobrany ({old}), kopiuję do tego albumu.",
+                    title=track.title,
+                    old=old,
+                ),
+            )
 
     async def _download_all(
         self, job_id: str, spec: JobSpec, p: Preview, tracks: list[TrackMeta], tmp: Path
@@ -1160,7 +1201,7 @@ class JobManager:
             "url": _download_url(track),
             "info_path": _info_path_for(p, track),
         }
-        self._log(job_id, f"{track.title}: pobieranie {payload['url']}")
+        self._log(job_id, tr("{title}: pobieranie {url}", title=track.title, url=payload["url"]))
         result = await self._pool().run(
             "download_track",
             payload,
@@ -1176,12 +1217,13 @@ class JobManager:
                 self._set_track(job_id, key, state=TrackState.QUEUED.value)
             elif code in BRAKE_CODES:
                 self._set_track(job_id, key, state=TrackState.QUEUED.value)
-                self._log(job_id, f"{track.title}: {code}, utwór wraca do kolejki.")
+                self._log(
+                    job_id,
+                    tr("{title}: {code}, utwór wraca do kolejki.", title=track.title, code=code),
+                )
                 self._trigger_brake(code)
             else:
-                message = error.get("message_pl") or ERROR_MESSAGES_PL.get(
-                    code, ERROR_MESSAGES_PL["unknown"]
-                )
+                message = error.get("message_pl") or error_message(code)
                 self._set_track(
                     job_id,
                     key,
@@ -1192,7 +1234,13 @@ class JobManager:
                 detail = error.get("detail")
                 self._log(
                     job_id,
-                    f"{track.title}: błąd [{code}] {message}" + (f" ({detail})" if detail else ""),
+                    tr(
+                        "{title}: błąd [{code}] {message}",
+                        title=track.title,
+                        code=code,
+                        message=message,
+                    )
+                    + (f" ({detail})" if detail else ""),
                 )
             self._percent.get(job_id, {}).pop(key, None)
             self._publish_state(job_id)
@@ -1201,20 +1249,27 @@ class JobManager:
         try:
             resolved = paths.ensure_allowed(path)
             if not resolved.is_relative_to(tmp) or not resolved.is_file():
-                raise paths.PathError("Plik spoza folderu tymczasowego.", detail=path)
+                raise paths.PathError(tr("Plik spoza folderu tymczasowego."), detail=path)
         except paths.PathError as exc:
             self._set_track(
                 job_id,
                 key,
                 state=TrackState.ERROR.value,
                 error_code="unknown",
-                error_message=ERROR_MESSAGES_PL["unknown"],
+                error_message=error_message("unknown"),
             )
-            self._log(job_id, f"{track.title}: nieprawidłowy plik wynikowy ({exc.detail}).")
+            self._log(
+                job_id,
+                tr(
+                    "{title}: nieprawidłowy plik wynikowy ({detail}).",
+                    title=track.title,
+                    detail=exc.detail,
+                ),
+            )
         else:
             self._set_track(job_id, key, state=TrackState.DOWNLOADED.value, tmp_path=str(resolved))
-            note = " (zakodowano ponownie)" if result.get("reencoded") else ""
-            self._log(job_id, f"{track.title}: pobrano{note}.")
+            note = f" ({tr('zakodowano ponownie')})" if result.get("reencoded") else ""
+            self._log(job_id, tr("{title}: pobrano{note}.", title=track.title, note=note))
         self._percent.get(job_id, {}).pop(key, None)
         self._publish_state(job_id)
 
@@ -1240,7 +1295,7 @@ class JobManager:
         result = await self._pool().helper("naming.build_paths", payload)
         if "error" in result:
             err = result["error"] or {}
-            raise _Failed("unknown", "Nie udało się wyliczyć nazw plików.", err.get("detail"))
+            raise _Failed("unknown", tr("Nie udało się wyliczyć nazw plików."), err.get("detail"))
         return {k: from_dict(PathResult, v) for k, v in result["paths"].items()}
 
     async def _cover_jpeg(self, job_id: str, p: Preview, tmp: Path) -> tuple[bytes | None, bool]:
@@ -1253,7 +1308,14 @@ class JobManager:
             await asyncio.to_thread(covers.square_jpeg, src, dst)
             return await asyncio.to_thread(dst.read_bytes), False
         except Exception as exc:
-            self._log(job_id, f"Nie udało się przygotować okładki: {type(exc).__name__}: {exc}")
+            self._log(
+                job_id,
+                tr(
+                    "Nie udało się przygotować okładki: {kind}: {exc}",
+                    kind=type(exc).__name__,
+                    exc=exc,
+                ),
+            )
             return None, True
 
     async def _finalize(self, job_id: str, spec: JobSpec, tmp: Path) -> None:
@@ -1262,10 +1324,10 @@ class JobManager:
             return
         self._set_job(job_id, state=JobState.PROCESSING.value)
         self._publish_state(job_id)
-        self._progress(job_id, None, "postprocess", None, "Czekam na metadane")
+        self._progress(job_id, None, "postprocess", None, tr("Czekam na metadane"))
         p = await _settled_preview(spec.preview_id)
         if p is None:
-            raise _Failed("unknown", "Podgląd tego zadania już nie istnieje.")
+            raise _Failed("unknown", tr("Podgląd tego zadania już nie istnieje."))
         by_key = {t.key: t for t in p.tracks}
         rows = [r for r in self._track_rows(job_id) if TrackState(r["state"]) in _HAS_TMP_FILE]
         rows = [r for r in rows if r["track_key"] in by_key]
@@ -1306,7 +1368,7 @@ class JobManager:
         for track in tracks:
             res = planned.get(track.key)
             if res is None:
-                self._track_error(job_id, track, "unknown", "Brak nazwy pliku dla utworu.")
+                self._track_error(job_id, track, "unknown", tr("Brak nazwy pliku dla utworu."))
                 continue
             for problem in res.problems:
                 self._log(job_id, f"{track.title}: {problem}")
@@ -1315,9 +1377,18 @@ class JobManager:
                     job_id,
                     track.key,
                     state=TrackState.SKIPPED.value,
-                    error_message=f"Plik już istnieje: {res.rel_path}. Pominięto.",
+                    error_message=tr(
+                        "Plik już istnieje: {rel_path}. Pominięto.", rel_path=res.rel_path
+                    ),
                 )
-                self._log(job_id, f"{track.title}: plik {res.rel_path} już istnieje, pomijam.")
+                self._log(
+                    job_id,
+                    tr(
+                        "{title}: plik {rel_path} już istnieje, pomijam.",
+                        title=track.title,
+                        rel_path=res.rel_path,
+                    ),
+                )
                 continue
             to_place.append(track)
 
@@ -1328,7 +1399,7 @@ class JobManager:
 
         cover, cover_failed = await self._cover_jpeg(job_id, p, tmp)
         if cover_failed:
-            reasons.append("Nie udało się dołączyć okładki.")
+            reasons.append(tr("Nie udało się dołączyć okładki."))
 
         full = preview.full_release(p)
         tagged: list[TrackMeta] = []
@@ -1338,8 +1409,8 @@ class JobManager:
             try:
                 await asyncio.to_thread(tagging.write_tags, tmp_paths[track.key], tags, cover)
             except Exception as exc:
-                self._track_error(job_id, track, "unknown", "Nie udało się zapisać tagów.")
-                self._log(job_id, f"{track.title}: tagi: {type(exc).__name__}: {exc}")
+                self._track_error(job_id, track, "unknown", tr("Nie udało się zapisać tagów."))
+                self._log(job_id, f"{track.title}: tags: {type(exc).__name__}: {exc}")
                 continue
             self._set_track(job_id, track.key, state=TrackState.TAGGED.value)
             tagged.append(track)
@@ -1352,7 +1423,7 @@ class JobManager:
                     self._replaygain, [tmp_paths[t.key] for t in tagged], spec, p.layout
                 )
             except Exception as exc:
-                reasons.append("Nie udało się zmierzyć głośności (ReplayGain).")
+                reasons.append(tr("Nie udało się zmierzyć głośności (ReplayGain)."))
                 self._log(job_id, f"ReplayGain: {type(exc).__name__}: {exc}")
 
         if self._interrupts.get(job_id) == _CANCEL:
@@ -1375,15 +1446,15 @@ class JobManager:
             except OSError as exc:
                 code = "no_space" if getattr(exc, "errno", None) == 28 else "unknown"
                 message = (
-                    f"Plik już istnieje: {rel}."
+                    tr("Plik już istnieje: {rel}.", rel=rel)
                     if isinstance(exc, FileExistsError)
-                    else ERROR_MESSAGES_PL[code]
+                    else error_message(code)
                 )
                 self._track_error(job_id, track, code, message)
-                self._log(job_id, f"{track.title}: przeniesienie: {exc}")
+                self._log(job_id, tr("{title}: przeniesienie: {exc}", title=track.title, exc=exc))
                 continue
             self._set_track(job_id, track.key, state=TrackState.DONE.value, final_path=str(final))
-            self._log(job_id, f"{track.title}: zapisano {final}")
+            self._log(job_id, tr("{title}: zapisano {final}", title=track.title, final=final))
             placed.append((track, final))
         self._publish_state(job_id)
 
@@ -1427,7 +1498,11 @@ class JobManager:
         row = db.query_one("SELECT track_titles FROM job_meta WHERE job_id = ?", (job_id,))
         titles = db.loads(row["track_titles"], {}) if row else {}
         return [
-            f"Nie udało się: {titles.get(r['track_key'], r['track_key'])} – {r['error_message']}"
+            tr(
+                "Nie udało się: {titles} – {error_message}",
+                titles=titles.get(r["track_key"], r["track_key"]),
+                error_message=r["error_message"],
+            )
             for r in self._track_rows(job_id)
             if r["state"] == TrackState.ERROR.value
         ]
@@ -1561,15 +1636,18 @@ class JobManager:
             message = (
                 first["error_message"]
                 if len(failed) == 1
-                else f"Żaden utwór się nie udał. Pierwszy błąd: {first['error_message']}"
+                else tr(
+                    "Żaden utwór się nie udał. Pierwszy błąd: {error_message}",
+                    error_message=first["error_message"],
+                )
             )
             self._fail(job_id, code, message, None)
             return
         self._set_job(job_id, state=JobState.DONE.value, error=None, finished_at=_now())
         self._log(
             job_id,
-            f"Gotowe: {len(ok)} z {len(rows)} utworów"
-            + (f", do sprawdzenia: {'; '.join(reasons)}" if reasons else "."),
+            tr("Gotowe: {n} z {n2} utworów", n=len(ok), n2=len(rows))
+            + (tr(", do sprawdzenia: {items}", items="; ".join(reasons)) if reasons else "."),
         )
         self._publish_state(job_id)
 
@@ -1599,7 +1677,7 @@ def set_manager(manager: JobManager | None) -> None:
 #   at once ("download_chapters": one download, cut without encoding).
 
 _T19_OPEN_STATES = (TrackState.QUEUED.value, TrackState.DOWNLOADING.value)
-_T19_CUT_AWAY = "Rozdział w całości wycięty przez SponsorBlock albo nie powstał."
+_T19_CUT_AWAY = N_("Rozdział w całości wycięty przez SponsorBlock albo nie powstał.")
 
 
 def _t19_sponsorblock_choice(spec: JobSpec, p: Preview) -> None:
@@ -1684,7 +1762,7 @@ async def _t19_download_chapters(
             for t in batch
         ],
     }
-    mgr._log(job_id, f"Rozdziały ({len(batch)}): pobieranie {payload['url']}")
+    mgr._log(job_id, tr("Rozdziały ({n}): pobieranie {url}", n=len(batch), url=payload["url"]))
     result = await mgr._pool().run(
         "download_chapters",
         payload,
@@ -1700,12 +1778,10 @@ async def _t19_download_chapters(
             fields: dict[str, Any] = {"state": TrackState.QUEUED.value}
         elif code in BRAKE_CODES:
             fields = {"state": TrackState.QUEUED.value}
-            mgr._log(job_id, f"Rozdziały: {code}, wracają do kolejki.")
+            mgr._log(job_id, tr("Rozdziały: {code}, wracają do kolejki.", code=code))
             mgr._trigger_brake(code)
         else:
-            message = error.get("message_pl") or ERROR_MESSAGES_PL.get(
-                code, ERROR_MESSAGES_PL["unknown"]
-            )
+            message = error.get("message_pl") or error_message(code)
             fields = {
                 "state": TrackState.ERROR.value,
                 "error_code": code,
@@ -1714,7 +1790,8 @@ async def _t19_download_chapters(
             detail = error.get("detail")
             mgr._log(
                 job_id,
-                f"Rozdziały: błąd [{code}] {message}" + (f" ({detail})" if detail else ""),
+                tr("Rozdziały: błąd [{code}] {message}", code=code, message=message)
+                + (f" ({detail})" if detail else ""),
             )
         for key in keys:
             mgr._set_track(job_id, key, **fields)
@@ -1726,22 +1803,22 @@ async def _t19_download_chapters(
         raw = done.get(t.key)
         try:
             if not raw:
-                raise paths.PathError(_T19_CUT_AWAY)
+                raise paths.PathError(tr(_T19_CUT_AWAY))
             resolved = paths.ensure_allowed(str(raw))
             if not resolved.is_relative_to(tmp) or not resolved.is_file():
-                raise paths.PathError("Plik spoza folderu tymczasowego.", detail=str(raw))
+                raise paths.PathError(tr("Plik spoza folderu tymczasowego."), detail=str(raw))
         except paths.PathError as exc:
             mgr._set_track(
                 job_id,
                 t.key,
                 state=TrackState.ERROR.value,
                 error_code="unknown",
-                error_message=_T19_CUT_AWAY if not raw else ERROR_MESSAGES_PL["unknown"],
+                error_message=tr(_T19_CUT_AWAY) if not raw else error_message("unknown"),
             )
             mgr._log(job_id, f"{t.title}: {exc.message_pl}")
         else:
             mgr._set_track(job_id, t.key, state=TrackState.DOWNLOADED.value, tmp_path=str(resolved))
-            mgr._log(job_id, f"{t.title}: wycięto z filmu.")
+            mgr._log(job_id, tr("{title}: wycięto z filmu.", title=t.title))
         mgr._percent.get(job_id, {}).pop(t.key, None)
     mgr._publish_state(job_id)
 

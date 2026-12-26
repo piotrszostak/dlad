@@ -18,6 +18,7 @@ from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
 from app.events import Subscription, get_bus
+from app.i18n import tr
 from app.models import to_dict
 
 router = APIRouter()
@@ -32,7 +33,7 @@ def parse_topics(raw: str) -> list[str]:
     if not topics or len(topics) > MAX_TOPICS or not all(_TOPIC_RE.match(t) for t in topics):
         raise HTTPException(
             status_code=400,
-            detail={"code": "bad_topics", "message_pl": "Nieprawidłowa lista tematów zdarzeń."},
+            detail={"code": "bad_topics", "message_pl": tr("Nieprawidłowa lista tematów zdarzeń.")},
         )
     return topics
 

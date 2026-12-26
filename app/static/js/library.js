@@ -4,12 +4,13 @@
 import * as api from './api.js';
 import * as ui from './ui.js';
 import { openCoverPicker } from './covers.js';
+import { tr, counted, locale } from './i18n.js';
 
 const { el, icon, button } = ui;
 
 const JOB_STATES = {
-  queued: 'w kolejce', downloading: 'pobieranie', processing: 'przetwarzanie',
-  tagging: 'tagowanie', done: 'gotowe', error: 'błąd', cancelled: 'anulowane',
+  queued: tr('w kolejce'), downloading: tr('pobieranie'), processing: tr('przetwarzanie'),
+  tagging: tr('tagowanie'), done: tr('gotowe'), error: tr('błąd'), cancelled: tr('anulowane'),
 };
 const PAGE = 40;
 const SCAN_POLL_MS = 2000;
@@ -37,19 +38,13 @@ async function act(promise, fallback) {
 }
 
 function date(ts) {
-  return ts ? new Date(ts * 1000).toLocaleDateString('pl-PL') : '';
+  return ts ? new Date(ts * 1000).toLocaleDateString(locale) : '';
 }
 
 function clock(seconds) {
   if (!seconds && seconds !== 0) return '';
   const s = Math.max(0, Math.round(seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
-function plural(n, one, few, many) {
-  const tens = n % 100;
-  const word = n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (tens < 12 || tens > 14) ? few : many;
-  return `${n} ${word}`;
 }
 
 function formatsLabel(formats) {
@@ -65,7 +60,7 @@ async function copyText(text, done) {
     await navigator.clipboard.writeText(text);
     ui.toast(done, { kind: 'ok', timeout: 2500 });
   } catch {
-    ui.modal({ title: 'Skopiuj ścieżkę', content: el('code', { class: 'lib-path', text }) });
+    ui.modal({ title: tr('Skopiuj ścieżkę'), content: el('code', { class: 'lib-path', text }) });
   }
 }
 
@@ -95,9 +90,9 @@ function albumTile(a) {
   },
   el('span', { class: 'lib-cover' },
     a.cover_thumb_url ? ui.img(a.cover_thumb_url, '', 'lib-img') : el('span', { class: 'lib-img placeholder' }, icon('music', 'icon big')),
-    a.needs_review ? el('span', { class: 'lib-flag' }, icon('alert'), el('span', { text: 'Do sprawdzenia' })) : null),
-  el('span', { class: 'lib-album', text: a.album || a.folder || 'Bez tytułu' }),
-  el('span', { class: 'lib-artist', text: a.album_artist || 'Nieznany wykonawca' }),
+    a.needs_review ? el('span', { class: 'lib-flag' }, icon('alert'), el('span', { text: tr('Do sprawdzenia') })) : null),
+  el('span', { class: 'lib-album', text: a.album || a.folder || tr('Bez tytułu') }),
+  el('span', { class: 'lib-artist', text: a.album_artist || tr('Nieznany wykonawca') }),
   el('span', { class: 'lib-meta' },
     el('span', { text: date(a.downloaded_at) }),
     el('span', { class: 'lib-formats', text: formatsLabel(a.formats) })));
@@ -116,8 +111,8 @@ function albumsList() {
   const review = state.review;
   return ui.lazyList({
     cls: 'lib-grid',
-    empty: q ? 'Nic nie pasuje do wyszukiwania.'
-      : review ? 'Nic nie czeka na sprawdzenie.' : 'Biblioteka jest pusta. Pobrane albumy pojawią się tutaj.',
+    empty: q ? tr('Nic nie pasuje do wyszukiwania.')
+      : review ? tr('Nic nie czeka na sprawdzenie.') : tr('Biblioteka jest pusta. Pobrane albumy pojawią się tutaj.'),
     fetchPage: async (cursor) => {
       const params = new URLSearchParams({ limit: String(PAGE) });
       if (q) params.set('q', q);
@@ -140,21 +135,21 @@ function retryable(job) {
 function historyRow(job) {
   const stateEl = el('span', { class: `lib-state st-${job.state}`, text: JOB_STATES[job.state] || job.state });
   const failed = (job.tracks || []).filter((t) => t.state === 'error').length;
-  const retry = retryable(job) ? button('Ponów', async () => {
+  const retry = retryable(job) ? button(tr('Ponów'), async () => {
     retry.disabled = true;
-    if (await act(api.post(`/jobs/${encodeURIComponent(job.id)}/retry`), 'Nie udało się ponowić.') !== null) {
+    if (await act(api.post(`/jobs/${encodeURIComponent(job.id)}/retry`), tr('Nie udało się ponowić.')) !== null) {
       retry.remove();
       stateEl.className = 'lib-state st-queued';
       stateEl.textContent = JOB_STATES.queued;
-      ui.toast('Ponowiono pobieranie.', { kind: 'ok', action: { label: 'Kolejka', onClick: () => { location.hash = '#/queue'; } } });
+      ui.toast(tr('Ponowiono pobieranie.'), { kind: 'ok', action: { label: tr('Kolejka'), onClick: () => { location.hash = '#/queue'; } } });
     } else retry.disabled = false;
-  }, { kind: 'small', iconName: 'rotate-ccw', title: 'Pobierz ponownie nieudane utwory' }) : null;
+  }, { kind: 'small', iconName: 'rotate-ccw', title: tr('Pobierz ponownie nieudane utwory') }) : null;
   return el('article', { class: 'lib-job' },
     job.cover_thumb ? ui.img(job.cover_thumb, '', 'lib-job-cover') : el('span', { class: 'lib-job-cover placeholder' }, icon('music')),
     el('div', { class: 'lib-job-body' },
-      el('strong', { class: 'lib-job-title', text: job.title || 'Bez tytułu' }),
+      el('strong', { class: 'lib-job-title', text: job.title || tr('Bez tytułu') }),
       el('span', { class: 'muted small lib-job-sub', text: [job.artist, job.format && job.format.toUpperCase(), date(job.finished_at || job.created_at)].filter(Boolean).join(' · ') }),
-      failed && job.state === 'done' ? el('span', { class: 'small lib-job-err', text: `Utwory z błędami: ${failed}` }) : null,
+      failed && job.state === 'done' ? el('span', { class: 'small lib-job-err', text: tr('Utwory z błędami: {failed}', { failed }) }) : null,
       job.state === 'error' && job.error ? el('span', { class: 'small lib-job-err', text: job.error.message_pl || job.error.code }) : null),
     stateEl, retry);
 }
@@ -163,7 +158,7 @@ function historyList() {
   const q = state.q;
   return ui.lazyList({
     cls: 'lib-history',
-    empty: q ? 'Nic nie pasuje do wyszukiwania.' : 'Historia pobrań jest pusta.',
+    empty: q ? tr('Nic nie pasuje do wyszukiwania.') : tr('Historia pobrań jest pusta.'),
     fetchPage: (cursor) => {
       const params = new URLSearchParams();
       if (q) params.set('q', q);
@@ -177,12 +172,12 @@ function historyList() {
 
 // ---------------------------------------------------------------- album card
 async function openAlbum(id) {
-  const body = el('div', { class: 'lib-card' }, spinner('Wczytywanie albumu…'));
+  const body = el('div', { class: 'lib-card' }, spinner(tr('Wczytywanie albumu…')));
   const m = ui.modal({ title: 'Album', content: body, wide: true });
   try {
     renderCard(m, body, await api.get(`/library/${id}`));
   } catch (err) {
-    body.replaceChildren(el('p', { class: 'lib-error', text: api.errorMessage(err, 'Nie udało się wczytać albumu.') }));
+    body.replaceChildren(el('p', { class: 'lib-error', text: api.errorMessage(err, tr('Nie udało się wczytać albumu.')) }));
   }
 }
 
@@ -214,7 +209,7 @@ function renderCard(m, body, album) {
     leavePanel();
     panel.hidden = false;
     panel.replaceChildren(el('div', { class: 'lib-panel-head' }, el('h3', { text: heading }),
-      button('', () => { leavePanel(); panel.hidden = true; panel.replaceChildren(); }, { kind: 'ghost icon-only', iconName: 'x', title: 'Zamknij' })),
+      button('', () => { leavePanel(); panel.hidden = true; panel.replaceChildren(); }, { kind: 'ghost icon-only', iconName: 'x', title: tr('Zamknij') })),
     // Optional parts come as null; replaceChildren would print them as the text "null".
     ...content.filter((c) => c !== null && c !== undefined && c !== false));
     return ctx.panelToken;
@@ -223,19 +218,19 @@ function renderCard(m, body, album) {
 
   const facts = [
     album.release_year ? String(album.release_year) : null,
-    album.track_count ? plural(album.track_count, 'plik', 'pliki', 'plików') : null,
+    album.track_count ? counted(album.track_count, 'plik', 'pliki', 'plików') : null,
     formatsLabel(album.formats),
-    album.downloaded_at ? `${album.origin === 'scan' ? 'w bibliotece od' : 'pobrano'} ${date(album.downloaded_at)}` : null,
+    album.downloaded_at ? (album.origin === 'scan' ? tr('w bibliotece od {date}', { date: date(album.downloaded_at) }) : tr('pobrano {date}', { date: date(album.downloaded_at) })) : null,
   ].filter(Boolean);
   const reasons = album.needs_review ? el('div', { class: 'lib-review' }, icon('alert'),
-    el('div', {}, el('strong', { text: 'Do sprawdzenia' }),
+    el('div', {}, el('strong', { text: tr('Do sprawdzenia') }),
       el('ul', {}, (album.review_reasons || []).map((r) => el('li', { text: r }))))) : null;
 
   const head = el('div', { class: 'lib-card-head' },
-    album.cover_thumb_url ? ui.img(album.cover_thumb_url, 'Okładka', 'lib-card-cover') : el('span', { class: 'lib-card-cover placeholder' }, icon('music', 'icon big')),
+    album.cover_thumb_url ? ui.img(album.cover_thumb_url, tr('Okładka'), 'lib-card-cover') : el('span', { class: 'lib-card-cover placeholder' }, icon('music', 'icon big')),
     el('div', { class: 'lib-card-info' },
-      el('p', { class: 'lib-card-artist', text: album.album_artist || 'Nieznany wykonawca' }),
-      el('p', { class: 'lib-card-album', text: album.album || 'Bez tytułu' }),
+      el('p', { class: 'lib-card-artist', text: album.album_artist || tr('Nieznany wykonawca') }),
+      el('p', { class: 'lib-card-album', text: album.album || tr('Bez tytułu') }),
       el('p', { class: 'muted small', text: facts.join(' · ') }),
       el('p', { class: 'faint small lib-path', text: album.folder_path || album.folder }),
       reasons));
@@ -247,34 +242,34 @@ function actions(ctx) {
   const { album } = ctx;
   const id = album.id;
   const firstPlayable = () => (album.tracks || []).find((t) => t.exists && (!ctx.format || t.format === ctx.format));
-  const listen = button('Odsłuchaj', () => {
+  const listen = button(tr('Odsłuchaj'), () => {
     const t = firstPlayable();
     if (t) play(ctx, t);
   }, { kind: 'small primary', iconName: 'volume-2' });
   listen.disabled = !firstPlayable();
   const folderBtn = state.mode === 'container'
-    ? button('Kopiuj ścieżkę', () => copyText(album.folder_path, 'Skopiowano ścieżkę folderu.'), { kind: 'small', iconName: 'copy' })
-    : button('Otwórz folder', async () => {
+    ? button(tr('Kopiuj ścieżkę'), () => copyText(album.folder_path, tr('Skopiowano ścieżkę folderu.')), { kind: 'small', iconName: 'copy' })
+    : button(tr('Otwórz folder'), async () => {
       try {
         await api.post(`/library/${id}/open`);
       } catch (err) {
-        if (api.errorCode(err) === 'container_mode') copyText(album.folder_path, 'Skopiowano ścieżkę folderu.');
-        else ui.toast(api.errorMessage(err, 'Nie udało się otworzyć folderu.'), { kind: 'error' });
+        if (api.errorCode(err) === 'container_mode') copyText(album.folder_path, tr('Skopiowano ścieżkę folderu.'));
+        else ui.toast(api.errorMessage(err, tr('Nie udało się otworzyć folderu.')), { kind: 'error' });
       }
     }, { kind: 'small', iconName: 'folder-open' });
-  const again = album.source_url ? button('Pobierz ponownie', () => {
+  const again = album.source_url ? button(tr('Pobierz ponownie'), () => {
     ctx.m.close();
-    openInDownload(album.source_url, 'Podgląd albumu jest na ekranie Pobierz. Utwory zapisane w archiwum aplikacja pominie; żeby pobrać je od nowa, najpierw użyj „Usuń z archiwum”.');
+    openInDownload(album.source_url, tr('Podgląd albumu jest na ekranie Pobierz. Utwory zapisane w archiwum aplikacja pominie; żeby pobrać je od nowa, najpierw użyj „Usuń z archiwum”.'));
   }, { kind: 'small', iconName: 'download' }) : null;
   return el('div', { class: 'lib-actions' },
     listen,
     folderBtn,
-    button('Zmień okładkę', () => changeCover(ctx), { kind: 'small', iconName: 'image' }),
-    button('Zmień folder', () => moveForm(ctx), { kind: 'small', iconName: 'folder' }),
-    mbButton(ctx, button('Odśwież metadane', () => refreshDiff(ctx), { kind: 'small', iconName: 'rotate-ccw' })),
-    mbButton(ctx, button('Sprawdź kompletność', () => completeness(ctx), { kind: 'small', iconName: 'list-ordered' })),
+    button(tr('Zmień okładkę'), () => changeCover(ctx), { kind: 'small', iconName: 'image' }),
+    button(tr('Zmień folder'), () => moveForm(ctx), { kind: 'small', iconName: 'folder' }),
+    mbButton(ctx, button(tr('Odśwież metadane'), () => refreshDiff(ctx), { kind: 'small', iconName: 'rotate-ccw' })),
+    mbButton(ctx, button(tr('Sprawdź kompletność'), () => completeness(ctx), { kind: 'small', iconName: 'list-ordered' })),
     again,
-    button('Usuń z archiwum', () => removeFromArchive(ctx), { kind: 'small ghost', iconName: 'trash-2' }));
+    button(tr('Usuń z archiwum'), () => removeFromArchive(ctx), { kind: 'small ghost', iconName: 'trash-2' }));
 }
 
 // ---------------------------------------------------------------- tracks and player
@@ -302,11 +297,11 @@ function trackList(ctx) {
     const tracks = (album.tracks || []).filter((t) => !ctx.format || formats.length < 2 || t.format === ctx.format);
     list.replaceChildren(...tracks.map((t) => {
       const row = el('li', { class: `lib-track${t.exists ? '' : ' missing'}${ctx.playing === t.id ? ' playing' : ''}` },
-        button('', () => play(ctx, t), { kind: 'ghost icon-only', iconName: 'volume-2', title: `Odsłuchaj: ${t.title || t.file}` }),
+        button('', () => play(ctx, t), { kind: 'ghost icon-only', iconName: 'volume-2', title: tr('Odsłuchaj: {file}', { file: t.title || t.file }) }),
         el('span', { class: 'lib-track-main' },
           el('span', { class: 'lib-track-title', text: trackLabel(t) }),
           t.artist && t.artist !== album.album_artist ? el('span', { class: 'small muted', text: t.artist }) : null,
-          t.exists ? null : el('span', { class: 'small lib-job-err', text: 'Pliku nie ma na dysku.' })),
+          t.exists ? null : el('span', { class: 'small lib-job-err', text: tr('Pliku nie ma na dysku.') })),
         el('span', { class: 'small faint lib-track-time', text: clock(t.duration_s) }));
       row.dataset.id = String(t.id);
       row.querySelector('button').disabled = !t.exists;
@@ -319,7 +314,7 @@ function trackList(ctx) {
     if (i >= 0 && tracks[i + 1]) play(ctx, tracks[i + 1]);
   });
   draw();
-  const head = el('div', { class: 'lib-tracks-head' }, el('h3', { text: 'Utwory' }),
+  const head = el('div', { class: 'lib-tracks-head' }, el('h3', { text: tr('Utwory') }),
     formats.length > 1 ? ui.buttonRow(formats.map((f) => ({ value: f, label: f.toUpperCase() })), ctx.format,
       (f) => { ctx.format = f; draw(); }, { label: 'Format' }).el : null);
   return el('section', { class: 'lib-tracks-box' }, head, list);
@@ -336,10 +331,10 @@ function changeCover(ctx) {
       try {
         const next = await api.post(`/library/${album.id}/cover`, { cover_id: coverId });
         ctx.update(next);
-        if (next.errors && next.errors.length) ui.toast(`Okładka zmieniona, ale nie we wszystkich plikach (${next.errors.length}).`, { kind: 'error' });
-        else ui.toast('Okładka zmieniona.', { kind: 'ok', timeout: 3000 });
+        if (next.errors && next.errors.length) ui.toast(tr('Okładka zmieniona, ale nie we wszystkich plikach ({n}).', { n: next.errors.length }), { kind: 'error' });
+        else ui.toast(tr('Okładka zmieniona.'), { kind: 'ok', timeout: 3000 });
       } catch (err) {
-        ui.toast(api.errorMessage(err, 'Nie udało się zmienić okładki.'), { kind: 'error' });
+        ui.toast(api.errorMessage(err, tr('Nie udało się zmienić okładki.')), { kind: 'error' });
         throw err;
       }
     },
@@ -348,13 +343,13 @@ function changeCover(ctx) {
 
 function moveForm(ctx) {
   const { album } = ctx;
-  const input = el('input', { class: 'input', attrs: { type: 'text', 'aria-label': 'Nowy folder albumu', spellcheck: 'false' } });
+  const input = el('input', { class: 'input', attrs: { type: 'text', 'aria-label': tr('Nowy folder albumu'), spellcheck: 'false' } });
   input.value = album.folder || '';
   const hints = el('div', { class: 'lib-hints' });
   let root = album.root;
   const roots = state.roots.length > 1 ? ui.buttonRow(state.roots.map((r) => ({
-    value: r.path, label: r.role === 'library' ? 'Biblioteka' : r.path.split('/').filter(Boolean).pop() || r.path, hint: r.path,
-  })), root, (v) => { root = v; }, { label: 'Folder docelowy' }).el : null;
+    value: r.path, label: r.role === 'library' ? tr('Biblioteka') : r.path.split('/').filter(Boolean).pop() || r.path, hint: r.path,
+  })), root, (v) => { root = v; }, { label: tr('Folder docelowy') }).el : null;
   let timer = null;
   let seq = 0;
   const loadHints = async () => {
@@ -371,25 +366,25 @@ function moveForm(ctx) {
     hints.replaceChildren(...(data.items || []).slice(0, 8).map((h) => el('button', {
       class: `lib-hint${h.kind === 'artist' ? ' artist' : ''}`,
       text: h.path,
-      attrs: { type: 'button', title: h.kind === 'artist' ? 'Pisownia wykonawcy z biblioteki' : 'Istniejący folder' },
+      attrs: { type: 'button', title: h.kind === 'artist' ? tr('Pisownia wykonawcy z biblioteki') : tr('Istniejący folder') },
       on: { click: () => { input.value = h.path; input.focus(); loadHints(); } },
     })));
   };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(loadHints, 250); });
-  const go = button('Przenieś', async () => {
+  const go = button(tr('Przenieś'), async () => {
     const folder = input.value.trim().replace(/^\/+|\/+$/g, '');
     if (!folder) return;
     go.disabled = true;
-    const next = await act(api.post(`/library/${album.id}/move`, { folder, target_root: root || null }), 'Nie udało się przenieść albumu.');
+    const next = await act(api.post(`/library/${album.id}/move`, { folder, target_root: root || null }), tr('Nie udało się przenieść albumu.'));
     go.disabled = false;
     if (next) {
       ctx.update(next);
-      ui.toast('Album przeniesiony.', { kind: 'ok', timeout: 3000 });
+      ui.toast(tr('Album przeniesiony.'), { kind: 'ok', timeout: 3000 });
     }
   }, { kind: 'primary small', iconName: 'folder' });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go.click(); } });
-  ctx.showPanel('Zmień folder',
-    el('p', { class: 'muted small', text: 'Ścieżka względem folderu biblioteki, np. Wykonawca/Album. Aplikacja przeniesie pliki we wszystkich formatach i cover.jpg.' }),
+  ctx.showPanel(tr('Zmień folder'),
+    el('p', { class: 'muted small', text: tr('Ścieżka względem folderu biblioteki, np. Wykonawca/Album. Aplikacja przeniesie pliki we wszystkich formatach i cover.jpg.') }),
     roots, input, hints, el('div', { class: 'lib-panel-foot' }, go));
   input.focus();
   loadHints();
@@ -408,7 +403,7 @@ function change(c) {
 // when it is overloaded (503, the server retries). One such request per album card at a time:
 // both buttons stay disabled until it settles, also across card re-renders (state on the modal).
 const SLOW_MB_MS = 5000;
-const SLOW_MB_TEXT = 'MusicBrainz odpowiada wolno, czekam…';
+const SLOW_MB_TEXT = tr('MusicBrainz odpowiada wolno, czekam…');
 
 function mbButton(ctx, btn) {
   btn.classList.add('lib-mb-action');
@@ -448,70 +443,70 @@ async function mbRequest(ctx, heading, waitText, url) {
 
 async function refreshDiff(ctx) {
   const { album } = ctx;
-  const res = await mbRequest(ctx, 'Odśwież metadane', 'Pobieram dane z MusicBrainz…', `/library/${album.id}/refresh`);
+  const res = await mbRequest(ctx, tr('Odśwież metadane'), tr('Pobieram dane z MusicBrainz…'), `/library/${album.id}/refresh`);
   if (!res || res.stale) return;
   if (res.error) {
-    ctx.showPanel('Odśwież metadane', el('p', { class: 'lib-error', text: api.errorMessage(res.error, 'Nie udało się pobrać danych z MusicBrainz.') }));
+    ctx.showPanel(tr('Odśwież metadane'), el('p', { class: 'lib-error', text: api.errorMessage(res.error, tr('Nie udało się pobrać danych z MusicBrainz.')) }));
     return;
   }
   const diff = res.data;
   const rel = diff.release || {};
-  const source = el('p', { class: 'muted small', text: `Wydanie w MusicBrainz: ${[rel.album_artist, rel.album, rel.release_year].filter(Boolean).join(' · ')}` });
+  const source = el('p', { class: 'muted small', text: tr('Wydanie w MusicBrainz: {release}', { release: [rel.album_artist, rel.album, rel.release_year].filter(Boolean).join(' · ') }) });
   const changed = (diff.tracks || []).filter((t) => (t.changes || []).length || t.renamed);
   const unmatched = diff.unmatched || [];
   if (!diff.has_changes) {
-    ctx.showPanel('Odśwież metadane', source, el('p', { text: 'Tagi i nazwy plików zgadzają się z MusicBrainz.' }),
-      unmatched.length ? el('p', { class: 'small muted', text: `Bez odpowiednika w wydaniu: ${unmatched.map((u) => u.title).join(', ')}` }) : null);
+    ctx.showPanel(tr('Odśwież metadane'), source, el('p', { text: tr('Tagi i nazwy plików zgadzają się z MusicBrainz.') }),
+      unmatched.length ? el('p', { class: 'small muted', text: tr('Bez odpowiednika w wydaniu: {titles}', { titles: unmatched.map((u) => u.title).join(', ') }) }) : null);
     return;
   }
-  const apply = button('Zastosuj zmiany', async () => {
+  const apply = button(tr('Zastosuj zmiany'), async () => {
     apply.disabled = true;
-    const next = await act(api.post(`/library/${album.id}/refresh/apply`), 'Nie udało się zapisać zmian.');
+    const next = await act(api.post(`/library/${album.id}/refresh/apply`), tr('Nie udało się zapisać zmian.'));
     apply.disabled = false;
     if (!next) return;
     ctx.update(next);
     const errors = next.errors || [];
-    ui.toast(errors.length ? `Zapisano, ale z błędami: ${errors.length}.` : 'Tagi i nazwy plików poprawione.', { kind: errors.length ? 'error' : 'ok' });
+    ui.toast(errors.length ? tr('Zapisano, ale z błędami: {n}.', { n: errors.length }) : tr('Tagi i nazwy plików poprawione.'), { kind: errors.length ? 'error' : 'ok' });
   }, { kind: 'primary small', iconName: 'check' });
-  ctx.showPanel('Odśwież metadane', source,
+  ctx.showPanel(tr('Odśwież metadane'), source,
     (diff.album || []).length ? el('ul', { class: 'lib-diffs' }, diff.album.map(change)) : null,
     changed.length ? el('ul', { class: 'lib-diffs' }, changed.map((t) => el('li', { class: 'lib-diff-track' },
       el('span', { class: 'small', text: t.renamed ? t.old_name : t.new_name }),
       t.renamed ? el('span', { class: 'small lib-new', text: `→ ${t.new_name}` }) : null,
       (t.changes || []).length ? el('ul', { class: 'lib-diffs' }, t.changes.map(change)) : null))) : null,
-    unmatched.length ? el('p', { class: 'small muted', text: `Bez odpowiednika w wydaniu (bez zmian): ${unmatched.map((u) => u.title).join(', ')}` }) : null,
-    el('p', { class: 'faint small', text: 'Muzyka nie będzie pobierana ponownie; zmienią się tylko tagi i nazwy plików.' }),
+    unmatched.length ? el('p', { class: 'small muted', text: tr('Bez odpowiednika w wydaniu (bez zmian): {titles}', { titles: unmatched.map((u) => u.title).join(', ') }) }) : null,
+    el('p', { class: 'faint small', text: tr('Muzyka nie będzie pobierana ponownie; zmienią się tylko tagi i nazwy plików.') }),
     el('div', { class: 'lib-panel-foot' }, apply));
 }
 
 async function completeness(ctx) {
   const { album } = ctx;
-  const res = await mbRequest(ctx, 'Sprawdź kompletność', 'Porównuję z wydaniem w MusicBrainz…', `/library/${album.id}/completeness`);
+  const res = await mbRequest(ctx, tr('Sprawdź kompletność'), tr('Porównuję z wydaniem w MusicBrainz…'), `/library/${album.id}/completeness`);
   if (!res) return;
   // The check may change the album's review flags, so the tile follows even if the panel moved on.
   if (res.data) refreshAlbum(ctx);
   if (res.stale) return;
   if (res.error) {
-    ctx.showPanel('Sprawdź kompletność', el('p', { class: 'lib-error', text: api.errorMessage(res.error, 'Nie udało się sprawdzić kompletności.') }));
+    ctx.showPanel(tr('Sprawdź kompletność'), el('p', { class: 'lib-error', text: api.errorMessage(res.error, tr('Nie udało się sprawdzić kompletności.')) }));
     return;
   }
   const info = res.data;
   const missing = info.missing || [];
   if (!missing.length) {
-    ctx.showPanel('Sprawdź kompletność', el('p', { text: `Album jest kompletny: ${info.present} z ${info.total} utworów.` }));
+    ctx.showPanel(tr('Sprawdź kompletność'), el('p', { text: tr('Album jest kompletny: {present} z {total} utworów.', { present: info.present, total: info.total }) }));
     return;
   }
   const multi = (album.formats || []).length > 1;
   const fetch = info.can_fetch_missing && album.source_url
-    ? button('Dobierz brakujące', () => fetchMissing(ctx, fetch), { kind: 'primary small', iconName: 'download' }) : null;
-  ctx.showPanel('Sprawdź kompletność',
-    el('p', { text: `Masz ${info.present} z ${info.total} utworów. Brakuje:` }),
+    ? button(tr('Dobierz brakujące'), () => fetchMissing(ctx, fetch), { kind: 'primary small', iconName: 'download' }) : null;
+  ctx.showPanel(tr('Sprawdź kompletność'),
+    el('p', { text: tr('Masz {present} z {total} utworów. Brakuje:', { present: info.present, total: info.total }) }),
     el('ul', { class: 'lib-missing' }, missing.map((t) => el('li', {},
       el('span', { text: trackLabel({ disc: t.disc, track: t.track, title: t.title }) }),
       multi ? el('span', { class: 'small faint', text: ` (${formatsLabel(t.formats)})` }) : null,
       el('span', { class: 'small faint lib-track-time', text: clock(t.duration_s) })))),
     fetch ? el('div', { class: 'lib-panel-foot' }, fetch)
-      : el('p', { class: 'faint small', text: 'Nie wiadomo, skąd pobrano ten album: wklej jego link na ekranie Pobierz.' }));
+      : el('p', { class: 'faint small', text: tr('Nie wiadomo, skąd pobrano ten album: wklej jego link na ekranie Pobierz.') }));
 }
 
 // The server builds the preview with only the missing tracks selected; the download screen
@@ -519,24 +514,24 @@ async function completeness(ctx) {
 async function fetchMissing(ctx, btn) {
   btn.disabled = true;
   const label = btn.querySelector('span');
-  if (label) label.textContent = 'Szukam brakujących…';
+  if (label) label.textContent = tr('Szukam brakujących…');
   let res;
   try {
     res = await api.post(`/library/${ctx.album.id}/completeness`, { fetch_missing: true });
   } catch (err) {
-    ui.toast(api.errorMessage(err, 'Nie udało się przygotować podglądu.'), { kind: 'error' });
+    ui.toast(api.errorMessage(err, tr('Nie udało się przygotować podglądu.')), { kind: 'error' });
     btn.disabled = false;
-    if (label) label.textContent = 'Dobierz brakujące';
+    if (label) label.textContent = tr('Dobierz brakujące');
     return;
   }
   ctx.m.close();
   location.hash = `#/download?preview=${encodeURIComponent(res.preview_id)}`;
   if (res.selected) {
     const n = res.selected;
-    const what = plural(n, 'brakujący utwór', 'brakujące utwory', 'brakujących utworów');
-    ui.toast(`Zaznaczono ${what}. Sprawdź i kliknij „Pobierz”.`, { kind: 'ok', timeout: 8000 });
+    const what = counted(n, 'brakujący utwór', 'brakujące utwory', 'brakujących utworów');
+    ui.toast(tr('Zaznaczono {what}. Sprawdź i kliknij „Pobierz”.', { what }), { kind: 'ok', timeout: 8000 });
   } else {
-    ui.toast('Nie udało się dopasować brakujących utworów: zaznacz je ręcznie i kliknij „Pobierz”.', { timeout: 10000 });
+    ui.toast(tr('Nie udało się dopasować brakujących utworów: zaznacz je ręcznie i kliknij „Pobierz”.'), { timeout: 10000 });
   }
 }
 
@@ -553,19 +548,19 @@ async function refreshAlbum(ctx) {
 function removeFromArchive(ctx) {
   const { album } = ctx;
   ui.modal({
-    title: 'Usunąć z archiwum?',
-    content: el('p', { text: 'Pliki zostają na dysku. Aplikacja zapomni tylko, że pobrała te utwory, więc przy następnym pobraniu tego albumu ściągnie je od nowa.' }),
+    title: tr('Usunąć z archiwum?'),
+    content: el('p', { text: tr('Pliki zostają na dysku. Aplikacja zapomni tylko, że pobrała te utwory, więc przy następnym pobraniu tego albumu ściągnie je od nowa.') }),
     actions: [
       {
-        label: 'Usuń z archiwum',
+        label: tr('Usuń z archiwum'),
         kind: 'primary',
         onClick: () => {
-          act(api.del(`/library/${album.id}/archive`), 'Nie udało się usunąć z archiwum.').then((r) => {
-            if (r) ui.toast(r.removed ? `Usunięto z archiwum: ${r.removed}.` : 'Tego albumu nie było w archiwum.', { kind: 'ok', timeout: 3000 });
+          act(api.del(`/library/${album.id}/archive`), tr('Nie udało się usunąć z archiwum.')).then((r) => {
+            if (r) ui.toast(r.removed ? tr('Usunięto z archiwum: {removed}.', { removed: r.removed }) : tr('Tego albumu nie było w archiwum.'), { kind: 'ok', timeout: 3000 });
           });
         },
       },
-      { label: 'Anuluj', onClick: () => {} },
+      { label: tr('Anuluj'), onClick: () => {} },
     ],
   });
 }
@@ -575,13 +570,13 @@ function setLibraryStatus(page) {
   if (!els || !page) return;
   if (page.review_count !== undefined) {
     const n = Number(page.review_count) || 0;
-    els.reviewBtn.textContent = n ? `Do sprawdzenia (${n})` : 'Do sprawdzenia';
+    els.reviewBtn.textContent = n ? tr('Do sprawdzenia ({n})', { n }) : tr('Do sprawdzenia');
   }
   const scan = page.scan;
   const running = scan && scan.state === 'running';
   els.scanBtn.disabled = !!running;
   els.scan.hidden = !running;
-  if (running) els.scanText.textContent = `Czytam pliki w bibliotece… (${scan.files || 0})`;
+  if (running) els.scanText.textContent = tr('Czytam pliki w bibliotece… ({n})', { n: scan.files || 0 });
   if (running && !scanTimer) scanTimer = setTimeout(pollScan, SCAN_POLL_MS);
 }
 
@@ -604,14 +599,15 @@ async function pollScan() {
   const scan = page.scan;
   if (scan && scan.state !== 'running') {
     if (scan.state === 'done') {
-      ui.toast(`Skan zakończony: nowe lub zmienione pliki ${scan.added || 0}, usunięte ${scan.removed || 0}${scan.unreadable ? `, nieczytelne ${scan.unreadable}` : ''}.`, { kind: 'ok' });
-    } else if (scan.state === 'error') ui.toast(`Skan przerwany: ${scan.error || 'błąd'}.`, { kind: 'error' });
+      ui.toast([tr('Skan zakończony: nowe lub zmienione pliki {added}, usunięte {removed}.', { added: scan.added || 0, removed: scan.removed || 0 }),
+        scan.unreadable ? tr('Nieczytelne: {unreadable}.', { unreadable: scan.unreadable }) : null].filter(Boolean).join(' '), { kind: 'ok' });
+    } else if (scan.state === 'error') ui.toast(tr('Skan przerwany: {error}.', { error: scan.error || tr('błąd') }), { kind: 'error' });
     if (state.view === 'albums') showList();
   }
 }
 
 async function startScan() {
-  const s = await act(api.post('/library/scan', {}), 'Nie udało się uruchomić skanu.');
+  const s = await act(api.post('/library/scan', {}), tr('Nie udało się uruchomić skanu.'));
   if (s) setLibraryStatus({ scan: s });
   refreshStatus();
 }
@@ -619,7 +615,7 @@ async function startScan() {
 // ---------------------------------------------------------------- screen
 function showList() {
   els.listBox.replaceChildren((state.view === 'albums' ? albumsList() : historyList()).el);
-  els.search.placeholder = state.view === 'albums' ? 'Szukaj wykonawcy, albumu lub folderu' : 'Szukaj w historii pobrań';
+  els.search.placeholder = state.view === 'albums' ? tr('Szukaj wykonawcy, albumu lub folderu') : tr('Szukaj w historii pobrań');
   els.filters.hidden = state.view !== 'albums';
 }
 
@@ -633,7 +629,7 @@ async function loadSystem() {
 
 function render(root) {
   ui.loadCss('library');
-  const search = el('input', { class: 'input lib-search', attrs: { type: 'search', 'aria-label': 'Szukaj', spellcheck: 'false' } });
+  const search = el('input', { class: 'input lib-search', attrs: { type: 'search', 'aria-label': tr('Szukaj'), spellcheck: 'false' } });
   search.addEventListener('input', () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
@@ -644,14 +640,14 @@ function render(root) {
     }, 300);
   });
   const viewRow = ui.buttonRow([
-    { value: 'albums', label: 'Albumy' },
-    { value: 'history', label: 'Historia pobrań' },
-  ], state.view, (v) => { state.view = v; showList(); }, { label: 'Widok' });
+    { value: 'albums', label: tr('Albumy') },
+    { value: 'history', label: tr('Historia pobrań') },
+  ], state.view, (v) => { state.view = v; showList(); }, { label: tr('Widok') });
   const filterRow = ui.buttonRow([
-    { value: 'all', label: 'Wszystkie' },
-    { value: 'review', label: 'Do sprawdzenia' },
-  ], 'all', (v) => { state.review = v === 'review'; showList(); }, { label: 'Filtr' });
-  const scanBtn = button('Skanuj', startScan, { kind: 'small ghost', iconName: 'rotate-ccw', title: 'Wczytaj nowe i usunięte pliki z folderów biblioteki' });
+    { value: 'all', label: tr('Wszystkie') },
+    { value: 'review', label: tr('Do sprawdzenia') },
+  ], 'all', (v) => { state.review = v === 'review'; showList(); }, { label: tr('Filtr') });
+  const scanBtn = button(tr('Skanuj'), startScan, { kind: 'small ghost', iconName: 'rotate-ccw', title: tr('Wczytaj nowe i usunięte pliki z folderów biblioteki') });
   els = {
     search,
     scanBtn,
@@ -663,7 +659,7 @@ function render(root) {
   els.scan = el('p', { class: 'muted small lib-scan' }, icon('loader', 'icon spin'), els.scanText);
   els.scan.hidden = true;
   root.append(
-    el('header', { class: 'lib-top' }, el('h1', { text: 'Biblioteka' }), viewRow.el),
+    el('header', { class: 'lib-top' }, el('h1', { text: tr('Biblioteka') }), viewRow.el),
     el('div', { class: 'lib-bar' }, search, els.filters),
     els.scan,
     els.listBox);

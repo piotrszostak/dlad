@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app import config
+from app.i18n import tr
 
 log = logging.getLogger(__name__)
 
@@ -68,10 +69,10 @@ def _data_tmp_dir() -> Path:
 def _check_raw(path: str | Path) -> Path:
     raw = str(path)
     if not raw or "\x00" in raw:
-        raise PathError("Nieprawidłowa ścieżka.", detail=repr(raw))
+        raise PathError(tr("Nieprawidłowa ścieżka."), detail=repr(raw))
     p = Path(raw)
     if not p.is_absolute():
-        raise PathError("Ścieżka musi być bezwzględna.", detail=raw)
+        raise PathError(tr("Ścieżka musi być bezwzględna."), detail=raw)
     return p
 
 
@@ -92,12 +93,12 @@ def ensure_allowed(path: str | Path, *, allow_data_dir: bool = True) -> Path:
         except FileNotFoundError:
             resolved = p.resolve()
     except (OSError, RuntimeError) as exc:  # symlink loop, permission problems
-        raise PathError("Nie można sprawdzić ścieżki.", detail=f"{p}: {exc}") from exc
+        raise PathError(tr("Nie można sprawdzić ścieżki."), detail=f"{p}: {exc}") from exc
     roots = allowed_roots()
     if allow_data_dir:
         roots.append(_data_dir())
     if not _within(resolved, roots):
-        raise PathError("Ścieżka leży poza dozwolonymi folderami.", detail=str(p))
+        raise PathError(tr("Ścieżka leży poza dozwolonymi folderami."), detail=str(p))
     return resolved
 
 
@@ -105,18 +106,18 @@ def safe_join(root: str | Path, rel: str) -> Path:
     """Join a relative path under `root` (an allowed root); rejects absolute paths and `..`."""
     base = ensure_allowed(root)
     if not isinstance(rel, str) or not rel or "\x00" in rel:
-        raise PathError("Nieprawidłowa ścieżka względna.", detail=repr(rel))
+        raise PathError(tr("Nieprawidłowa ścieżka względna."), detail=repr(rel))
     parts = re.split(r"[\\/]", rel)
     # Path never expands "~", so "~A" (an artist name) is fine; only a bare "~" component
     # reads like a home directory and is refused.
     if rel.startswith(("/", "\\")) or parts[0] == "~" or re.match(r"^[A-Za-z]:", rel):
-        raise PathError("Ścieżka względna nie może być bezwzględna.", detail=rel)
+        raise PathError(tr("Ścieżka względna nie może być bezwzględna."), detail=rel)
     if any(part == ".." for part in parts):
-        raise PathError("Ścieżka nie może zawierać „..”.", detail=rel)
+        raise PathError(tr("Ścieżka nie może zawierać „..”."), detail=rel)
     joined = ensure_allowed(base / rel)
     # Even a symlink to another allowed folder must not lead out of `root`.
     if joined == base or not joined.is_relative_to(base):
-        raise PathError("Ścieżka wychodzi poza wskazany folder.", detail=rel)
+        raise PathError(tr("Ścieżka wychodzi poza wskazany folder."), detail=rel)
     return joined
 
 
@@ -140,7 +141,7 @@ def _copy_into_place(src: Path, dst: Path, *, overwrite: bool) -> None:
         with suppress(OSError):  # FAT/exFAT cannot keep permissions
             shutil.copystat(src, tmp)
         if not overwrite and dst.exists():
-            raise PathError("Plik docelowy już istnieje.", detail=str(dst))
+            raise PathError(tr("Plik docelowy już istnieje."), detail=str(dst))
         os.replace(tmp, dst)
     except BaseException:
         with suppress(OSError):
@@ -152,13 +153,13 @@ def _prepare_transfer(src: str | Path, dst: str | Path, *, overwrite: bool) -> t
     s = ensure_allowed(src)
     d = ensure_allowed(dst)
     if not s.is_file():
-        raise PathError("Plik źródłowy nie istnieje.", detail=str(s))
+        raise PathError(tr("Plik źródłowy nie istnieje."), detail=str(s))
     if s == d:
-        raise PathError("Plik źródłowy i docelowy to ten sam plik.", detail=str(s))
+        raise PathError(tr("Plik źródłowy i docelowy to ten sam plik."), detail=str(s))
     if d.is_dir():
-        raise PathError("W miejscu pliku docelowego jest folder.", detail=str(d))
+        raise PathError(tr("W miejscu pliku docelowego jest folder."), detail=str(d))
     if d.exists() and not overwrite:
-        raise PathError("Plik docelowy już istnieje.", detail=str(d))
+        raise PathError(tr("Plik docelowy już istnieje."), detail=str(d))
     _ensure_parent(d)
     return s, d
 
@@ -206,11 +207,11 @@ def safe_unlink(path: str | Path) -> bool:
     """Delete a file inside allowed folders. Returns False when it did not exist."""
     p = _check_raw(path)
     if p.name in ("", ".", ".."):
-        raise PathError("Nieprawidłowa ścieżka pliku.", detail=str(p))
+        raise PathError(tr("Nieprawidłowa ścieżka pliku."), detail=str(p))
     # Check the folder, not the target: a symlink is removed itself, never what it points to.
     target = ensure_allowed(p.parent) / p.name
     if target.is_dir() and not target.is_symlink():
-        raise PathError("To jest folder, a nie plik.", detail=str(target))
+        raise PathError(tr("To jest folder, a nie plik."), detail=str(target))
     try:
         target.unlink()
     except FileNotFoundError:
@@ -229,14 +230,14 @@ def safe_rmtree(path: str | Path) -> None:
     """Remove a folder tree; only temp folders (.dlad-tmp/* or data_dir/tmp/*) are allowed."""
     p = _check_raw(path)
     if p.is_symlink():
-        raise PathError("Folder tymczasowy nie może być dowiązaniem.", detail=str(p))
+        raise PathError(tr("Folder tymczasowy nie może być dowiązaniem."), detail=str(p))
     resolved = ensure_allowed(p)
     if not _is_job_tmp_dir(resolved):
-        raise PathError("Można usuwać tylko foldery tymczasowe zadań.", detail=str(resolved))
+        raise PathError(tr("Można usuwać tylko foldery tymczasowe zadań."), detail=str(resolved))
     if not resolved.exists():
         return
     if not resolved.is_dir():
-        raise PathError("To nie jest folder.", detail=str(resolved))
+        raise PathError(tr("To nie jest folder."), detail=str(resolved))
     shutil.rmtree(resolved)
 
 
@@ -339,7 +340,7 @@ def _root_of(resolved: Path) -> Path | None:
 def tmp_dir_for(target_root: str | Path, job_id: str) -> Path:
     """Temporary folder for a job (created): <root>/.dlad-tmp/<job_id>/ or data_dir/tmp/<job_id>/."""
     if not isinstance(job_id, str) or not _JOB_ID_RE.fullmatch(job_id):
-        raise PathError("Nieprawidłowy identyfikator zadania.", detail=repr(job_id))
+        raise PathError(tr("Nieprawidłowy identyfikator zadania."), detail=repr(job_id))
     target = ensure_allowed(target_root)
     root = _root_of(target)
     if root is not None and not is_removable_or_slow(root):

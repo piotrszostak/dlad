@@ -267,6 +267,7 @@ def _make_env(tmp_path: Path, engines: tuple[str, ...]) -> Env:
         "XDG_DATA_HOME": str(data),
         "XDG_CONFIG_HOME": str(config),
         "LANG": "C.UTF-8",
+        "DLAD_LANG": "pl",
         "NO_COLOR": "1",
         "DLAD_START_TIMEOUT": "0",
         "DLAD_TEST_LOG": str(log),

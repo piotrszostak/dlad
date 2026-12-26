@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
 from app import covers, fetch
+from app.i18n import tr
 
 router = APIRouter()
 
@@ -23,7 +24,7 @@ CACHE_CONTROL = "private, max-age=604800"
 def _not_found() -> HTTPException:
     return HTTPException(
         status_code=404,
-        detail={"code": "not_found", "message_pl": "Nie znaleziono okładki."},
+        detail={"code": "not_found", "message_pl": tr("Nie znaleziono okładki.")},
     )
 
 

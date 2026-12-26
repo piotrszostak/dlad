@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from app.i18n import N_, tr
 from app.models import LinkKind
 
 
@@ -47,12 +48,12 @@ _CHANNEL_SUBPAGES = frozenset(
 )
 ALBUM_PLAYLIST_PREFIX = "OLAK5uy_"
 
-ERR_EMPTY = "Wklej link do YouTube albo YouTube Music."
-ERR_FOREIGN = (
+ERR_EMPTY = N_("Wklej link do YouTube albo YouTube Music.")
+ERR_FOREIGN = N_(
     "Obsługiwane są tylko linki z YouTube i YouTube Music "
     "(youtube.com, music.youtube.com, youtu.be)."
 )
-ERR_UNKNOWN = (
+ERR_UNKNOWN = N_(
     "Nie rozpoznano tego linku. Wklej link do albumu, playlisty, filmu albo kanału "
     "z YouTube lub YouTube Music."
 )
@@ -62,7 +63,7 @@ def classify(url: str) -> ParsedLink:
     """Classify a link; raises LinkError for foreign domains or unknown shapes."""
     text = (url or "").strip()
     if not text:
-        raise LinkError(ERR_EMPTY)
+        raise LinkError(tr(ERR_EMPTY))
     if "://" not in text:
         text = "https://" + text
     try:
@@ -70,23 +71,23 @@ def classify(url: str) -> ParsedLink:
         host = (parts.hostname or "").lower().rstrip(".")
         port = parts.port
     except ValueError as exc:
-        raise LinkError(ERR_UNKNOWN) from exc
+        raise LinkError(tr(ERR_UNKNOWN)) from exc
     if parts.scheme.lower() not in ("http", "https") or parts.username or parts.password:
-        raise LinkError(ERR_FOREIGN)
+        raise LinkError(tr(ERR_FOREIGN))
     if port not in (None, 80, 443):
-        raise LinkError(ERR_FOREIGN)
+        raise LinkError(tr(ERR_FOREIGN))
     query = parse_qs(parts.query)
     segments = [unquote(s) for s in parts.path.split("/") if s]
 
     if host in SHORT_HOSTS:
         if segments and _VIDEO_ID.fullmatch(segments[0]):
             return _video(segments[0], music=False, playlist_id=_param(query, "list", _LIST_ID))
-        raise LinkError(ERR_UNKNOWN)
+        raise LinkError(tr(ERR_UNKNOWN))
     if host == MUSIC_HOST:
         return _classify_path(segments, query, music=True)
     if host in YOUTUBE_HOSTS:
         return _classify_path(segments, query, music=False)
-    raise LinkError(ERR_FOREIGN)
+    raise LinkError(tr(ERR_FOREIGN))
 
 
 def _param(query: dict[str, list[str]], name: str, pattern: re.Pattern[str]) -> str | None:
@@ -139,7 +140,7 @@ def _classify_path(segments: list[str], query: dict[str, list[str]], *, music: b
             return _video(video_id, music=music, playlist_id=list_id)
         if list_id:
             return _playlist(list_id, music=music)
-        raise LinkError(ERR_UNKNOWN)
+        raise LinkError(tr(ERR_UNKNOWN))
     if head == "playlist" and list_id:
         return _playlist(list_id, music=music)
     if head in _VIDEO_PATH_PREFIXES and rest and _VIDEO_ID.fullmatch(rest[0]):
@@ -156,7 +157,7 @@ def _classify_path(segments: list[str], query: dict[str, list[str]], *, music: b
             return _playlist(browse_id[2:], music=music)
         if _CHANNEL_ID.fullmatch(browse_id):
             return _channel(browse_id, f"channel/{browse_id}", music=music)
-        raise LinkError(ERR_UNKNOWN)
+        raise LinkError(tr(ERR_UNKNOWN))
     if _is_channel_tail(rest[1:] if head in ("channel", "c", "user") else rest):
         if head == "channel" and rest and _CHANNEL_ID.fullmatch(rest[0]):
             return _channel(rest[0], f"channel/{rest[0]}", music=music)
@@ -164,7 +165,7 @@ def _classify_path(segments: list[str], query: dict[str, list[str]], *, music: b
             return _channel(head, head, music=music)
         if head in ("c", "user") and rest and _LEGACY_NAME.fullmatch(rest[0]):
             return _channel(f"{head}/{rest[0]}", f"{head}/{rest[0]}", music=music)
-    raise LinkError(ERR_UNKNOWN)
+    raise LinkError(tr(ERR_UNKNOWN))
 
 
 def _is_channel_tail(tail: list[str]) -> bool:

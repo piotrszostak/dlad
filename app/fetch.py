@@ -32,6 +32,7 @@ from PIL import Image
 
 from app import db
 from app.config import APP_NAME, APP_VERSION, get_config
+from app.i18n import tr
 
 CacheKind = Literal["metadata", "cover", "search", "none"]
 CACHE_TTL_S: dict[str, float] = {
@@ -336,22 +337,22 @@ def _host_of(url: str) -> str:
     try:
         parsed = httpx.URL(url)
     except httpx.InvalidURL as exc:
-        raise FetchError("Nieprawidłowy adres.", detail=str(exc)) from exc
+        raise FetchError(tr("Nieprawidłowy adres."), detail=str(exc)) from exc
     if parsed.scheme not in ("http", "https") or not parsed.host:
-        raise FetchError("Dozwolone są tylko adresy http i https.")
+        raise FetchError(tr("Dozwolone są tylko adresy http i https."))
     return parsed.host
 
 
 async def _read_limited(response: httpx.Response, max_bytes: int) -> bytes:
     declared = response.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > max_bytes:
-        raise FetchError("Plik jest za duży.", detail=f"content-length {declared}")
+        raise FetchError(tr("Plik jest za duży."), detail=f"content-length {declared}")
     chunks: list[bytes] = []
     total = 0
     async for chunk in response.aiter_bytes():
         total += len(chunk)
         if total > max_bytes:
-            raise FetchError("Plik jest za duży.", detail=f"more than {max_bytes} bytes")
+            raise FetchError(tr("Plik jest za duży."), detail=f"more than {max_bytes} bytes")
         chunks.append(chunk)
     return b"".join(chunks)
 
@@ -366,7 +367,7 @@ async def _check_redirect_target(url: str, origin_host: str) -> None:
     """Refuse a redirect to a non-http(s) URL, a login-bearing URL or a private address."""
     parsed = httpx.URL(url)
     if parsed.scheme not in ("http", "https") or not parsed.host or parsed.userinfo:
-        raise FetchError("Niedozwolone przekierowanie.", detail=url[:200])
+        raise FetchError(tr("Niedozwolone przekierowanie."), detail=url[:200])
     if parsed.host == origin_host:
         return  # same host we were already allowed to contact
     await _checked_ip(
@@ -402,7 +403,7 @@ async def _get_trusted(
                         # public one: a trusted host must not bounce us into the LAN (S-04).
                         location = resp.headers.get("location")
                         if not location:
-                            raise FetchError("Nieprawidłowe przekierowanie.")
+                            raise FetchError(tr("Nieprawidłowe przekierowanie."))
                         current = str(resp.url.join(location))
                         current_params = None
                         await _check_redirect_target(current, host)
@@ -412,16 +413,24 @@ async def _get_trusted(
                         break
                     if resp.status_code != 200:
                         raise FetchError(
-                            f"Serwis {host} odpowiedział błędem {resp.status_code}.",
+                            tr(
+                                "Serwis {host} odpowiedział błędem {status_code}.",
+                                host=host,
+                                status_code=resp.status_code,
+                            ),
                             status=resp.status_code,
                         )
                     return await _read_limited(resp, max_bytes)
             else:
-                raise FetchError(f"Za dużo przekierowań z {host}.")
+                raise FetchError(tr("Za dużo przekierowań z {host}.", host=host))
         except httpx.TimeoutException as exc:
-            raise FetchError(f"Serwis {host} nie odpowiedział na czas.", detail=str(exc)) from exc
+            raise FetchError(
+                tr("Serwis {host} nie odpowiedział na czas.", host=host), detail=str(exc)
+            ) from exc
         except httpx.HTTPError as exc:
-            raise FetchError(f"Nie udało się połączyć z {host}.", detail=str(exc)) from exc
+            raise FetchError(
+                tr("Nie udało się połączyć z {host}.", host=host), detail=str(exc)
+            ) from exc
         log.info("Rate limited by %s, retrying in %.1f s", host, wait)
         await _clock.sleep(wait)
     raise AssertionError("unreachable")
@@ -446,7 +455,9 @@ async def get_json(
         value = json.loads(raw)
     except ValueError as exc:
         host = _host_of(url)
-        raise FetchError(f"Serwis {host} zwrócił nieczytelną odpowiedź.", detail=str(exc)) from exc
+        raise FetchError(
+            tr("Serwis {host} zwrócił nieczytelną odpowiedź.", host=host), detail=str(exc)
+        ) from exc
     if kind != "none":
         body = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
         await asyncio.to_thread(_cache_put, key, kind, url, body=body)
@@ -511,18 +522,20 @@ async def _checked_ip(host: str, port: int) -> str:
     with contextlib.suppress(ValueError):
         ipaddress.ip_address(host)
         if not is_public_ip(host):
-            raise FetchError("Adres obrazka wskazuje na sieć lokalną lub prywatną.", detail=host)
+            raise FetchError(
+                tr("Adres obrazka wskazuje na sieć lokalną lub prywatną."), detail=host
+            )
         return host
     try:
         addrs = await _resolver(host, port)
     except (OSError, UnicodeError) as exc:
-        raise FetchError("Nie znaleziono serwera obrazka.", detail=str(exc)) from exc
+        raise FetchError(tr("Nie znaleziono serwera obrazka."), detail=str(exc)) from exc
     if not addrs:
-        raise FetchError("Nie znaleziono serwera obrazka.", detail=host)
+        raise FetchError(tr("Nie znaleziono serwera obrazka."), detail=host)
     # Every address must be public: otherwise an attacker picks which one we connect to.
     bad = [a for a in addrs if not is_public_ip(a)]
     if bad:
-        raise FetchError("Adres obrazka wskazuje na sieć lokalną lub prywatną.", detail=host)
+        raise FetchError(tr("Adres obrazka wskazuje na sieć lokalną lub prywatną."), detail=host)
     return addrs[0]
 
 
@@ -542,11 +555,11 @@ async def _fetch_untrusted(url: str) -> bytes:
             try:
                 parsed = httpx.URL(url)
             except httpx.InvalidURL as exc:
-                raise FetchError("Nieprawidłowy adres obrazka.", detail=str(exc)) from exc
+                raise FetchError(tr("Nieprawidłowy adres obrazka."), detail=str(exc)) from exc
             if parsed.scheme not in ("http", "https") or not parsed.raw_host:
-                raise FetchError("Dozwolone są tylko adresy http i https.")
+                raise FetchError(tr("Dozwolone są tylko adresy http i https."))
             if parsed.userinfo:
-                raise FetchError("Adres obrazka nie może zawierać loginu ani hasła.")
+                raise FetchError(tr("Adres obrazka nie może zawierać loginu ani hasła."))
             host = parsed.raw_host.decode("ascii").strip("[]")
             port = parsed.port or (443 if parsed.scheme == "https" else 80)
             ip = await _checked_ip(host, port)
@@ -562,32 +575,35 @@ async def _fetch_untrusted(url: str) -> bytes:
             try:
                 response = await client.send(request, stream=True)
             except httpx.TimeoutException as exc:
-                raise FetchError("Serwer obrazka nie odpowiedział na czas.") from exc
+                raise FetchError(tr("Serwer obrazka nie odpowiedział na czas.")) from exc
             except httpx.HTTPError as exc:
                 raise FetchError(
-                    "Nie udało się pobrać obrazka.", detail=type(exc).__name__
+                    tr("Nie udało się pobrać obrazka."), detail=type(exc).__name__
                 ) from exc
             try:
                 if response.status_code in _REDIRECT_CODES:
                     location = response.headers.get("location")
                     if not location:
-                        raise FetchError("Nieprawidłowe przekierowanie.")
+                        raise FetchError(tr("Nieprawidłowe przekierowanie."))
                     url = str(parsed.join(location))
                     continue
                 if response.status_code != 200:
                     raise FetchError(
-                        f"Serwer obrazka odpowiedział błędem {response.status_code}.",
+                        tr(
+                            "Serwer obrazka odpowiedział błędem {status_code}.",
+                            status_code=response.status_code,
+                        ),
                         status=response.status_code,
                     )
                 try:
                     return await _read_limited(response, MAX_IMAGE_BYTES)
                 except httpx.HTTPError as exc:
                     raise FetchError(
-                        "Nie udało się pobrać obrazka.", detail=type(exc).__name__
+                        tr("Nie udało się pobrać obrazka."), detail=type(exc).__name__
                     ) from exc
             finally:
                 await response.aclose()
-        raise FetchError("Za dużo przekierowań.")
+        raise FetchError(tr("Za dużo przekierowań."))
 
 
 async def fetch_untrusted_image(url: str) -> bytes:
@@ -599,23 +615,23 @@ async def fetch_untrusted_image(url: str) -> bytes:
         async with asyncio.timeout(UNTRUSTED_TIMEOUT_S):
             data = await _fetch_untrusted(url)
     except TimeoutError as exc:
-        raise FetchError("Pobieranie obrazka trwało za długo.") from exc
+        raise FetchError(tr("Pobieranie obrazka trwało za długo.")) from exc
     return await asyncio.to_thread(verify_uploaded_image, data)
 
 
 def verify_uploaded_image(data: bytes) -> bytes:
     """Validate uploaded bytes as an image (size, pixel limit) and re-encode as JPEG."""
     if len(data) > MAX_IMAGE_BYTES:
-        raise FetchError("Plik jest za duży (limit 20 MB).")
+        raise FetchError(tr("Plik jest za duży (limit 20 MB)."))
     if not data:
-        raise FetchError("Plik jest pusty.")
+        raise FetchError(tr("Plik jest pusty."))
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(data), formats=ALLOWED_IMAGE_FORMATS) as probe:
                 width, height = probe.size
                 if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
-                    raise FetchError("Obraz ma za dużo pikseli.", detail=f"{width}x{height}")
+                    raise FetchError(tr("Obraz ma za dużo pikseli."), detail=f"{width}x{height}")
                 probe.verify()
             # verify() leaves the image unusable, so decode again from scratch.
             with Image.open(io.BytesIO(data), formats=ALLOWED_IMAGE_FORMATS) as img:
@@ -624,9 +640,9 @@ def verify_uploaded_image(data: bytes) -> bytes:
     except FetchError:
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
-        raise FetchError("Obraz ma za dużo pikseli.", detail=str(exc)) from exc
+        raise FetchError(tr("Obraz ma za dużo pikseli."), detail=str(exc)) from exc
     except Exception as exc:  # Pillow raises many types for broken input
-        raise FetchError("Plik nie jest obrazem.", detail=type(exc).__name__) from exc
+        raise FetchError(tr("Plik nie jest obrazem."), detail=type(exc).__name__) from exc
     out = io.BytesIO()
     rgb.save(out, format="JPEG", quality=JPEG_QUALITY, optimize=True)
     return out.getvalue()

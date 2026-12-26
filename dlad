@@ -55,15 +55,34 @@ fi
 
 # ---------------------------------------------------------------- messages
 
-info() { printf '%s\n' "$*"; }
-warn() { printf '%sUwaga:%s %s\n' "$C_WARN" "$C_OFF" "$*" >&2; }
+# Every message takes the Polish text and the English one; a single text is used in both.
+#
+# Language: the choice made in the app's Settings (first word of $DATA_DIR/language, written
+# by app/i18n.py), then DLAD_LANG and the system locale, as in app/i18n.py.
+detect_language() {
+	local choice="" rest=""
+	if [[ -f $DATA_DIR/language ]]; then
+		read -r choice rest <"$DATA_DIR/language" || true
+	fi
+	if [[ $choice != pl && $choice != en ]]; then
+		choice=${DLAD_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG-}}}}
+	fi
+	if [[ ${choice,,} == pl* ]]; then printf 'pl'; else printf 'en'; fi
+}
+UI_LANG=$(detect_language)
+readonly UI_LANG
+
+# $1 = Polish, $2 = English
+t() { if [[ $UI_LANG == en ]]; then printf '%s' "${2-$1}"; else printf '%s' "$1"; fi; }
+
+info() { printf '%s\n' "$(t "$@")"; }
+warn() { printf '%s%s%s %s\n' "$C_WARN" "$(t "Uwaga:" "Warning:")" "$C_OFF" "$(t "$@")" >&2; }
 die() {
-	printf '%sBłąd:%s %s\n' "$C_ERR" "$C_OFF" "$*" >&2
+	printf '%s%s%s %s\n' "$C_ERR" "$(t "Błąd:" "Error:")" "$C_OFF" "$(t "$@")" >&2
 	exit 1
 }
-status_ok() { printf '  %s[OK]%s    %s\n' "$C_OK" "$C_OFF" "$*"; }
-status_bad() { printf '  %s[BŁĄD]%s  %s\n' "$C_ERR" "$C_OFF" "$*"; }
-
+status_ok() { printf '  %s[OK]%s    %s\n' "$C_OK" "$C_OFF" "$(t "$@")"; }
+status_bad() { printf '  %s%s%s  %s\n' "$C_ERR" "$(t "[BŁĄD]" "[ERROR]")" "$C_OFF" "$(t "$@")"; }
 
 # Typed answers end the prompt line on a terminal; piped ones do not.
 end_prompt() { [[ -t 0 ]] || printf '\n' >&2; }
@@ -71,19 +90,19 @@ end_prompt() { [[ -t 0 ]] || printf '\n' >&2; }
 # Ask a yes/no question; default is "no". Returns 0 for yes.
 confirm() {
 	local answer=""
-	printf '%s [t/N] ' "$1"
+	printf '%s %s ' "$(t "$@")" "$(t "[t/N]" "[y/N]")"
 	read -r answer || true
 	end_prompt
 	[[ ${answer,,} == t || ${answer,,} == tak || ${answer,,} == y || ${answer,,} == yes ]]
 }
 
-# Ask for a value with a default; prints the answer.
+# Ask for a value; prints the answer. $1, $2 = question, $3 = default.
 ask() {
 	local answer=""
-	printf '%s' "$1" >&2
+	t "$1" "$2" >&2
 	read -r answer || true
 	end_prompt
-	printf '%s' "${answer:-$2}"
+	printf '%s' "${answer:-$3}"
 }
 
 # ---------------------------------------------------------------- config (TOML)
@@ -215,7 +234,8 @@ config_save() {
 	local tmp folder line
 	tmp=$(mktemp -- "$CONFIG_DIR/.config.toml.XXXXXX")
 	{
-		printf '# dlad: plik zapisywany przez skrypt dlad (dlad install, dlad folder ...).\n'
+		printf '# dlad: %s (dlad install, dlad folder ...).\n' \
+			"$(t "plik zapisywany przez skrypt dlad" "file written by the dlad script")"
 		printf 'mode = %s\n' "$(toml_quote "$cfg_mode")"
 		printf 'port = %s\n' "$cfg_port"
 		printf 'library = %s\n' "$(toml_quote "$cfg_library")"
@@ -235,14 +255,16 @@ config_save() {
 }
 
 require_config() {
-	config_exists || die "Brak konfiguracji ($CONFIG_FILE). Najpierw uruchom: dlad install native"
+	config_exists || die "Brak konfiguracji ($CONFIG_FILE). Najpierw uruchom: dlad install native" \
+		"No configuration ($CONFIG_FILE). First run: dlad install native"
 	config_load
 }
 
 # Reject values that cannot be stored safely in TOML or in a systemd unit.
 check_plain_text() {
 	if [[ $2 == *[[:cntrl:]]* ]]; then
-		die "$1 zawiera znaki sterujące: nie da się go zapisać."
+		die "$1 zawiera znaki sterujące: nie da się go zapisać." \
+			"$1 contains control characters: it cannot be saved."
 	fi
 }
 
@@ -286,7 +308,8 @@ normalize_path() {
 # Pass-through for dependency strings in pyproject.toml ([project] dependencies).
 project_dependencies() {
 	local pyproject="$PROJECT_DIR/pyproject.toml" line text="" inside=0
-	[[ -f $pyproject ]] || die "Nie znaleziono $pyproject (skrypt musi leżeć w folderze projektu)."
+	[[ -f $pyproject ]] || die "Nie znaleziono $pyproject (skrypt musi leżeć w folderze projektu)." \
+		"$pyproject not found (the script must stay in the project folder)."
 	while IFS= read -r line || [[ -n $line ]]; do
 		if ((inside)); then
 			text+="$line"$'\n'
@@ -298,7 +321,8 @@ project_dependencies() {
 		fi
 	done <"$pyproject"
 	toml_parse_strings "$text"
-	((${#toml_values[@]})) || die "Brak listy dependencies w $pyproject."
+	((${#toml_values[@]})) || die "Brak listy dependencies w $pyproject." \
+		"No dependencies list in $pyproject."
 	printf '%s\n' "${toml_values[@]}"
 }
 
@@ -336,10 +360,11 @@ check_packages() {
 	local -a missing=()
 	mapfile -t missing < <(missing_packages)
 	((${#missing[@]})) || return 0
-	printf '%sBrakuje pakietów:%s %s\n' "$C_ERR" "$C_OFF" "${missing[*]}" >&2
-	printf 'Zainstaluj je tym poleceniem (sprawdź je przed zatwierdzeniem):\n\n' >&2
+	printf '%s%s%s %s\n' "$C_ERR" "$(t "Brakuje pakietów:" "Missing packages:")" "$C_OFF" "${missing[*]}" >&2
+	printf '%s\n\n' "$(t "Zainstaluj je tym poleceniem (sprawdź je przed zatwierdzeniem):" \
+		"Install them with this command (check it before you confirm):")" >&2
 	printf '    sudo pacman -S --needed %s\n\n' "${missing[*]}" >&2
-	printf 'Potem uruchom ponownie: dlad install native\n' >&2
+	printf '%s\n' "$(t "Potem uruchom ponownie: dlad install native" "Then run again: dlad install native")" >&2
 	exit 1
 }
 
@@ -348,23 +373,27 @@ check_packages() {
 pip_install_deps() {
 	local -a deps=()
 	mapfile -t deps < <(project_dependencies)
-	info "Instaluję zależności Pythona (${#deps[@]} pakietów)…"
+	info "Instaluję zależności Pythona (${#deps[@]} pakietów)…" \
+		"Installing Python dependencies (${#deps[@]} packages)…"
 	if "$VENV_PY" -m pip install --upgrade --only-binary=:all: "${deps[@]}"; then
 		return 0
 	fi
-	warn "Nie wszystkie pakiety są dostępne jako gotowe paczki; próbuję ponownie, dopuszczając źródła tam, gdzie trzeba."
+	warn "Nie wszystkie pakiety są dostępne jako gotowe paczki; próbuję ponownie, dopuszczając źródła tam, gdzie trzeba." \
+		"Not all packages are available as ready-made wheels; trying again, allowing sources where needed."
 	"$VENV_PY" -m pip install --upgrade --prefer-binary "${deps[@]}" ||
-		die "Instalacja zależności Pythona nie powiodła się."
+		die "Instalacja zależności Pythona nie powiodła się." "Installing the Python dependencies failed."
 }
 
 create_venv() {
 	if [[ ! -x $VENV_PY ]]; then
-		info "Tworzę środowisko Pythona w $VENV_DIR…"
+		info "Tworzę środowisko Pythona w $VENV_DIR…" "Creating the Python environment in $VENV_DIR…"
 		mkdir -p -- "$DATA_DIR"
-		python3 -m venv -- "$VENV_DIR" || die "Nie udało się utworzyć środowiska Pythona."
+		python3 -m venv -- "$VENV_DIR" || die "Nie udało się utworzyć środowiska Pythona." \
+			"Could not create the Python environment."
 	fi
 	"$VENV_PY" -m pip install --upgrade --only-binary=:all: pip ||
-		warn "Nie udało się zaktualizować pip; używam obecnej wersji."
+		warn "Nie udało się zaktualizować pip; używam obecnej wersji." \
+			"Could not update pip; using the current version."
 }
 
 # ---------------------------------------------------------------- native: systemd unit
@@ -380,11 +409,12 @@ unit_quote() {
 
 render_unit() {
 	local template="$PROJECT_DIR/packaging/dlad.service" text workdir python
-	[[ -f $template ]] || die "Brak szablonu usługi: $template"
+	[[ -f $template ]] || die "Brak szablonu usługi: $template" "Service template missing: $template"
 	text=$(<"$template")
 	workdir=${PROJECT_DIR//%/%%}
 	python=$(unit_quote "$VENV_PY")
 	python=${python//\$/\$\$}
+	text=${text//@DESCRIPTION@/"$(t "pobieranie albumów z YouTube (interfejs webowy)" "album downloads from YouTube (web interface)")"}
 	text=${text//@PROJECT_DIR@/"$workdir"}
 	text=${text//@ENV_DATA@/"$(unit_quote "XDG_DATA_HOME=$DATA_HOME")"}
 	text=${text//@ENV_CONFIG@/"$(unit_quote "XDG_CONFIG_HOME=$CONFIG_HOME")"}
@@ -396,20 +426,22 @@ render_unit() {
 # Write the unit when it changed; reload systemd afterwards.
 install_unit() {
 	local new old=""
-	check_plain_text "Ścieżka projektu" "$PROJECT_DIR"
-	check_plain_text "Ścieżka danych" "$DATA_HOME"
-	check_plain_text "Ścieżka konfiguracji" "$CONFIG_HOME"
+	check_plain_text "$(t "Ścieżka projektu" "The project path")" "$PROJECT_DIR"
+	check_plain_text "$(t "Ścieżka danych" "The data path")" "$DATA_HOME"
+	check_plain_text "$(t "Ścieżka konfiguracji" "The configuration path")" "$CONFIG_HOME"
 	new=$(render_unit)
 	[[ -f $UNIT_FILE ]] && old=$(<"$UNIT_FILE")
 	if [[ $new != "$old" ]]; then
 		mkdir -p -- "$UNIT_DIR"
 		printf '%s\n' "$new" >"$UNIT_FILE"
-		user_systemctl daemon-reload || warn "systemctl --user daemon-reload nie powiodło się."
+		user_systemctl daemon-reload || warn "systemctl --user daemon-reload nie powiodło się." \
+			"systemctl --user daemon-reload failed."
 	fi
 }
 
 require_installed() {
-	[[ -f $UNIT_FILE ]] || die "dlad nie jest zainstalowany. Uruchom: dlad install native"
+	[[ -f $UNIT_FILE ]] || die "dlad nie jest zainstalowany. Uruchom: dlad install native" \
+		"dlad is not installed. Run: dlad install native"
 }
 
 restart_app() {
@@ -418,8 +450,10 @@ restart_app() {
 		return 0
 	fi
 	if service_active; then
-		info "Restartuję $SERVICE, żeby wczytać nową listę folderów…"
-		user_systemctl restart "$SERVICE" || die "Nie udało się zrestartować $SERVICE."
+		info "Restartuję $SERVICE, żeby wczytać nową listę folderów…" \
+			"Restarting $SERVICE to load the new list of folders…"
+		user_systemctl restart "$SERVICE" || die "Nie udało się zrestartować $SERVICE." \
+			"Could not restart $SERVICE."
 	fi
 }
 
@@ -429,7 +463,8 @@ link_command() {
 		ln -sfn -- "$PROJECT_DIR/dlad" "$BIN_LINK"
 		case ":$PATH:" in
 		*":${BIN_LINK%/*}:"*) ;;
-		*) info "Dodaj ${BIN_LINK%/*} do PATH, żeby wpisywać po prostu: dlad" ;;
+		*) info "Dodaj ${BIN_LINK%/*} do PATH, żeby wpisywać po prostu: dlad" \
+			"Add ${BIN_LINK%/*} to PATH to be able to type just: dlad" ;;
 		esac
 	fi
 }
@@ -506,11 +541,13 @@ engine_detect() {
 	elif has podman; then
 		engine=podman
 	else
-		die "Nie znaleziono Dockera ani Podmana. Zainstaluj jeden z nich (np. sudo pacman -S --needed podman podman-compose) albo użyj: dlad install native"
+		die "Nie znaleziono Dockera ani Podmana. Zainstaluj jeden z nich (np. sudo pacman -S --needed podman podman-compose) albo użyj: dlad install native" \
+			"Neither Docker nor Podman was found. Install one of them (e.g. sudo pacman -S --needed podman podman-compose) or use: dlad install native"
 	fi
 	case $engine in
-	docker | podman) has "$engine" || die "Nie znaleziono polecenia $engine." ;;
-	*) die "Nieznany silnik kontenerów: $engine (dozwolone: docker, podman)." ;;
+	docker | podman) has "$engine" || die "Nie znaleziono polecenia $engine." "Command $engine not found." ;;
+	*) die "Nieznany silnik kontenerów: $engine (dozwolone: docker, podman)." \
+		"Unknown container engine: $engine (allowed: docker, podman)." ;;
 	esac
 }
 
@@ -519,12 +556,15 @@ engine_detect() {
 engine_ids() {
 	local out
 	if ((EUID == 0)); then
-		[[ $engine == podman ]] && die "Podman uruchamiany przez sudo (jako root) nie jest obsługiwany. Uruchom dlad jako zwykły użytkownik."
-		die "Nie uruchamiaj dlad przez sudo. Uruchom go jako zwykły użytkownik (w grupie docker albo z Dockerem bez roota)."
+		[[ $engine == podman ]] && die "Podman uruchamiany przez sudo (jako root) nie jest obsługiwany. Uruchom dlad jako zwykły użytkownik." \
+			"Podman run with sudo (as root) is not supported. Run dlad as a regular user."
+		die "Nie uruchamiaj dlad przez sudo. Uruchom go jako zwykły użytkownik (w grupie docker albo z Dockerem bez roota)." \
+			"Do not run dlad with sudo. Run it as a regular user (in the docker group or with rootless Docker)."
 	fi
 	if [[ $engine == docker ]]; then
 		out=$(docker info --format '{{json .SecurityOptions}}' 2>/dev/null) ||
-			die "Docker nie odpowiada. Sprawdź, czy działa usługa docker.service i czy należysz do grupy docker (albo używasz Dockera bez roota)."
+			die "Docker nie odpowiada. Sprawdź, czy działa usługa docker.service i czy należysz do grupy docker (albo używasz Dockera bez roota)." \
+				"Docker is not responding. Check that docker.service is running and that you are in the docker group (or use rootless Docker)."
 		if [[ $out == *rootless* ]]; then
 			ctr_rootless=1 PUID=0 PGID=0
 		else
@@ -532,8 +572,10 @@ engine_ids() {
 		fi
 	else
 		out=$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null) ||
-			die "Podman nie odpowiada (podman info zakończone błędem)."
-		[[ $out == true ]] || die "Podman z uprawnieniami roota nie jest obsługiwany. Uruchom dlad jako zwykły użytkownik (Podman bez roota)."
+			die "Podman nie odpowiada (podman info zakończone błędem)." \
+				"Podman is not responding (podman info ended with an error)."
+		[[ $out == true ]] || die "Podman z uprawnieniami roota nie jest obsługiwany. Uruchom dlad jako zwykły użytkownik (Podman bez roota)." \
+			"Podman with root privileges is not supported. Run dlad as a regular user (rootless Podman)."
 		ctr_rootless=1 PUID=0 PGID=0
 	fi
 }
@@ -550,7 +592,8 @@ ctr_present_folders() {
 		if [[ -d $folder ]]; then
 			printf '%s\n' "$folder"
 		else
-			warn "Folder $folder nie istnieje (odłączony?); kontener go nie zobaczy."
+			warn "Folder $folder nie istnieje (odłączony?); kontener go nie zobaczy." \
+				"Folder $folder does not exist (unplugged?); the container will not see it."
 		fi
 	done
 }
@@ -570,7 +613,8 @@ render_override() {
 	restart=$(cfg_extra_get container_restart)
 	[[ $restart == always ]] || restart="no"
 	mapfile -t present < <(ctr_present_folders)
-	printf '# dlad: plik generowany przez skrypt dlad (folder add/remove, autostart). Nie edytuj.\n'
+	printf '# dlad: %s\n' "$(t "plik generowany przez skrypt dlad (folder add/remove, autostart). Nie edytuj." \
+		"file generated by the dlad script (folder add/remove, autostart). Do not edit.")"
 	printf 'services:\n'
 	printf '  dlad:\n'
 	printf '    restart: "%s"\n' "$restart"
@@ -615,12 +659,14 @@ ctr_running() {
 # Bind mount sources must exist, or the engine creates them owned by root.
 ctr_prepare_dirs() {
 	mkdir -p -- "$DATA_DIR" "$CONFIG_DIR"
-	[[ -d $cfg_library ]] || die "Folder biblioteki nie istnieje: $cfg_library"
+	[[ -d $cfg_library ]] || die "Folder biblioteki nie istnieje: $cfg_library" \
+		"The library folder does not exist: $cfg_library"
 }
 
 ctr_require() {
 	require_config
-	[[ -f $OVERRIDE_FILE ]] || die "dlad nie jest zainstalowany w kontenerze. Uruchom: dlad install container"
+	[[ -f $OVERRIDE_FILE ]] || die "dlad nie jest zainstalowany w kontenerze. Uruchom: dlad install container" \
+		"dlad is not installed in a container. Run: dlad install container"
 	ctr_setup
 }
 
@@ -628,49 +674,57 @@ ctr_restart() {
 	ctr_setup
 	write_override
 	if ctr_running; then
-		info "Uruchamiam kontener ponownie, żeby wczytać nową listę folderów…"
-		compose up -d --force-recreate || die "Nie udało się uruchomić kontenera ponownie."
+		info "Uruchamiam kontener ponownie, żeby wczytać nową listę folderów…" \
+			"Restarting the container to load the new list of folders…"
+		compose up -d --force-recreate || die "Nie udało się uruchomić kontenera ponownie." \
+			"Could not restart the container."
 	fi
 }
 
 ctr_stop_native() {
 	[[ -f $UNIT_FILE ]] || return 0
-	info "Wyłączam usługę trybu natywnego ($SERVICE), żeby nie zajmowała portu…"
-	user_systemctl disable --now "$SERVICE" >/dev/null 2>&1 || warn "Nie udało się wyłączyć $SERVICE."
+	info "Wyłączam usługę trybu natywnego ($SERVICE), żeby nie zajmowała portu…" \
+		"Turning off the native mode service ($SERVICE) so that it does not take the port…"
+	user_systemctl disable --now "$SERVICE" >/dev/null 2>&1 || warn "Nie udało się wyłączyć $SERVICE." \
+		"Could not turn off $SERVICE."
 }
 
 ctr_install() {
 	ctr_setup
 	"$engine" compose version >/dev/null 2>&1 ||
-		die "Brak polecenia \"$engine compose\". Zainstaluj docker-compose albo podman-compose."
+		die "Brak polecenia \"$engine compose\". Zainstaluj docker-compose albo podman-compose." \
+			"The \"$engine compose\" command is missing. Install docker-compose or podman-compose."
 	config_load
 	ask_install_settings
 	cfg_mode="container"
 	cfg_extra_set container_engine "$engine"
 	config_save
-	info "Zapisano konfigurację: $CONFIG_FILE (silnik: $engine$( ((ctr_rootless)) && printf ', bez roota'))"
+	info "Zapisano konfigurację: $CONFIG_FILE (silnik: $engine$( ((ctr_rootless)) && printf ', bez roota'))" \
+		"Configuration saved: $CONFIG_FILE (engine: $engine$( ((ctr_rootless)) && printf ', rootless'))"
 	ctr_prepare_dirs
 	write_override
 	ctr_stop_native
-	info "Buduję obraz kontenera (to potrwa kilka minut)…"
-	compose build || die "Budowanie obrazu nie powiodło się."
+	info "Buduję obraz kontenera (to potrwa kilka minut)…" \
+		"Building the container image (this will take a few minutes)…"
+	compose build || die "Budowanie obrazu nie powiodło się." "Building the image failed."
 	link_command
-	printf '\n%sGotowe.%s Uruchom aplikację: dlad up\n' "$C_OK" "$C_OFF"
-	info "Start razem z sesją: dlad autostart on"
+	printf '\n%s%s%s %s\n' "$C_OK" "$(t "Gotowe." "Done.")" "$C_OFF" "$(t "Uruchom aplikację: dlad up" "Start the app: dlad up")"
+	info "Start razem z sesją: dlad autostart on" "Start with your session: dlad autostart on"
 }
 
 ctr_up() {
 	ctr_require
 	ctr_prepare_dirs
 	write_override
-	compose up -d || die "Nie udało się uruchomić kontenera. Zobacz: dlad logs"
+	compose up -d || die "Nie udało się uruchomić kontenera. Zobacz: dlad logs" \
+		"Could not start the container. See: dlad logs"
 	open_app
 }
 
 ctr_down() {
 	ctr_require
-	compose down || die "Nie udało się zatrzymać kontenera."
-	info "dlad zatrzymany."
+	compose down || die "Nie udało się zatrzymać kontenera." "Could not stop the container."
+	info "dlad zatrzymany." "dlad stopped."
 }
 
 ctr_logs() {
@@ -686,17 +740,18 @@ ctr_update() {
 	ctr_require
 	ctr_prepare_dirs
 	write_override
-	info "Przebudowuję obraz z najnowszym yt-dlp…"
-	compose build --no-cache || die "Budowanie obrazu nie powiodło się."
+	info "Przebudowuję obraz z najnowszym yt-dlp…" "Rebuilding the image with the latest yt-dlp…"
+	compose build --no-cache || die "Budowanie obrazu nie powiodło się." "Building the image failed."
 	if ctr_running; then
-		compose up -d --force-recreate || die "Nie udało się uruchomić kontenera z nowym obrazem."
+		compose up -d --force-recreate || die "Nie udało się uruchomić kontenera z nowym obrazem." \
+			"Could not start the container with the new image."
 		# == T24: keep the pinned plugin while PO tokens are on ==
 		if [[ -f $POT_FLAG ]]; then
 			pot_load_pins
 			pot_plugin_install "$engine" exec "$CONTAINER_NAME" python
 		fi
 	fi
-	printf '%sZaktualizowano.%s\n' "$C_OK" "$C_OFF"
+	printf '%s%s%s\n' "$C_OK" "$(t "Zaktualizowano." "Updated.")" "$C_OFF"
 }
 
 # Run a command in the running container, or in a throwaway one from the image.
@@ -710,18 +765,20 @@ ctr_exec() {
 
 ctr_doctor() {
 	local failures=0 v name folder
-	info "dlad doctor (tryb: container)"
+	info "dlad doctor (tryb: container)" "dlad doctor (mode: container)"
 	engine_detect
 	engine_ids
 	if ((ctr_rootless)); then
-		status_ok "$engine bez roota (PUID=0: root w kontenerze to Twój użytkownik)"
+		status_ok "$engine bez roota (PUID=0: root w kontenerze to Twój użytkownik)" \
+			"$engine rootless (PUID=0: root in the container is your user)"
 	else
-		status_ok "$engine z rootem (PUID=$PUID, PGID=$PGID)"
+		status_ok "$engine z rootem (PUID=$PUID, PGID=$PGID)" "$engine with root (PUID=$PUID, PGID=$PGID)"
 	fi
 	if "$engine" compose version >/dev/null 2>&1; then
 		status_ok "$engine compose"
 	else
-		status_bad "$engine compose: brak (zainstaluj docker-compose albo podman-compose)"
+		status_bad "$engine compose: brak (zainstaluj docker-compose albo podman-compose)" \
+			"$engine compose: missing (install docker-compose or podman-compose)"
 		((failures += 1))
 	fi
 
@@ -730,7 +787,7 @@ ctr_doctor() {
 			if v=$(ctr_exec python -c 'import importlib.metadata as m, sys; print(m.version(sys.argv[1]))' "$name" 2>/dev/null) && [[ -n $v ]]; then
 				status_ok "$name $v"
 			else
-				status_bad "$name: brak w obrazie (uruchom: dlad update)"
+				status_bad "$name: brak w obrazie (uruchom: dlad update)" "$name: missing in the image (run: dlad update)"
 				((failures += 1))
 			fi
 		done
@@ -738,44 +795,47 @@ ctr_doctor() {
 		if [[ -n $v ]]; then
 			status_ok "ffmpeg $v"
 		else
-			status_bad "ffmpeg: brak w obrazie (uruchom: dlad update)"
+			status_bad "ffmpeg: brak w obrazie (uruchom: dlad update)" "ffmpeg: missing in the image (run: dlad update)"
 			((failures += 1))
 		fi
 		v=$(extract_version "$(ctr_exec deno --version 2>/dev/null | { IFS= read -r l || true; printf '%s' "${l-}"; })")
 		if [[ -n $v ]] && version_ge "$v" "$MIN_DENO"; then
 			status_ok "Deno $v"
 		else
-			status_bad "Deno ${v:-(brak)}: wymagane co najmniej $MIN_DENO (uruchom: dlad update)"
+			status_bad "Deno ${v:-(brak)}: wymagane co najmniej $MIN_DENO (uruchom: dlad update)" \
+				"Deno ${v:-(missing)}: at least $MIN_DENO required (run: dlad update)"
 			((failures += 1))
 		fi
 	else
-		status_bad "obraz $IMAGE_NAME: brak (uruchom: dlad install container)"
+		status_bad "obraz $IMAGE_NAME: brak (uruchom: dlad install container)" \
+			"image $IMAGE_NAME: missing (run: dlad install container)"
 		((failures += 1))
 	fi
 
 	for folder in "$DATA_DIR" "$cfg_library" "${cfg_folders[@]}"; do
 		if [[ -d $folder && -w $folder ]]; then
-			status_ok "zapis: $folder"
+			status_ok "zapis: $folder" "writable: $folder"
 		elif [[ -d $folder ]]; then
-			status_bad "zapis: $folder (brak prawa zapisu)"
+			status_bad "zapis: $folder (brak prawa zapisu)" "not writable: $folder (no write permission)"
 			((failures += 1))
 		else
-			status_bad "zapis: $folder (folder nie istnieje)"
+			status_bad "zapis: $folder (folder nie istnieje)" "not writable: $folder (the folder does not exist)"
 			((failures += 1))
 		fi
 	done
 
 	if ctr_running; then
-		info "  kontener $CONTAINER_NAME: działa (http://127.0.0.1:$cfg_port/)"
+		info "  kontener $CONTAINER_NAME: działa (http://127.0.0.1:$cfg_port/)" \
+			"  container $CONTAINER_NAME: running (http://127.0.0.1:$cfg_port/)"
 	else
-		info "  kontener $CONTAINER_NAME: zatrzymany (dlad up)"
+		info "  kontener $CONTAINER_NAME: zatrzymany (dlad up)" "  container $CONTAINER_NAME: stopped (dlad up)"
 	fi
 
 	if ((failures)); then
-		printf '%sProblemy: %d%s\n' "$C_ERR" "$failures" "$C_OFF"
+		printf '%s%s %d%s\n' "$C_ERR" "$(t "Problemy:" "Problems:")" "$failures" "$C_OFF"
 		return 1
 	fi
-	printf '%sWszystko w porządku.%s\n' "$C_OK" "$C_OFF"
+	printf '%s%s%s\n' "$C_OK" "$(t "Wszystko w porządku." "Everything is fine.")" "$C_OFF"
 }
 
 # Docker restarts "always" containers when its daemon starts, so the daemon
@@ -783,11 +843,13 @@ ctr_doctor() {
 ctr_check_docker_service() {
 	if ((ctr_rootless)); then
 		user_systemctl is-enabled --quiet docker.service 2>/dev/null && return 0
-		warn "Usługa docker.service (Docker bez roota) nie startuje sama. Włącz ją poleceniem:"
+		warn "Usługa docker.service (Docker bez roota) nie startuje sama. Włącz ją poleceniem:" \
+			"The docker.service service (rootless Docker) does not start by itself. Turn it on with the command:"
 		printf '\n    systemctl --user enable docker.service\n\n' >&2
 	else
 		systemctl is-enabled --quiet docker.service 2>/dev/null && return 0
-		warn "Usługa docker.service nie startuje razem z systemem. Włącz ją poleceniem:"
+		warn "Usługa docker.service nie startuje razem z systemem. Włącz ją poleceniem:" \
+			"The docker.service service does not start with the system. Turn it on with the command:"
 		printf '\n    sudo systemctl enable --now docker.service\n\n' >&2
 	fi
 }
@@ -797,30 +859,33 @@ ctr_autostart() {
 	case ${1-} in
 	on) policy=always ;;
 	off) policy=no ;;
-	*) die "Użycie: dlad autostart on|off" ;;
+	*) die "Użycie: dlad autostart on|off" "Usage: dlad autostart on|off" ;;
 	esac
 	ctr_require
 	cfg_extra_set container_restart "$policy"
 	config_save
 	write_override
 	if ctr_running; then
-		compose up -d --force-recreate || die "Nie udało się uruchomić kontenera ponownie."
+		compose up -d --force-recreate || die "Nie udało się uruchomić kontenera ponownie." \
+			"Could not restart the container."
 	fi
 	if [[ $policy == no ]]; then
-		info "Autostart wyłączony."
+		info "Autostart wyłączony." "Autostart is off."
 		return 0
 	fi
 	if [[ $engine == docker ]]; then
 		ctr_check_docker_service
 	else
 		user_systemctl enable podman-restart.service ||
-			die "Nie udało się włączyć podman-restart.service."
+			die "Nie udało się włączyć podman-restart.service." "Could not turn on podman-restart.service."
 	fi
-	info "Autostart włączony: kontener wstaje razem z sesją użytkownika (jeśli przed wylogowaniem nie był zatrzymany przez dlad down)."
+	info "Autostart włączony: kontener wstaje razem z sesją użytkownika (jeśli przed wylogowaniem nie był zatrzymany przez dlad down)." \
+		"Autostart is on: the container starts with your session (unless it was stopped with dlad down before you logged out)."
 }
 
 ctr_uninstall() {
-	info "Usuwam kontener i obraz dlad (muzyka w bibliotece zostaje nietknięta)…"
+	info "Usuwam kontener i obraz dlad (muzyka w bibliotece zostaje nietknięta)…" \
+		"Removing the dlad container and image (the music in the library stays untouched)…"
 	# engine_detect exits on failure, so try it in a subshell first.
 	if (engine_detect) >/dev/null 2>&1; then
 		engine_detect
@@ -836,7 +901,7 @@ ctr_uninstall() {
 	if [[ -L $BIN_LINK && $(readlink -f -- "$BIN_LINK") == "$PROJECT_DIR/dlad" ]]; then
 		rm -f -- "$BIN_LINK"
 	fi
-	info "Usunięto kontener i obraz."
+	info "Usunięto kontener i obraz." "Container and image removed."
 }
 
 # ---------------------------------------------------------------- commands
@@ -844,17 +909,19 @@ ctr_uninstall() {
 # Library folder and MusicBrainz contact, asked by both install modes.
 ask_install_settings() {
 	local library contact
-	library=$(ask "Folder biblioteki muzyki [$cfg_library]: " "$cfg_library")
+	library=$(ask "Folder biblioteki muzyki [$cfg_library]: " "Music library folder [$cfg_library]: " "$cfg_library")
 	library=$(normalize_path "$library")
-	check_plain_text "Ścieżka" "$library"
+	check_plain_text "$(t "Ścieżka" "The path")" "$library"
 	if [[ ! -d $library ]]; then
-		mkdir -p -- "$library" || die "Nie udało się utworzyć folderu $library."
-		info "Utworzono folder $library."
+		mkdir -p -- "$library" || die "Nie udało się utworzyć folderu $library." \
+			"Could not create the folder $library."
+		info "Utworzono folder $library." "Created the folder $library."
 	fi
-	[[ -w $library ]] || die "Brak prawa zapisu w folderze $library."
+	[[ -w $library ]] || die "Brak prawa zapisu w folderze $library." \
+		"No write permission in the folder $library."
 
-	contact=$(ask "Adres e-mail do User-Agenta MusicBrainz (opcjonalny, Enter = pomiń) [${cfg_contact}]: " "$cfg_contact")
-	check_plain_text "Adres e-mail" "$contact"
+	contact=$(ask "Adres e-mail do User-Agenta MusicBrainz (opcjonalny, Enter = pomiń) [${cfg_contact}]: " "E-mail address for the MusicBrainz User-Agent (optional, Enter = skip) [${cfg_contact}]: " "$cfg_contact")
+	check_plain_text "$(t "Adres e-mail" "The e-mail address")" "$contact"
 	cfg_library=$library cfg_contact=$contact
 }
 
@@ -866,7 +933,7 @@ cmd_install() {
 		ctr_install
 		return 0
 		;;
-	*) die "Użycie: dlad install native|container" ;;
+	*) die "Użycie: dlad install native|container" "Usage: dlad install native|container" ;;
 	esac
 
 	check_packages
@@ -875,15 +942,15 @@ cmd_install() {
 
 	cfg_mode="native"
 	config_save
-	info "Zapisano konfigurację: $CONFIG_FILE"
+	info "Zapisano konfigurację: $CONFIG_FILE" "Configuration saved: $CONFIG_FILE"
 
 	create_venv
 	pip_install_deps
 	install_unit
 	link_command
 
-	printf '\n%sGotowe.%s Uruchom aplikację: dlad up\n' "$C_OK" "$C_OFF"
-	info "Start razem z sesją: dlad autostart on"
+	printf '\n%s%s%s %s\n' "$C_OK" "$(t "Gotowe." "Done.")" "$C_OFF" "$(t "Uruchom aplikację: dlad up" "Start the app: dlad up")"
+	info "Start razem z sesją: dlad autostart on" "Start with your session: dlad autostart on"
 }
 
 wait_for_port() {
@@ -905,28 +972,31 @@ cmd_up() {
 	fi
 	require_installed
 	install_unit
-	user_systemctl start "$SERVICE" || die "Nie udało się uruchomić $SERVICE. Zobacz: dlad logs"
+	user_systemctl start "$SERVICE" || die "Nie udało się uruchomić $SERVICE. Zobacz: dlad logs" \
+		"Could not start $SERVICE. See: dlad logs"
 	open_app
 }
 
 open_app() {
 	local url="http://127.0.0.1:$cfg_port/"
 	if ! wait_for_port; then
-		warn "Aplikacja jeszcze nie odpowiada pod $url. Zobacz: dlad logs"
+		warn "Aplikacja jeszcze nie odpowiada pod $url. Zobacz: dlad logs" \
+			"The app is not responding yet at $url. See: dlad logs"
 	fi
-	info "dlad działa: $url"
+	info "dlad działa: $url" "dlad is running: $url"
 	if has xdg-open; then
-		xdg-open "$url" >/dev/null 2>&1 || warn "Nie udało się otworzyć przeglądarki; otwórz $url ręcznie."
+		xdg-open "$url" >/dev/null 2>&1 || warn "Nie udało się otworzyć przeglądarki; otwórz $url ręcznie." \
+			"Could not open the browser; open $url yourself."
 	else
-		info "Otwórz w przeglądarce: $url"
+		info "Otwórz w przeglądarce: $url" "Open in the browser: $url"
 	fi
 }
 
 cmd_down() {
 	require_config
 	if [[ $cfg_mode == container ]]; then ctr_down; return 0; fi
-	user_systemctl stop "$SERVICE" || die "Nie udało się zatrzymać $SERVICE."
-	info "dlad zatrzymany."
+	user_systemctl stop "$SERVICE" || die "Nie udało się zatrzymać $SERVICE." "Could not stop $SERVICE."
+	info "dlad zatrzymany." "dlad stopped."
 }
 
 cmd_logs() {
@@ -949,9 +1019,10 @@ cmd_update() {
 	install_unit
 	pot_sync_native
 	if service_active; then
-		user_systemctl restart "$SERVICE" || die "Nie udało się zrestartować $SERVICE."
+		user_systemctl restart "$SERVICE" || die "Nie udało się zrestartować $SERVICE." \
+			"Could not restart $SERVICE."
 	fi
-	printf '%sZaktualizowano.%s\n' "$C_OK" "$C_OFF"
+	printf '%s%s%s\n' "$C_OK" "$(t "Zaktualizowano." "Updated.")" "$C_OFF"
 }
 
 # Version of an installed Python distribution inside the venv.
@@ -963,9 +1034,10 @@ cmd_doctor() {
 	config_load
 	local failures=0 v name folder
 	if [[ $cfg_mode == container ]]; then ctr_doctor; return; fi
-	info "dlad doctor (tryb: $cfg_mode)"
+	info "dlad doctor (tryb: $cfg_mode)" "dlad doctor (mode: $cfg_mode)"
 	config_exists || {
-		status_bad "konfiguracja: brak $CONFIG_FILE (uruchom: dlad install native)"
+		status_bad "konfiguracja: brak $CONFIG_FILE (uruchom: dlad install native)" \
+			"configuration: $CONFIG_FILE is missing (run: dlad install native)"
 		((failures += 1))
 	}
 
@@ -974,20 +1046,22 @@ cmd_doctor() {
 			if v=$(venv_version "$name") && [[ -n $v ]]; then
 				status_ok "$name $v"
 			else
-				status_bad "$name: nie zainstalowano (uruchom: dlad update)"
+				status_bad "$name: nie zainstalowano (uruchom: dlad update)" "$name: not installed (run: dlad update)"
 				((failures += 1))
 			fi
 		done
 	else
-		status_bad "środowisko Pythona: brak $VENV_DIR (uruchom: dlad install native)"
+		status_bad "środowisko Pythona: brak $VENV_DIR (uruchom: dlad install native)" \
+			"Python environment: $VENV_DIR is missing (run: dlad install native)"
 		((failures += 1))
 	fi
 
 	if has ffmpeg; then
 		v=$(extract_version "$(ffmpeg -version 2>/dev/null | { IFS= read -r l || true; printf '%s' "${l-}"; })")
-		status_ok "ffmpeg ${v:-(nieznana wersja)}"
+		status_ok "ffmpeg ${v:-(nieznana wersja)}" "ffmpeg ${v:-(unknown version)}"
 	else
-		status_bad "ffmpeg: nie znaleziono (sudo pacman -S --needed ffmpeg)"
+		status_bad "ffmpeg: nie znaleziono (sudo pacman -S --needed ffmpeg)" \
+			"ffmpeg: not found (sudo pacman -S --needed ffmpeg)"
 		((failures += 1))
 	fi
 
@@ -996,39 +1070,42 @@ cmd_doctor() {
 		if [[ -n $v ]] && version_ge "$v" "$MIN_DENO"; then
 			status_ok "Deno $v"
 		else
-			status_bad "Deno ${v:-(nieznana wersja)}: wymagane co najmniej $MIN_DENO (sudo pacman -S --needed deno)"
+			status_bad "Deno ${v:-(nieznana wersja)}: wymagane co najmniej $MIN_DENO (sudo pacman -S --needed deno)" \
+				"Deno ${v:-(unknown version)}: at least $MIN_DENO required (sudo pacman -S --needed deno)"
 			((failures += 1))
 		fi
 	else
-		status_bad "Deno: nie znaleziono (sudo pacman -S --needed deno)"
+		status_bad "Deno: nie znaleziono (sudo pacman -S --needed deno)" \
+			"Deno: not found (sudo pacman -S --needed deno)"
 		((failures += 1))
 	fi
 
 	for folder in "$DATA_DIR" "$cfg_library" "${cfg_folders[@]}"; do
 		if [[ -d $folder && -w $folder ]]; then
-			status_ok "zapis: $folder"
+			status_ok "zapis: $folder" "writable: $folder"
 		elif [[ -d $folder ]]; then
-			status_bad "zapis: $folder (brak prawa zapisu)"
+			status_bad "zapis: $folder (brak prawa zapisu)" "not writable: $folder (no write permission)"
 			((failures += 1))
 		else
-			status_bad "zapis: $folder (folder nie istnieje)"
+			status_bad "zapis: $folder (folder nie istnieje)" "not writable: $folder (the folder does not exist)"
 			((failures += 1))
 		fi
 	done
 
 	if [[ -f $UNIT_FILE ]]; then
 		if service_active; then
-			info "  usługa $SERVICE: działa (http://127.0.0.1:$cfg_port/)"
+			info "  usługa $SERVICE: działa (http://127.0.0.1:$cfg_port/)" \
+				"  service $SERVICE: running (http://127.0.0.1:$cfg_port/)"
 		else
-			info "  usługa $SERVICE: zatrzymana (dlad up)"
+			info "  usługa $SERVICE: zatrzymana (dlad up)" "  service $SERVICE: stopped (dlad up)"
 		fi
 	fi
 
 	if ((failures)); then
-		printf '%sProblemy: %d%s\n' "$C_ERR" "$failures" "$C_OFF"
+		printf '%s%s %d%s\n' "$C_ERR" "$(t "Problemy:" "Problems:")" "$failures" "$C_OFF"
 		return 1
 	fi
-	printf '%sWszystko w porządku.%s\n' "$C_OK" "$C_OFF"
+	printf '%s%s%s\n' "$C_OK" "$(t "Wszystko w porządku." "Everything is fine.")" "$C_OFF"
 }
 
 cmd_folder() {
@@ -1037,38 +1114,41 @@ cmd_folder() {
 	case $action in
 	list)
 		require_config
-		info "Biblioteka: $cfg_library"
+		info "Biblioteka: $cfg_library" "Library: $cfg_library"
 		for existing in "${cfg_folders[@]}"; do
-			info "Folder:     $existing"
+			info "Folder:     $existing" "Folder:  $existing"
 		done
 		return 0
 		;;
-	add | remove) [[ -n $raw ]] || die "Użycie: dlad folder $action <ścieżka>" ;;
-	*) die "Użycie: dlad folder add|remove|list" ;;
+	add | remove) [[ -n $raw ]] || die "Użycie: dlad folder $action <ścieżka>" \
+		"Usage: dlad folder $action <path>" ;;
+	*) die "Użycie: dlad folder add|remove|list" "Usage: dlad folder add|remove|list" ;;
 	esac
 
 	require_config
 	path=$(normalize_path "$raw")
-	check_plain_text "Ścieżka" "$path"
+	check_plain_text "$(t "Ścieżka" "The path")" "$path"
 
 	if [[ $action == add ]]; then
-		[[ -e $path ]] || die "Folder nie istnieje: $path"
-		[[ -d $path ]] || die "To nie jest folder: $path"
-		[[ -w $path && -x $path ]] || die "Brak prawa zapisu w folderze: $path"
+		[[ -e $path ]] || die "Folder nie istnieje: $path" "The folder does not exist: $path"
+		[[ -d $path ]] || die "To nie jest folder: $path" "This is not a folder: $path"
+		[[ -w $path && -x $path ]] || die "Brak prawa zapisu w folderze: $path" \
+			"No write permission in the folder: $path"
 		path=$(realpath -e -- "$path")
 		if [[ $path == "$cfg_library" ]]; then
-			info "To folder biblioteki; aplikacja już może w nim zapisywać."
+			info "To folder biblioteki; aplikacja już może w nim zapisywać." \
+				"This is the library folder; the app can already write to it."
 			return 0
 		fi
 		for existing in "${cfg_folders[@]}"; do
 			if [[ $existing == "$path" ]]; then
-				info "Folder już jest na liście: $path"
+				info "Folder już jest na liście: $path" "The folder is already on the list: $path"
 				return 0
 			fi
 		done
 		cfg_folders+=("$path")
 		config_save
-		info "Dodano folder: $path"
+		info "Dodano folder: $path" "Folder added: $path"
 	else
 		local found=0
 		for existing in "${cfg_folders[@]}"; do
@@ -1079,12 +1159,14 @@ cmd_folder() {
 			fi
 		done
 		if ((!found)); then
-			[[ $path == "$cfg_library" ]] && die "Folderu biblioteki nie da się usunąć z listy (zmień go przez dlad install native)."
-			die "Folderu nie ma na liście: $path"
+			[[ $path == "$cfg_library" ]] && die "Folderu biblioteki nie da się usunąć z listy (zmień go przez dlad install native)." \
+				"The library folder cannot be removed from the list (change it with dlad install native)."
+			die "Folderu nie ma na liście: $path" "The folder is not on the list: $path"
 		fi
 		cfg_folders=("${kept[@]}")
 		config_save
-		info "Usunięto folder z listy: $path (pliki zostają na dysku)"
+		info "Usunięto folder z listy: $path (pliki zostają na dysku)" \
+			"Folder removed from the list: $path (the files stay on the disk)"
 	fi
 	restart_app
 }
@@ -1095,14 +1177,17 @@ cmd_autostart() {
 	require_installed
 	case ${1-} in
 	on)
-		user_systemctl enable "$SERVICE" || die "Nie udało się włączyć autostartu."
-		info "Autostart włączony: dlad startuje razem z sesją użytkownika."
+		user_systemctl enable "$SERVICE" || die "Nie udało się włączyć autostartu." \
+			"Could not turn on autostart."
+		info "Autostart włączony: dlad startuje razem z sesją użytkownika." \
+			"Autostart is on: dlad starts with your session."
 		;;
 	off)
-		user_systemctl disable "$SERVICE" || die "Nie udało się wyłączyć autostartu."
-		info "Autostart wyłączony."
+		user_systemctl disable "$SERVICE" || die "Nie udało się wyłączyć autostartu." \
+			"Could not turn off autostart."
+		info "Autostart wyłączony." "Autostart is off."
 		;;
-	*) die "Użycie: dlad autostart on|off" ;;
+	*) die "Użycie: dlad autostart on|off" "Usage: dlad autostart on|off" ;;
 	esac
 }
 
@@ -1111,7 +1196,8 @@ cmd_uninstall() {
 	if [[ $cfg_mode == container ]]; then
 		ctr_uninstall
 	else
-		info "Usuwam aplikację dlad (muzyka w bibliotece zostaje nietknięta)…"
+		info "Usuwam aplikację dlad (muzyka w bibliotece zostaje nietknięta)…" \
+			"Removing the dlad app (the music in the library stays untouched)…"
 		if [[ -f $POT_UNIT_FILE ]]; then
 			user_systemctl disable --now "$POT_SERVICE" >/dev/null 2>&1 || true
 			rm -f -- "$POT_UNIT_FILE"
@@ -1125,18 +1211,22 @@ cmd_uninstall() {
 		if [[ -L $BIN_LINK && $(readlink -f -- "$BIN_LINK") == "$PROJECT_DIR/dlad" ]]; then
 			rm -f -- "$BIN_LINK"
 		fi
-		info "Usunięto usługę i środowisko Pythona."
+		info "Usunięto usługę i środowisko Pythona." "Service and Python environment removed."
 	fi
 
 	rm -f -- "$POT_FLAG"
-	if confirm "Usunąć też dane aplikacji (historia, logi, cookies: $DATA_DIR) i konfigurację ($CONFIG_DIR)?"; then
-		[[ $DATA_DIR == */dlad && $CONFIG_DIR == */dlad ]] || die "Nieoczekiwana ścieżka danych; niczego nie usuwam."
+	if confirm "Usunąć też dane aplikacji (historia, logi, cookies: $DATA_DIR) i konfigurację ($CONFIG_DIR)?" \
+		"Also delete the app data (history, logs, cookies: $DATA_DIR) and the configuration ($CONFIG_DIR)?"; then
+		[[ $DATA_DIR == */dlad && $CONFIG_DIR == */dlad ]] || die "Nieoczekiwana ścieżka danych; niczego nie usuwam." \
+			"Unexpected data path; nothing was deleted."
 		rm -rf -- "$DATA_DIR" "$CONFIG_DIR"
-		info "Usunięto dane i konfigurację."
+		info "Usunięto dane i konfigurację." "Data and configuration deleted."
 	else
-		info "Dane zostały: $DATA_DIR, konfiguracja: $CONFIG_DIR"
+		info "Dane zostały: $DATA_DIR, konfiguracja: $CONFIG_DIR" \
+			"Data kept: $DATA_DIR, configuration: $CONFIG_DIR"
 	fi
-	info "Folder projektu ($PROJECT_DIR) możesz usunąć ręcznie."
+	info "Folder projektu ($PROJECT_DIR) możesz usunąć ręcznie." \
+		"You can delete the project folder ($PROJECT_DIR) yourself."
 }
 
 # ---------------------------------------------------------------- PO tokens (T24)
@@ -1158,7 +1248,7 @@ pot_plugin="" pot_version="" pot_sha256="" pot_image="" pot_repo="" pot_commit="
 # Pins live in app/pot.py, so the app and this script cannot disagree.
 pot_load_pins() {
 	local file="$PROJECT_DIR/app/pot.py" line
-	[[ -f $file ]] || die "Brak pliku $file."
+	[[ -f $file ]] || die "Brak pliku $file." "File $file is missing."
 	while IFS= read -r line || [[ -n $line ]]; do
 		if [[ $line =~ ^(PLUGIN_NAME|PLUGIN_VERSION|PLUGIN_SHA256|SERVER_IMAGE|SERVER_REPO|SERVER_COMMIT)\ =\ \"([^\"]+)\"$ ]]; then
 			case ${BASH_REMATCH[1]} in
@@ -1174,7 +1264,7 @@ pot_load_pins() {
 		fi
 	done <"$file"
 	[[ -n $pot_plugin && -n $pot_version && -n $pot_sha256 && -n $pot_image && -n $pot_repo && -n $pot_commit && -n $pot_port ]] ||
-		die "Niepełne ustawienia wtyczki w $file."
+		die "Niepełne ustawienia wtyczki w $file." "Incomplete plugin settings in $file."
 }
 
 pot_install_dir() { printf '%s' "$POT_DIR/plugin/$pot_plugin"; }
@@ -1200,15 +1290,16 @@ pot_plugin_install() {
 	mkdir -p -- "$POT_DIR"
 	staging=$(mktemp -d -- "$POT_DIR/.plugin.XXXXXX")
 	printf '%s==%s --hash=sha256:%s\n' "$pot_plugin" "$pot_version" "$pot_sha256" >"$staging/requirements.txt"
-	info "Instaluję wtyczkę $pot_plugin $pot_version…"
+	info "Instaluję wtyczkę $pot_plugin $pot_version…" "Installing the plugin $pot_plugin $pot_version…"
 	if ! "$@" -m pip install --disable-pip-version-check --no-input --only-binary=:all: \
 		--no-compile --no-deps --require-hashes --target "$staging/$pot_plugin" -r "$staging/requirements.txt"; then
 		rm -rf -- "$staging"
-		die "Instalacja wtyczki $pot_plugin nie powiodła się."
+		die "Instalacja wtyczki $pot_plugin nie powiodła się." "Installing the plugin $pot_plugin failed."
 	fi
 	if [[ ! -d $staging/$pot_plugin/${pot_plugin//-/_}-$pot_version.dist-info ]]; then
 		rm -rf -- "$staging"
-		die "Po instalacji brakuje plików wtyczki $pot_plugin $pot_version."
+		die "Po instalacji brakuje plików wtyczki $pot_plugin $pot_version." \
+			"Files of the plugin $pot_plugin $pot_version are missing after the installation."
 	fi
 	rm -rf -- "$POT_DIR/plugin"
 	mkdir -p -- "$POT_DIR/plugin"
@@ -1225,23 +1316,28 @@ pot_server_install() {
 	if [[ -f $src/.dlad-version && $(<"$src/.dlad-version") == "$pot_version" ]]; then
 		return 0
 	fi
-	has git || die "Brak programu git (sudo pacman -S --needed git)."
+	has git || die "Brak programu git (sudo pacman -S --needed git)." \
+		"git is missing (sudo pacman -S --needed git)."
 	mkdir -p -- "$POT_DIR"
 	tmp=$(mktemp -d -- "$POT_DIR/.server.XXXXXX")
-	info "Pobieram serwer tokenów $pot_version (git) i jego zależności (Deno)…"
+	info "Pobieram serwer tokenów $pot_version (git) i jego zależności (Deno)…" \
+		"Downloading the token server $pot_version (git) and its dependencies (Deno)…"
 	if ! git clone --quiet --depth 1 --single-branch --branch "$pot_version" \
 		-c advice.detachedHead=false -- "$pot_repo" "$tmp/src"; then
 		rm -rf -- "$tmp"
-		die "Nie udało się pobrać serwera tokenów z $pot_repo."
+		die "Nie udało się pobrać serwera tokenów z $pot_repo." \
+			"Could not download the token server from $pot_repo."
 	fi
 	head=$(git -C "$tmp/src" rev-parse HEAD 2>/dev/null || true)
 	if [[ $head != "$pot_commit" ]]; then
 		rm -rf -- "$tmp"
-		die "Wersja $pot_version serwera tokenów ma inny commit (${head:-brak}) niż oczekiwany ($pot_commit); niczego nie instaluję."
+		die "Wersja $pot_version serwera tokenów ma inny commit (${head:-brak}) niż oczekiwany ($pot_commit); niczego nie instaluję." \
+			"Version $pot_version of the token server has a different commit (${head:-none}) than expected ($pot_commit); nothing was installed."
 	fi
 	if ! (cd -- "$tmp/src/server" && DENO_DIR="$POT_DIR/deno" deno install --allow-scripts=npm:canvas --frozen); then
 		rm -rf -- "$tmp"
-		die "Instalacja zależności serwera tokenów (deno install) nie powiodła się."
+		die "Instalacja zależności serwera tokenów (deno install) nie powiodła się." \
+			"Installing the token server dependencies (deno install) failed."
 	fi
 	printf '%s\n' "$pot_version" >"$tmp/src/.dlad-version"
 	rm -rf -- "$src"
@@ -1251,11 +1347,13 @@ pot_server_install() {
 
 render_pot_unit() {
 	local template="$PROJECT_DIR/packaging/$POT_SERVICE" text server deno modules
-	[[ -f $template ]] || die "Brak szablonu usługi: $template"
+	[[ -f $template ]] || die "Brak szablonu usługi: $template" "Service template missing: $template"
 	text=$(<"$template")
 	server="$(pot_server_dir)/server"
 	modules="$server/node_modules"
-	deno=$(command -v deno) || die "Nie znaleziono Deno (sudo pacman -S --needed deno)."
+	deno=$(command -v deno) || die "Nie znaleziono Deno (sudo pacman -S --needed deno)." \
+		"Deno not found (sudo pacman -S --needed deno)."
+	text=${text//@DESCRIPTION@/"$(t "serwer tokenów PO" "PO token server")"}
 	text=${text//@SERVER_DIR@/"${server//%/%%}"}
 	text=${text//@ENV_DENO_DIR@/"$(unit_quote "DENO_DIR=$POT_DIR/deno")"}
 	text=${text//@DENO@/"$(exec_arg "$deno")"}
@@ -1280,30 +1378,36 @@ pot_write_flag() {
 
 pot_on_native() {
 	require_installed
-	has deno || die "Nie znaleziono Deno (sudo pacman -S --needed deno)."
-	check_plain_text "Ścieżka danych" "$DATA_HOME"
+	has deno || die "Nie znaleziono Deno (sudo pacman -S --needed deno)." \
+		"Deno not found (sudo pacman -S --needed deno)."
+	check_plain_text "$(t "Ścieżka danych" "The data path")" "$DATA_HOME"
 	pot_plugin_install "$VENV_PY"
 	pot_server_install
 	mkdir -p -- "$UNIT_DIR"
 	render_pot_unit >"$POT_UNIT_FILE"
-	user_systemctl daemon-reload || warn "systemctl --user daemon-reload nie powiodło się."
-	user_systemctl enable "$POT_SERVICE" >/dev/null 2>&1 || die "Nie udało się włączyć $POT_SERVICE."
+	user_systemctl daemon-reload || warn "systemctl --user daemon-reload nie powiodło się." \
+		"systemctl --user daemon-reload failed."
+	user_systemctl enable "$POT_SERVICE" >/dev/null 2>&1 || die "Nie udało się włączyć $POT_SERVICE." \
+		"Could not turn on $POT_SERVICE."
 	if service_active; then
-		user_systemctl restart "$POT_SERVICE" || die "Nie udało się uruchomić $POT_SERVICE. Zobacz: journalctl --user -u $POT_SERVICE"
+		user_systemctl restart "$POT_SERVICE" || die "Nie udało się uruchomić $POT_SERVICE. Zobacz: journalctl --user -u $POT_SERVICE" \
+			"Could not start $POT_SERVICE. See: journalctl --user -u $POT_SERVICE"
 	fi
 	pot_write_flag "http://127.0.0.1:$pot_port"
 }
 
 pot_on_container() {
 	ctr_require
-	ctr_running || die "Kontener dlad nie działa. Uruchom najpierw: dlad up"
+	ctr_running || die "Kontener dlad nie działa. Uruchom najpierw: dlad up" \
+		"The dlad container is not running. First run: dlad up"
 	pot_plugin_install "$engine" exec "$CONTAINER_NAME" python
 	pot_write_flag "http://pot:$pot_port"
 	write_override
 	if ! compose up -d pot; then
 		rm -f -- "$POT_FLAG"
 		write_override
-		die "Nie udało się uruchomić serwera tokenów (obraz $pot_image)."
+		die "Nie udało się uruchomić serwera tokenów (obraz $pot_image)." \
+			"Could not start the token server (image $pot_image)."
 	fi
 }
 
@@ -1317,27 +1421,36 @@ pot_off() {
 		[[ -f $OVERRIDE_FILE ]] && write_override
 	else
 		if [[ -f $POT_UNIT_FILE ]]; then
-			user_systemctl disable --now "$POT_SERVICE" >/dev/null 2>&1 || warn "Nie udało się zatrzymać $POT_SERVICE."
+			user_systemctl disable --now "$POT_SERVICE" >/dev/null 2>&1 || warn "Nie udało się zatrzymać $POT_SERVICE." \
+				"Could not stop $POT_SERVICE."
 		fi
 		rm -f -- "$POT_FLAG"
 	fi
 }
 
-# "działa" / "zatrzymany" / "" (not installed).
+pot_state_label() {
+	case $1 in
+	running) t "działa" "running" ;;
+	stopped) t "zatrzymany" "stopped" ;;
+	*) t "nie zainstalowany" "not installed" ;;
+	esac
+}
+
+# "running" / "stopped" / "" (not installed).
 pot_server_state() {
 	if [[ $cfg_mode == container ]]; then
 		(engine_detect) >/dev/null 2>&1 || return 0
 		engine_detect
 		if [[ $("$engine" container inspect --format '{{.State.Running}}' "$POT_CONTAINER" 2>/dev/null || true) == true ]]; then
-			printf 'działa'
+			printf 'running'
 		else
-			printf 'zatrzymany'
+			printf 'stopped'
 		fi
 	elif [[ -f $POT_UNIT_FILE ]]; then
 		if user_systemctl is-active --quiet "$POT_SERVICE" 2>/dev/null; then
-			printf 'działa'
+			printf 'running'
 		else
-			printf 'zatrzymany'
+			printf 'stopped'
 		fi
 	fi
 }
@@ -1347,26 +1460,31 @@ pot_status() {
 	installed=$(pot_installed_version)
 	server=$(pot_server_state)
 	if [[ -f $POT_FLAG ]]; then
-		info "Tokeny PO: włączone (tryb: $cfg_mode)"
+		info "Tokeny PO: włączone (tryb: $cfg_mode)" "PO tokens: on (mode: $cfg_mode)"
 	else
-		info "Tokeny PO: wyłączone (tryb: $cfg_mode)"
+		info "Tokeny PO: wyłączone (tryb: $cfg_mode)" "PO tokens: off (mode: $cfg_mode)"
 	fi
 	if [[ -z $installed ]]; then
-		info "  wtyczka $pot_plugin: nie zainstalowana (wymagana wersja $pot_version)"
+		info "  wtyczka $pot_plugin: nie zainstalowana (wymagana wersja $pot_version)" \
+			"  plugin $pot_plugin: not installed (required version $pot_version)"
 	elif [[ $installed == "$pot_version" ]]; then
-		info "  wtyczka $pot_plugin: $installed"
+		info "  wtyczka $pot_plugin: $installed" "  plugin $pot_plugin: $installed"
 	else
-		info "  wtyczka $pot_plugin: $installed, wymagana $pot_version (uruchom: dlad pot on)"
+		info "  wtyczka $pot_plugin: $installed, wymagana $pot_version (uruchom: dlad pot on)" \
+			"  plugin $pot_plugin: $installed, required $pot_version (run: dlad pot on)"
 	fi
 	if [[ $cfg_mode == container ]]; then
-		info "  serwer tokenów (kontener $POT_CONTAINER, $pot_image): ${server:-nie zainstalowany}"
+		info "  serwer tokenów (kontener $POT_CONTAINER, $pot_image): $(pot_state_label "$server")" \
+			"  token server (container $POT_CONTAINER, $pot_image): $(pot_state_label "$server")"
 	else
-		info "  serwer tokenów ($POT_SERVICE): ${server:-nie zainstalowany}"
+		info "  serwer tokenów ($POT_SERVICE): $(pot_state_label "$server")" \
+			"  token server ($POT_SERVICE): $(pot_state_label "$server")"
 	fi
 	if [[ ! -f $POT_FLAG ]]; then
-		info "Włączanie: dlad pot on"
-	elif [[ $server != działa ]]; then
-		info "Serwer tokenów startuje razem z aplikacją: dlad up"
+		info "Włączanie: dlad pot on" "To turn on: dlad pot on"
+	elif [[ $server != running ]]; then
+		info "Serwer tokenów startuje razem z aplikacją: dlad up" \
+			"The token server starts together with the app: dlad up"
 	fi
 }
 
@@ -1381,7 +1499,7 @@ cmd_pot() {
 	local action=${1-}
 	case $action in
 	on | off | status) ;;
-	*) die "Użycie: dlad pot on|off|status" ;;
+	*) die "Użycie: dlad pot on|off|status" "Usage: dlad pot on|off|status" ;;
 	esac
 	require_config
 	pot_load_pins
@@ -1389,18 +1507,39 @@ cmd_pot() {
 	status) pot_status ;;
 	off)
 		pot_off
-		info "Tokeny PO wyłączone. Pliki wtyczki zostają w $POT_DIR (nie są wczytywane)."
+		info "Tokeny PO wyłączone. Pliki wtyczki zostają w $POT_DIR (nie są wczytywane)." \
+			"PO tokens are off. The plugin files stay in $POT_DIR (they are not loaded)."
 		;;
 	on)
 		if [[ $cfg_mode == container ]]; then pot_on_container; else pot_on_native; fi
-		printf '%sTokeny PO włączone.%s Wtyczka %s %s działa od następnego pobrania.\n' \
-			"$C_OK" "$C_OFF" "$pot_plugin" "$pot_version"
-		info "Korzystasz na własną odpowiedzialność; wyłączanie: dlad pot off"
+		printf '%s%s%s %s\n' "$C_OK" "$(t "Tokeny PO włączone." "PO tokens are on.")" "$C_OFF" \
+			"$(t "Wtyczka $pot_plugin $pot_version działa od następnego pobrania." \
+				"The plugin $pot_plugin $pot_version works from the next download.")"
+		info "Korzystasz na własną odpowiedzialność; wyłączanie: dlad pot off" \
+			"You use this at your own risk; to turn off: dlad pot off"
 		;;
 	esac
 }
 
 usage() {
+	if [[ $UI_LANG == en ]]; then
+		cat <<'EOF'
+Usage: dlad <command>
+
+  install native|container   install in the chosen mode
+  up                         start the app and open the browser
+  down                       stop the app
+  logs [journalctl options]  app log
+  update                     update the environment (yt-dlp, dependencies)
+  doctor                     check program versions and folders
+  folder add|remove <path>, folder list
+                             folders the app may write to
+  autostart on|off           start with your session
+  pot on|off|status          PO tokens (off by default)
+  uninstall                  remove the app (asks about the data separately)
+EOF
+		return 0
+	fi
 	cat <<'EOF'
 Użycie: dlad <polecenie>
 
@@ -1435,7 +1574,7 @@ main() {
 	"" | -h | --help | help) usage ;;
 	*)
 		usage >&2
-		die "Nieznane polecenie: $cmd"
+		die "Nieznane polecenie: $cmd" "Unknown command: $cmd"
 		;;
 	esac
 }

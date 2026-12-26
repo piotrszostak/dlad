@@ -8,15 +8,14 @@ from fastapi import APIRouter, Body, HTTPException
 
 from app import links
 from app import preview as preview_mod
+from app.i18n import tr
 from app.models import to_dict
 
 router = APIRouter()
 
-_NOT_FOUND = {"code": "not_found", "message_pl": "Nie ma takiego podglądu."}
-_CHANNEL = {
-    "code": "is_channel",
-    "message_pl": "To link do kanału. Kanały obsługuje osobny widok.",
-}
+
+def _not_found() -> dict:
+    return {"code": "not_found", "message_pl": tr("Nie ma takiego podglądu.")}
 
 
 @router.post("/preview", status_code=202)
@@ -24,7 +23,7 @@ async def post_preview(body: Annotated[dict[str, Any], Body()]) -> dict:
     url = body.get("url")
     if not isinstance(url, str):
         raise HTTPException(
-            status_code=400, detail={"code": "bad_link", "message_pl": links.ERR_EMPTY}
+            status_code=400, detail={"code": "bad_link", "message_pl": tr(links.ERR_EMPTY)}
         )
     try:
         preview_id = await preview_mod.create_preview(url)
@@ -33,7 +32,10 @@ async def post_preview(body: Annotated[dict[str, Any], Body()]) -> dict:
             status_code=400, detail={"code": "bad_link", "message_pl": exc.message_pl}
         ) from None
     except preview_mod.ChannelLink:
-        raise HTTPException(status_code=409, detail=_CHANNEL) from None
+        message = tr("To link do kanału. Kanały obsługuje osobny widok.")
+        raise HTTPException(
+            status_code=409, detail={"code": "is_channel", "message_pl": message}
+        ) from None
     return {"id": preview_id}
 
 
@@ -41,7 +43,7 @@ async def post_preview(body: Annotated[dict[str, Any], Body()]) -> dict:
 async def get_preview_preview_id(preview_id: str) -> dict:
     found = preview_mod.get_preview(preview_id)
     if found is None:
-        raise HTTPException(status_code=404, detail=_NOT_FOUND)
+        raise HTTPException(status_code=404, detail=_not_found())
     return to_dict(found)
 
 
@@ -52,7 +54,7 @@ async def patch_preview_preview_id(
     try:
         updated = await preview_mod.patch_preview(preview_id, patch)
     except preview_mod.PreviewNotFound:
-        raise HTTPException(status_code=404, detail=_NOT_FOUND) from None
+        raise HTTPException(status_code=404, detail=_not_found()) from None
     except preview_mod.PreviewError as exc:
         raise HTTPException(
             status_code=400, detail={"code": "invalid", "message_pl": exc.message_pl}

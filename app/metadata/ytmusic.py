@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from app import cover_hosts, fetch
+from app.i18n import tr
 from app.links import ALBUM_PLAYLIST_PREFIX, ParsedLink
 from app.models import AudioOrigin, MatchResult, ReleaseMeta, Source, TrackMeta
 
@@ -126,7 +127,9 @@ def _call_sync(method: str, kind: fetch.CacheKind, *args: Any, **kwargs: Any) ->
         value = getattr(_get_client(), method)(*args, **kwargs)
     except Exception as exc:  # ytmusicapi raises requests, parsing and its own errors
         log.warning("ytmusicapi %s failed: %s", method, exc)
-        raise YTMusicError("YouTube Music nie odpowiedział poprawnie.", detail=str(exc)) from exc
+        raise YTMusicError(
+            tr("YouTube Music nie odpowiedział poprawnie."), detail=str(exc)
+        ) from exc
     fetch.cache_put_json(key, kind, f"ytmusicapi:{method}", value)
     return value
 
@@ -276,10 +279,10 @@ async def album(link: ParsedLink) -> ReleaseMeta:
     if not browse_id and link.playlist_id and link.playlist_id.startswith(ALBUM_PLAYLIST_PREFIX):
         browse_id = await _call("get_album_browse_id", "metadata", link.playlist_id)
     if not browse_id:
-        raise YTMusicError("Nie znaleziono tego albumu w YouTube Music.")
+        raise YTMusicError(tr("Nie znaleziono tego albumu w YouTube Music."))
     data = await _call("get_album", "metadata", browse_id)
     if not isinstance(data, dict) or not data.get("tracks"):
-        raise YTMusicError("Album w YouTube Music nie ma żadnych utworów.")
+        raise YTMusicError(tr("Album w YouTube Music nie ma żadnych utworów."))
     return parse_album(data)
 
 
@@ -383,7 +386,7 @@ async def _search(
             variants.add("live")
         unwanted = variants - wanted_variants
         if unwanted or (wanted_variants - variants):
-            for name in unwanted or {"oryginał"}:
+            for name in unwanted or {tr("oryginał")}:
                 skipped[name] = skipped.get(name, 0) + 1
             continue
         res_core = title_core(res_title)
@@ -449,10 +452,10 @@ async def _prefer_studio_album(
 
 
 def _skipped_reason(skipped: dict[str, int]) -> str | None:
-    names = sorted(k for k in skipped if k != "oryginał")
+    names = sorted(k for k in skipped if k != tr("oryginał"))
     if not names:
         return None
-    return f"Pominięto inne wersje ({', '.join(names)})."
+    return tr("Pominięto inne wersje ({items}).", items=", ".join(names))
 
 
 def _track_from_result(raw: dict[str, Any]) -> TrackMeta:
@@ -487,30 +490,45 @@ async def find_official(
     `original_video_id` of the track is left for the caller to set.
     """
     outcome = await _search(artist, title, duration_s, original_title)
-    label = f"„{artist} – {title}”"
+    label = tr("„{artist} – {title}”", artist=artist, title=title)
     if outcome.error:
         return None, None, _result("not_found", [outcome.error])
     skipped = _skipped_reason(outcome.skipped)
     if outcome.best is None:
-        reasons = [f"Nie znaleziono w YouTube Music oficjalnego audio dla {label}."]
+        reasons = [tr("Nie znaleziono w YouTube Music oficjalnego audio dla {label}.", label=label)]
         return None, None, _result("not_found", reasons + ([skipped] if skipped else []))
     best = outcome.best
     chosen, album_data = await _prefer_studio_album(outcome)
 
     track = _track_from_result(chosen.raw)
-    reasons = [f"Wybrano oficjalne audio z YouTube Music: „{track.artist} – {track.title}”."]
+    reasons = [
+        tr(
+            "Wybrano oficjalne audio z YouTube Music: „{artist} – {title}”.",
+            artist=track.artist,
+            title=track.title,
+        )
+    ]
     if not best.title_exact:
-        reasons.append("Tytuł różni się nieco od tytułu filmu.")
+        reasons.append(tr("Tytuł różni się nieco od tytułu filmu."))
     if best.duration_diff is None:
-        reasons.append("Brak długości do porównania.")
+        reasons.append(tr("Brak długości do porównania."))
     elif best.length_ok:
-        reasons.append(f"Długość zgodna (różnica {best.duration_diff:.0f} s).")
+        reasons.append(
+            tr("Długość zgodna (różnica {duration_diff:.0f} s).", duration_diff=best.duration_diff)
+        )
     else:
-        reasons.append(f"Długość różni się o {best.duration_diff:.0f} s.")
+        reasons.append(
+            tr("Długość różni się o {duration_diff:.0f} s.", duration_diff=best.duration_diff)
+        )
     if skipped:
         reasons.append(skipped)
     if chosen is not best and album_data is not None:
-        reasons.append(f"Wybrano wersję z albumu „{album_data.get('title') or ''}” zamiast singla.")
+        reasons.append(
+            tr(
+                "Wybrano wersję z albumu „{album_data}” zamiast singla.",
+                album_data=album_data.get("title") or "",
+            )
+        )
 
     release = parse_album(album_data) if album_data is not None else None
     if release is not None:
@@ -545,7 +563,7 @@ async def pasted_official(
         in_album = _find_in_album(release, [video_id], track.title, track.duration_s)
         if in_album is not None:
             track.track_number = in_album.track_number
-    reasons = ["Wklejony utwór to oficjalne audio z YouTube Music."]
+    reasons = [tr("Wklejony utwór to oficjalne audio z YouTube Music.")]
     return track, release, _result("confident", reasons)
 
 

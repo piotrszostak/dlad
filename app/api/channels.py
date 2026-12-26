@@ -16,6 +16,7 @@ from fastapi import APIRouter, Body, HTTPException
 
 from app import links
 from app import preview as preview_mod
+from app.i18n import tr
 from app.metadata import channels
 from app.models import to_dict
 
@@ -29,7 +30,7 @@ async def post_channels(body: Annotated[dict[str, Any], Body()]) -> dict:
     url = body.get("url")
     if not isinstance(url, str):
         raise HTTPException(
-            status_code=400, detail={"code": "bad_link", "message_pl": links.ERR_EMPTY}
+            status_code=400, detail={"code": "bad_link", "message_pl": tr(links.ERR_EMPTY)}
         )
     try:
         return await channels.channel_overview(url)
@@ -51,7 +52,7 @@ async def put_sponsorblock(preview_id: str, body: Annotated[dict[str, Any], Body
             status_code=400,
             detail={
                 "code": "invalid",
-                "message_pl": "Pole „enabled” musi być prawdą albo fałszem.",
+                "message_pl": tr("Pole „enabled” musi być prawdą albo fałszem."),
             },
         )
     try:
@@ -59,7 +60,7 @@ async def put_sponsorblock(preview_id: str, body: Annotated[dict[str, Any], Body
     except preview_mod.PreviewNotFound:
         raise HTTPException(
             status_code=404,
-            detail={"code": "not_found", "message_pl": "Nie ma takiego podglądu."},
+            detail={"code": "not_found", "message_pl": tr("Nie ma takiego podglądu.")},
         ) from None
     except preview_mod.PreviewError as exc:
         raise HTTPException(

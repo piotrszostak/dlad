@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from app import paths, ydl_options
+from app.i18n import N_, tr
 from app.redact import redact_secrets
 
 # Format selectors (PROMPT.md -> Format)
@@ -56,9 +57,9 @@ RETRY_SLEEP_MAX_S = 60.0
 SOCKET_TIMEOUT_S = 30
 
 _PP_MESSAGES: dict[str, str] = {
-    "ExtractAudio": "Przetwarzanie dźwięku",
-    "FixupM4a": "Poprawianie kontenera m4a",
-    "MoveFiles": "Zapisywanie pliku",
+    "ExtractAudio": N_("Przetwarzanie dźwięku"),
+    "FixupM4a": N_("Poprawianie kontenera m4a"),
+    "MoveFiles": N_("Zapisywanie pliku"),
 }
 
 _JS_WARNING_MARKERS = (
@@ -348,7 +349,7 @@ def progress_event(track_key: str, d: dict) -> dict | None:
             "percent": _ratio(d.get("downloaded_bytes"), total),
             "speed_bps": d.get("speed"),
             "eta_s": d.get("eta"),
-            "message": "Pobieranie",
+            "message": tr("Pobieranie"),
         }
     if status == "finished":
         return {
@@ -358,7 +359,7 @@ def progress_event(track_key: str, d: dict) -> dict | None:
             "percent": 100.0,
             "speed_bps": d.get("speed"),
             "eta_s": 0,
-            "message": "Pobrano",
+            "message": tr("Pobrano"),
         }
     return None
 
@@ -376,7 +377,7 @@ def postprocess_event(track_key: str, d: dict) -> dict | None:
         "percent": 100.0 if status == "finished" else None,
         "speed_bps": None,
         "eta_s": None,
-        "message": _PP_MESSAGES.get(name, "Przetwarzanie"),
+        "message": tr(_PP_MESSAGES.get(name, N_("Przetwarzanie"))),
     }
 
 
@@ -459,7 +460,9 @@ def download_track(payload: dict, emit: Callable[[dict], None]) -> dict:
                     emit(
                         {
                             "type": "log",
-                            "message": "Zapisane dane filmu nie zadziałały, pobieram je od nowa: "
+                            "message": tr(
+                                "Zapisane dane filmu nie zadziałały, pobieram je od nowa: "
+                            )
                             + redact(str(exc)),
                         }
                     )
@@ -477,7 +480,11 @@ def download_track(payload: dict, emit: Callable[[dict], None]) -> dict:
         emit(
             {
                 "type": "log",
-                "message": f"Źródło ma kodek {acodec or 'nieznany'}, plik zakodowano do {fmt}.",
+                "message": tr(
+                    "Źródło ma kodek {acodec}, plik zakodowano do {fmt}.",
+                    acodec=acodec or tr("nieznany"),
+                    fmt=fmt,
+                ),
             }
         )
     duration = info.get("duration")
@@ -644,7 +651,9 @@ def download_chapters(payload: dict, emit: Callable[[dict], None]) -> dict:
                     emit(
                         {
                             "type": "log",
-                            "message": "Zapisane dane filmu nie zadziałały, pobieram je od nowa: "
+                            "message": tr(
+                                "Zapisane dane filmu nie zadziałały, pobieram je od nowa: "
+                            )
                             + redact(str(exc)),
                         }
                     )
@@ -663,7 +672,10 @@ def download_chapters(payload: dict, emit: Callable[[dict], None]) -> dict:
                 emit(
                     {
                         "type": "log",
-                        "message": f"Rozdział {ch['track_key']} w całości wycina SponsorBlock.",
+                        "message": tr(
+                            "Rozdział {track_key} w całości wycina SponsorBlock.",
+                            track_key=ch["track_key"],
+                        ),
                     }
                 )
                 continue
@@ -676,7 +688,7 @@ def download_chapters(payload: dict, emit: Callable[[dict], None]) -> dict:
                     "percent": None,
                     "speed_bps": None,
                     "eta_s": None,
-                    "message": "Cięcie rozdziału",
+                    "message": tr("Cięcie rozdziału"),
                 }
             )
             cut_pieces(source, pieces, target)

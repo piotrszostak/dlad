@@ -23,6 +23,7 @@ import uuid
 from typing import Any
 
 from app import covers, fetch, links, pool, settings
+from app.i18n import N_, tr
 from app.models import LinkKind, Source
 
 log = logging.getLogger("dlad.channels")
@@ -36,7 +37,7 @@ _THUMB_HOST_RE = re.compile(
 )
 
 
-ERR_NOT_FOUND = "Nie znaleziono kanału. Sprawdź link."
+ERR_NOT_FOUND = N_("Nie znaleziono kanału. Sprawdź link.")
 
 
 class ChannelError(Exception):
@@ -214,8 +215,8 @@ async def _from_worker(link: links.ParsedLink) -> dict:
     if "error" in result:
         error = result.get("error") or {}
         if error.get("code") == "unavailable":  # the worker's message speaks of a video
-            raise ChannelError(ERR_NOT_FOUND, status=404, code="not_found")
-        raise ChannelError(str(error.get("message_pl") or "Nie udało się odczytać kanału."))
+            raise ChannelError(tr(ERR_NOT_FOUND), status=404, code="not_found")
+        raise ChannelError(str(error.get("message_pl") or tr("Nie udało się odczytać kanału.")))
     return result
 
 
@@ -243,7 +244,7 @@ async def channel_overview(url: str) -> dict:
     except links.LinkError as exc:
         raise ChannelError(exc.message_pl, status=400) from None
     if link.kind is not LinkKind.CHANNEL:
-        raise ChannelError("To nie jest link do kanału.", status=400)
+        raise ChannelError(tr("To nie jest link do kanału."), status=400)
     channel_id = link.channel_id if (link.channel_id or "").startswith("UC") else None
     worker: dict | None = None
     if channel_id is None:
@@ -260,7 +261,7 @@ async def channel_overview(url: str) -> dict:
         items = items_from_releases(worker.get("items") or [])
         name = name or (str(worker["channel"]) if worker.get("channel") else None)
     if not items:
-        raise ChannelError("Na tym kanale nie znaleziono albumów ani singli.", status=404)
+        raise ChannelError(tr("Na tym kanale nie znaleziono albumów ani singli."), status=404)
     return {"name": name, "items": await _with_covers(items[:MAX_ITEMS])}
 
 
