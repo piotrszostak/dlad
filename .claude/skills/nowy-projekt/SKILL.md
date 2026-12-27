@@ -51,7 +51,7 @@ Pomiń to, co projekt już ma. Istniejących plików nie nadpisujesz, tylko poka
 - Bramka przed commitem: `.githooks/pre-commit` już działa (od założenia pilnuje sekretów). Ustaw w nim narzędziem Edit `SPRAWDZANE` i `SPRAWDZENIE` (z kontenerem narzędzi `./zbuduj sprawdz`; na poziomie `kontener` zwykłe komendy, bo `./zbuduj` jest tam zaślepką). `SPRAWDZANE` to konkretne foldery i pliki kodu, nigdy `.`: w sandboxie `git status` widzi zaślepki w katalogu głównym i bramka by je zgłaszała. Na poziomie `kontener` `.githooks/` jest tylko do odczytu: nową wersję `pre-commit` zapisz w `.claude/kontener/do-naniesienia/.githooks/pre-commit` i poproś o zamknięcie sesji i ponowne `./claude-w-kontenerze` (pokaże różnicę i zapyta, czy nanieść); sprawdzenie bramki i commit robisz w następnej sesji.
 - Aplikacja z ekranem: `.claude/launch.json` dla panelu podglądu, z `"autoVerify": false`.
 - Dane zapisywane przez użytkowników: test ze stałym przykładem pliku albo zapisu.
-- Wyłączone skille ogólne: fragment `skillOverrides` jako propozycja `.claude/do-centrali/skille-projektu.md` (`rodzaj: ustawienie`, `cel: projekt`, `dlaczego:`); użytkownik wgrywa ją w edytorze centrali („Wgraj do projektu”) i restartuje sesję.
+- Wyłączone skille ogólne: fragment `skillOverrides` jako propozycja `.claude/do-projektu/skille-projektu.md` (nagłówek z `dlaczego:`); użytkownik wgrywa ją w edytorze centrali („Wgraj do projektu”) i restartuje sesję.
 - `.claude/MOJA-KONFIGURACJA.md`: data dziś, przegląd za miesiąc, wiersze dla tego, co doszło.
 - Odpowiedzi z wypytania jako wpis w dzienniku decyzji (data, wybór, odrzucone).
 
