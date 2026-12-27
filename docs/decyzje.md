@@ -105,3 +105,4 @@ Decyzje projektowe sprzed startu są w `PROMPT.md` → „Decyzje projektowe” 
   │└──────────────────────────┘│
   └────────────────────────────┘
   ```
+- 2026-12-27 — (decyzja użytkownika) Rozważamy nowy wygląd całej aplikacji: powód „Nic, chcę świeżości” i „Niewygodnie na telefonie”, nastrój zostawiony projektantowi. Brief z pełnym spisem funkcji: `docs/design/DESIGN-BRIEF.md`, zrzuty obecnych ekranów: `docs/design/current/`. (założenia agenta) Trzy kierunki: „Jedno zadanie naraz”, „Kolekcja w centrum”, „Jeden ciąg”; brief nie narzuca ciemnego motywu z `PROMPT.md`; odrzucone wcześniej dolny pasek zakładek i przyklejony „Pobierz” projektant może zaproponować ponownie tylko z uzasadnieniem. Okładki na zrzutach to jednolite atrapy (prawa autorskie).
