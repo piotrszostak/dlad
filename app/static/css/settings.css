@@ -12,8 +12,8 @@
 .s-head, .s-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--gap-8); }
 .s-head { min-height: 44px; }
 .s-head .info, .s-switch .info { display: contents; }
-.s-head .info-btn, .s-switch .info-btn, .btn.s-square { flex: none; width: 44px; height: 44px; }
-.s-head .info-text, .s-switch .info-text { flex-basis: 100%; max-width: 62ch; margin-block-end: var(--gap-8); }
+.btn.s-square { flex: none; width: 44px; height: 44px; }
+.s-head .info-text, .s-switch .info-text { flex-basis: 100%; max-width: none; margin-block-end: var(--gap-8); }
 
 /* The parts of the switch join the row, so the "i" fits between its name and the track. */
 .s-habits { align-items: stretch; gap: var(--gap-8); }

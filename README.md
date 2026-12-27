@@ -2,11 +2,11 @@
 
 Paste a YouTube Music link, get a clean album: consistent file names, tags, cover art and ReplayGain. A local web app on top of [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/), with metadata from MusicBrainz and Deezer.
 
-![Album preview on the Download screen: cover, year, track list with target file names, metadata sources and format choice](docs/img/download-preview.png)
+![Album preview after pasting a link: large cover, title, artist and year, one Download button, format choice and the track list](docs/img/download-preview.png)
 
 | Pick albums from an artist's channel | Browse your library |
 |---|---|
-| ![Artist channel: albums as cover tiles, three of them selected to open as previews](docs/img/artist-channel.png) | ![Library: albums as a cover grid with search and a "needs review" filter](docs/img/library.png) |
+| ![Artist channel: albums as covers, three of them selected to open as previews](docs/img/artist-channel.png) | ![Library: a wall of covers with the newest album large in front, search and a link to the download history](docs/img/library.png) |
 
 > **Status:** personal project, version 0.1, tested on Arch Linux only. The interface and the `dlad` command speak **English and Polish** (see [Language](#language)).
 
@@ -20,7 +20,7 @@ Paste a YouTube Music link, get a clean album: consistent file names, tags, cove
 - **No needless re-encoding.** Opus and M4A are remuxed as they come from YouTube; MP3 (V0) is the only format that gets encoded.
 - **Consistent names.** File names come from one template (yt-dlp template syntax) with a live preview: `Artist/Album/01 - Title.opus` by default, or with the year in the album folder. Names are always safe for Windows and short enough to copy to a USB stick.
 - **Cover art picker.** Covers from Cover Art Archive, iTunes, Deezer and YouTube are shown as tiles with their resolution; you can also paste an image URL or upload a file.
-- **Queue and library.** Downloads run in the background with progress per album and per track. The library view shows your albums as a cover grid, scans folders you already have, warns about duplicates, and can change covers, move folders, refresh metadata and check completeness.
+- **Queue and library.** Downloads run in the background with progress per album and per track. The library is the start screen: a wall of covers with the newest album in front. It plays your files in the browser, scans folders you already have, warns about duplicates, and can change covers, move folders, refresh metadata and check completeness.
 - **Extras.** Splitting a full-album video by chapters, SponsorBlock for non-music segments in videos, `cookies.txt` import, and a yt-dlp update button when a new release appears on PyPI.
 
 ## Requirements
@@ -116,20 +116,20 @@ mb_contact = "me@example.com"         # optional, goes into the MusicBrainz User
 
 **Pointing the app at your library.** Set `library = "…"` (an absolute path to an existing folder), then run `dlad down` and `dlad up`: the server reads the file only at start. Without a `config.toml` the server falls back to `$XDG_MUSIC_DIR/dlad`, or `~/Music/dlad`. Existing albums in that folder are scanned and shown in the library; the app never changes files it did not download unless you ask for it in the library view.
 
-**Writing outside the library.** The app writes only to the library and to the folders on the list. To save albums somewhere else (a USB stick for the car, a podcast folder), run `dlad folder add /path/to/folder`, then choose it as the target folder on the Download screen.
+**Writing outside the library.** The app writes only to the library and to the folders on the list. To save albums somewhere else (a USB stick for the car, a podcast folder), run `dlad folder add /path/to/folder`, then choose it under **Folder** in the album preview (**Paste a link**).
 
 **Another port.** Set `port = 8766` in `config.toml`, then `dlad down` and `dlad up`, and open `http://127.0.0.1:8766`. The app checks the `Host` header, so it must be opened under `127.0.0.1` or `localhost` and this port.
 
 ## Running
 
 1. `dlad up` starts the app and opens `http://127.0.0.1:8765` (the port from `config.toml`).
-2. On the **Download** screen paste a link and press Enter. The preview appears in a few seconds; metadata from Deezer and MusicBrainz arrives afterwards without blocking the view. Click **Download** to start.
-3. **Queue** shows progress live; you can add more links while it works. **Library** lists the albums, **Settings** holds language, format, name template, covers order, SponsorBlock categories, `cookies.txt` and tool versions.
+2. Click **Paste a link** at the top and paste the link; the preview opens by itself in a few seconds. If you typed the link, press Enter. Metadata from Deezer and MusicBrainz arrives afterwards without blocking the view. Click **Download** to start.
+3. **Queue** shows progress live and, below, the download history; you can add more links while it works. **Library** lists the albums, **Settings** holds language, format, name template, covers order, SponsorBlock categories, `cookies.txt` and tool versions.
 4. `dlad autostart on` starts the app with your session. For Podman and rootless Docker in container mode this means "after you log in"; to start at boot without logging in, run `loginctl enable-linger "$USER"` once. The same applies to the native user service.
 
 ## Language
 
-The app opens in Polish when your browser is set to Polish, and in English otherwise. To choose the language yourself, use **Język / Language** in **Settings**; the choice also applies to the `dlad` command, which otherwise follows the system locale (`DLAD_LANG=en dlad doctor` forces a language for one command). The folder for downloaded playlists follows the language too (`Playlists` or `Playlisty`). Notes and job logs saved earlier stay in the language they were written in. The screenshots show the Polish version, with album covers replaced by placeholders.
+The app opens in Polish when your browser is set to Polish, and in English otherwise. To choose the language yourself, use **Język / Language** in **Settings**; the choice also applies to the `dlad` command, which otherwise follows the system locale (`DLAD_LANG=en dlad doctor` forces a language for one command). The folder for downloaded playlists follows the language too (`Playlists` or `Playlisty`). Notes and job logs saved earlier stay in the language they were written in. The screenshots show the Polish version, with album covers replaced by plain colours, except for one album in the public domain (CC0).
 
 ## Updating
 
@@ -154,7 +154,7 @@ The app opens in Polish when your browser is set to Polish, and in English other
 | Container starts without a folder you added (a USB stick) | `dlad` skips folders that are not present and warns. Plug the stick in and run `dlad up`, or remove the folder with `dlad folder remove <path>`. |
 | The container does not start after logging in | `dlad autostart on` was not set, or you stopped it with `dlad down`. Docker: the `docker.service` must be enabled (the script prints the command). Podman: `podman-restart.service` is enabled by `dlad autostart on`. |
 | The preview waits long for MusicBrainz | MusicBrainz limits requests and is sometimes slow; the app shows "MusicBrainz is responding slowly" and keeps the rest usable. The download button is active from the start. |
-| Old file names with `...` or a missing title | Use **Refresh metadata** on the album card; it proposes renaming the files. |
+| Old file names with `...` or a missing title | Use **Refresh metadata** on the album's page in the library; it proposes renaming the files. |
 
 ## Security and privacy
 
@@ -218,7 +218,7 @@ The full log is in `docs/decyzje.md` (Polish); these are the ones that shape how
 - **The queue brakes** for 10 minutes on a 429 or a bot check, instead of retrying and making the block worse.
 - **"Download without clicking"** waits for MusicBrainz, because only then it is known whether the match is certain; an uncertain album stops in "Needs review".
 - **SponsorBlock** works only for video sources, never for official audio. By default every category that yt-dlp can cut is cut; you can narrow the list in Settings.
-- **No preset list in the interface:** every job uses the built-in "Album opus" preset, with the format picked on the Download screen (default from Settings) and the name template from Settings.
+- **No preset list in the interface:** every job uses the built-in "Album opus" preset, with the format picked in the album preview (default from Settings) and the name template from Settings.
 
 **Installation**
 

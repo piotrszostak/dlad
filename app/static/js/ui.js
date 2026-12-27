@@ -305,55 +305,6 @@ export function lazyList({ fetchPage, renderItem, empty = tr('Brak pozycji.'), c
   return { el: root, reset, more };
 }
 
-// Text editable in place: click shows an input; Enter/blur saves, Escape cancels.
-// onSave(value) may return a promise; a rejection restores the old value.
-export function inlineEdit(value, onSave, { placeholder = '', type = 'text', cls = '', label = '' } = {}) {
-  let current = value === null || value === undefined ? '' : String(value);
-  const view = el('button', {
-    class: `inline-edit ${cls}`.trim(),
-    attrs: { type: 'button', title: label ? tr('Zmień: {label}', { label }) : tr('Kliknij, aby zmienić') },
-  });
-  const show = () => {
-    view.textContent = current || placeholder;
-    view.classList.toggle('empty', !current);
-  };
-  show();
-  view.addEventListener('click', () => {
-    const input = el('input', {
-      class: `inline-input ${cls}`.trim(),
-      attrs: { type, placeholder, 'aria-label': label || placeholder },
-    });
-    input.value = current;
-    let finished = false;
-    const finish = async (save) => {
-      if (finished) return;
-      finished = true;
-      const next = input.value.trim();
-      input.replaceWith(view);
-      if (!save || next === current) return;
-      const old = current;
-      current = next;
-      show();
-      try {
-        await onSave(next);
-      } catch (err) {
-        current = old;
-        show();
-        console.error(err);
-      }
-    };
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-    });
-    input.addEventListener('blur', () => finish(true));
-    view.replaceWith(input);
-    input.focus();
-    input.select();
-  });
-  return view;
-}
-
 // Toast notification at the bottom of the screen. kind: '', 'error', 'ok'.
 // Every toast hides on its own: timeout in ms, anything else (0, null) means the kind's default.
 // Hover or focus inside pauses the countdown. actions: [{ label, onClick }]; action is the one-button form.

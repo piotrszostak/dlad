@@ -750,10 +750,21 @@ function editField(label, value, onSave, { cls = '', key, inputmode = null } = {
   const long = cls === 'big';
   const input = keyed(el(long ? 'textarea' : 'input', { class: 'dl-input', attrs: { type: long ? null : 'text', rows: long ? (CSS.supports('field-sizing', 'content') || value.length < 24 ? 1 : 2) : null, spellcheck: 'false', autocomplete: 'off', inputmode } }), key);
   const error = el('p', { class: 'warn-line small', attrs: { id: `dl-error-${key}`, role: 'alert', hidden: true } });
+  let accepted = value; // Escape brings this back
   input.value = value;
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    input.value = accepted;
+    error.hidden = true;
+    input.removeAttribute('aria-describedby');
+    input.blur();
+  });
   input.addEventListener('change', () => {
-    const problem = onSave(input.value.replace(/\s+/g, ' ').trim());
+    const next = input.value.replace(/\s+/g, ' ').trim();
+    const problem = onSave(next);
+    if (!problem) accepted = next;
     error.hidden = !problem;
     error.replaceChildren(...(problem ? [icon('alert'), el('span', { text: problem })] : []));
     if (problem) input.setAttribute('aria-describedby', error.id);
@@ -833,6 +844,7 @@ function renderFolderEdit(entry) {
     clearTimeout(timer);
     timer = setTimeout(() => loadHints(field.input, hints), 250);
   });
+  field.input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { clearTimeout(timer); hints.replaceChildren(); } });
   return el('section', { class: 'dl-section' }, el('h2', { text: tr('Folder') }), field.el,
     folderCharsChanged(p) ? el('p', { class: 'small muted', text: tr('Zamieniono znaki niedozwolone w nazwach folderów.') }) : null,
     hints,

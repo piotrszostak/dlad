@@ -156,7 +156,7 @@ input, textarea, button { font: inherit; color: inherit; }
 .btn.icon-only { padding: 6px; }
 .btn.small { padding: 4px 10px; font-size: 0.85rem; }
 /* Quiet action: underlined words, with an icon in front when it helps. */
-.btn.link { min-height: 44px; padding: 0; gap: var(--gap-10); border: 0; background: transparent; font-weight: 500; }
+.btn.link { min-width: 44px; min-height: 44px; padding: 0; gap: var(--gap-10); border: 0; background: transparent; font-weight: 500; text-decoration: none; }
 .btn.link > span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 @media (hover: hover) { .btn.link:hover > span { text-decoration-thickness: 2px; } }
 .btn.outline { border: 1.5px solid var(--fg); background: transparent; }
@@ -177,7 +177,7 @@ input, textarea, button { font: inherit; color: inherit; }
 .toggle input:focus-visible + .toggle-track { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 /* Inputs */
-.input, .inline-input, textarea.input {
+.input, textarea.input {
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--fg-3);
@@ -185,20 +185,7 @@ input, textarea, button { font: inherit; color: inherit; }
   background: var(--bg);
   outline: none;
 }
-.input:focus, .inline-input:focus { border-color: var(--accent); }
-.inline-edit {
-  padding: 0 4px;
-  margin: 0 -4px;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  text-align: left;
-  cursor: text;
-  max-width: 100%;
-}
-.inline-edit:hover { background: var(--bg-3); }
-.inline-edit.empty { color: var(--fg-3); }
-.inline-input { padding: 2px 6px; width: auto; min-width: 12ch; max-width: 100%; }
+.input:focus { border-color: var(--accent); }
 
 /* Checkbox: black square with the tick cut out of the wall colour */
 input[type="checkbox"]:not([role="switch"]) { appearance: none; flex: none; display: grid; place-content: center; width: 20px; height: 20px; margin: 0; border: 1.5px solid var(--fg); border-radius: var(--radius-s); background: transparent; cursor: pointer; }
@@ -330,7 +317,7 @@ input[type="checkbox"]:not([role="switch"]):checked::before { content: ""; width
 
 /* ui.info(): "i" button with an explanation unfolding below. */
 .info { display: inline-flex; flex-direction: column; align-items: flex-start; vertical-align: middle; }
-.info-btn { color: var(--fg-3); }
+.info-btn { flex: none; width: 44px; height: 44px; color: var(--fg-3); }
 .info-btn[aria-expanded="true"] { color: var(--accent); background: var(--bg-4); }
 .info-text { margin: 4px 0 0; padding: 8px 10px; max-width: 42ch; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg-3); color: var(--fg-2); }
 
