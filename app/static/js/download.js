@@ -32,6 +32,7 @@ const state = {
   auto: false,
   folderHints: true, // false after 501 from /library/folders
   notifyAsked: false,
+  editPushed: false, // "Popraw" was opened from the preview, so closing it is one step back
 };
 let linksInput;
 let linkArea;
@@ -127,16 +128,14 @@ function showChannel(url) {
 // `manual`: a preview opened by id (Library "Dobierz brakujące", page reload) never starts by itself.
 function addEntry(id, url, { manual = false } = {}) {
   const entry = {
-    id, url, manual, preview: null, cover: createCover(), body: el('div', { class: 'dl-body' }),
+    id, url, manual, preview: null, cover: createCover(), side: el('div', { class: 'dl-side' }), body: el('div', { class: 'dl-body' }),
     opts: defaultOptions(), job: null, stopJob: null, submitting: false, lastIndex: null,
     reopened: new Set(), compareOpen: false,
-    showFiles: false, rootsOpen: false, detailsOpen: false, pendingRender: false, slow: false, slowTimer: null,
+    showFiles: false, rootsOpen: false, editing: false, nameOpen: null, pendingRender: false, slow: false, slowTimer: null,
   };
-  entry.card = el('article', { class: 'dl-preview', attrs: { hidden: true } }, el('div', { class: 'dl-cover-col' }, entry.cover.el), entry.body);
+  entry.card = el('article', { class: 'dl-preview', attrs: { hidden: true } }, el('div', { class: 'dl-cover-col' }, entry.cover.el, entry.side), entry.body);
   entry.cover.el.addEventListener('click', () => openCover(entry));
-  entry.body.addEventListener('focusout', () => setTimeout(() => {
-    if (entry.pendingRender && !entry.body.contains(document.activeElement)) renderCard(entry);
-  }, 0));
+  entry.body.addEventListener('focusout', () => afterPress(() => { if (entry.pendingRender) renderCard(entry); }));
   state.entries.set(id, entry);
   stageEl.append(entry.card);
   renderCard(entry);
@@ -175,7 +174,9 @@ function openFromHash() {
   try {
     id = m && decodeURIComponent(m[1]);
   } catch { /* malformed id in a hand-typed address: show the link box */ }
-  setActive(id ? state.entries.get(id) || addEntry(id, '', { manual: true }) : null);
+  const edit = !!id && /[?&]edit=1(&|$)/.test(location.hash);
+  if (!edit) state.editPushed = false;
+  setActive(id ? state.entries.get(id) || addEntry(id, '', { manual: true }) : null, { edit });
 }
 
 function removeEntry(entry) {
@@ -190,14 +191,19 @@ function removeEntry(entry) {
   else renderStrip();
 }
 
-function setActive(entry, { push = false } = {}) {
-  const changed = state.active !== entry;
+function setActive(entry, { push = false, edit = false } = {}) {
+  const changed = state.active !== entry || (entry && entry.editing !== edit);
   state.active = entry;
+  if (entry && entry.editing !== edit) {
+    entry.editing = edit;
+    entry.nameOpen = null;
+    renderCard(entry);
+  }
   for (const e of state.entries.values()) e.card.hidden = e !== entry;
   pasteEl.hidden = !!entry;
   renderStrip();
   if (!onScreen()) return;
-  const hash = entry ? `#/download?preview=${encodeURIComponent(entry.id)}` : '#/download';
+  const hash = entry ? `#/download?preview=${encodeURIComponent(entry.id)}${edit ? '&edit=1' : ''}` : '#/download';
   if (location.hash !== hash) history[push ? 'pushState' : 'replaceState'](null, '', hash);
   if (changed) window.scrollTo(0, 0);
   if (!entry) linksInput.focus();
@@ -289,7 +295,9 @@ function createCover() {
 function openCover(entry) {
   const cover = coverOf(entry.preview);
   if (!cover) return;
+  const change = entry.job || entry.editing || entry.preview.layout === 'playlist' ? [] : [{ label: tr('Zmień okładkę'), onClick: () => openEdit(entry) }];
   ui.modal({
+    actions: change,
     title: tr('Okładka · {source} · {width}×{height}', { source: SOURCE_LABELS[cover.source] || cover.source, width: cover.width, height: cover.height }),
     content: ui.img(cover.full_url, tr('Okładka'), 'full'),
     wide: true,
@@ -297,10 +305,21 @@ function openCover(entry) {
 }
 
 // ---------------------------------------------------------------- preview
+// A redraw between press and release would replace the button under the finger and lose the click
+// (leaving a changed field saves it, and the answer arrives within milliseconds).
+let pressed = false;
+const afterPress = (fn) => {
+  if (pressed) document.addEventListener('pointerup', () => setTimeout(fn, 60), { once: true });
+  else setTimeout(fn, 60);
+};
+document.addEventListener('pointerdown', (e) => { pressed = e.pointerType === 'mouse'; }, true);
+for (const type of ['pointerup', 'pointercancel', 'dragend']) document.addEventListener(type, () => { pressed = false; }, true);
+
 function renderCard(entry) {
   const focused = entry.body.contains(document.activeElement) ? document.activeElement : null;
-  if (focused && focused.matches('input:not([type=checkbox]), textarea')) {
+  if (pressed || (focused && focused.matches('input:not([type=checkbox]), textarea'))) {
     entry.pendingRender = true;
+    if (pressed) afterPress(() => { if (entry.pendingRender) renderCard(entry); });
     return;
   }
   entry.pendingRender = false;
@@ -312,9 +331,12 @@ function renderCard(entry) {
   entry.cover.progress(entry.job);
   entry.card.classList.toggle('dl-skel', loading);
   entry.card.classList.toggle('dl-failed', failed);
-  entry.card.classList.toggle('dl-waiting', !loading && !failed && !entry.job && openIssues(entry).length > 0);
+  const editing = entry.editing && !loading && !failed && !entry.job;
+  entry.card.classList.toggle('dl-editing', editing);
+  entry.card.classList.toggle('dl-waiting', !editing && !loading && !failed && !entry.job && openIssues(entry).length > 0);
   entry.card.setAttribute('aria-busy', String(loading));
-  entry.body.replaceChildren(...(loading ? renderSkeleton() : failed ? renderFailure(entry) : renderBody(entry)).filter(Boolean));
+  entry.body.replaceChildren(...(loading ? renderSkeleton() : failed ? renderFailure(entry) : editing ? renderEdit(entry) : renderBody(entry)).filter(Boolean));
+  entry.side.replaceChildren(...[editing ? slotBox('download.cover', entry) : null].filter(Boolean));
   if (focusKey) {
     const again = entry.body.querySelector(`[data-fk="${CSS.escape(focusKey)}"]`);
     if (again) again.focus({ preventScroll: true });
@@ -393,7 +415,8 @@ function dropButton(entry) {
 function renderBody(entry) {
   const p = entry.preview;
   const head = [el('h1', { class: 'dl-title', text: titleOf(p) }),
-    el('div', { class: 'dl-meta' }, el('div', {}, bylineOf(p) ? el('p', { text: bylineOf(p) }) : null, renderWhere(entry))),
+    el('div', { class: 'dl-meta' }, el('div', {}, bylineOf(p) ? el('p', { text: bylineOf(p) }) : null, renderWhere(entry)),
+      entry.job ? null : keyed(button(tr('Popraw'), () => openEdit(entry), { kind: 'link', iconName: 'pencil', title: tr('Popraw tytuł, okładkę, folder i nazwy plików') }), 'edit')),
     slotBox('download.preview', entry)];
   if (entry.job) return [...head, ...renderJob(entry), dropButton(entry)];
   return [...head,
@@ -401,10 +424,6 @@ function renderBody(entry) {
     renderGo(entry),
     renderOptions(entry),
     renderTracks(entry),
-    ui.collapsible(tr('Szczegóły'), () => renderDetails(entry), {
-      open: entry.detailsOpen,
-      onToggle: (open) => { entry.detailsOpen = open; },
-    }),
     dropButton(entry)];
 }
 
@@ -723,17 +742,81 @@ function setSelected(entry, keys, value) {
   patchPreview(entry, { selected }).catch(() => {});
 }
 
-// "Szczegóły": paths and names, source comparison, slots for covers and SponsorBlock.
-function renderDetails(entry) {
+// ---------------------------------------------------------------- "Popraw"
+// A view of the same preview with its own address (&edit=1), so "Back" returns to the preview.
+// Fields save when left; "Gotowe" only closes the view.
+function openEdit(entry) {
+  state.editPushed = true;
+  setActive(entry, { push: true, edit: true });
+}
+
+function closeEdit(entry) {
+  if (state.editPushed) history.back();
+  else setActive(entry);
+}
+
+function editField(label, value, onSave, { cls = '', key, inputmode = null } = {}) {
+  // The title wraps like the heading it is; where the browser cannot size it to the text, it gets two rows.
+  const long = cls === 'big';
+  const input = keyed(el(long ? 'textarea' : 'input', { class: 'dl-input', attrs: { type: long ? null : 'text', rows: long ? (CSS.supports('field-sizing', 'content') || value.length < 24 ? 1 : 2) : null, spellcheck: 'false', autocomplete: 'off', inputmode } }), key);
+  const error = el('p', { class: 'dl-warn small', attrs: { id: `dl-error-${key}`, role: 'alert', hidden: true } });
+  input.value = value;
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+  input.addEventListener('change', () => {
+    const problem = onSave(input.value.replace(/\s+/g, ' ').trim());
+    error.hidden = !problem;
+    error.replaceChildren(...(problem ? [icon('alert'), el('span', { text: problem })] : []));
+    if (problem) input.setAttribute('aria-describedby', error.id);
+    else input.removeAttribute('aria-describedby');
+  });
+  return { el: el('div', { class: `dl-field ${cls}`.trim() }, el('label', {}, el('span', { class: 'small muted', text: label }), input), error), input };
+}
+
+function renderEdit(entry) {
   const p = entry.preview;
-  const root = el('div', { class: 'details' });
-  root.append(renderFolderEdit(entry), renderNamesEdit(entry));
-  const sources = renderCompare(entry);
-  if (sources) root.append(sources);
-  const slot = el('div', { class: 'slot' });
-  ui.renderSlots('download.details', slot, slotCtx(entry));
-  if (slot.childElementCount) root.append(slot);
-  return root;
+  const done = () => keyed(button(tr('Gotowe'), () => closeEdit(entry), { kind: 'primary dl-done', iconName: 'check' }), 'done');
+  return [
+    el('div', { class: 'dl-edit-head' }, el('h1', { class: 'dl-title', text: tr('Popraw') }), done()),
+    hasRelease(p) ? renderReleaseEdit(entry) : null,
+    el('div', { class: 'dl-edit-rest' }, renderFolderEdit(entry), slotBox('download.details', entry), renderNamesEdit(entry))];
+}
+
+function renderReleaseEdit(entry) {
+  const r = entry.preview.release;
+  const save = (change) => {
+    patchPreview(entry, { release: { album: r.album, album_artist: r.album_artist, release_year: r.release_year, ...change } }).catch(() => {});
+  };
+  const required = (key) => (v) => (v ? save({ [key]: v }) : tr('To pole nie może być puste.'));
+  const year = (v) => {
+    if (v && !/^[1-9]\d{3}$/.test(v)) return tr('Rok musi być liczbą czterocyfrową.');
+    return save({ release_year: v ? Number(v) : null });
+  };
+  return el('section', { class: 'dl-edit-release' },
+    editField(tr('Tytuł'), r.album || '', required('album'), { cls: 'big', key: 'album' }).el,
+    el('div', { class: 'dl-fields' },
+      editField(tr('Wykonawca'), r.album_artist || '', required('album_artist'), { key: 'artist' }).el,
+      editField(tr('Rok'), r.release_year || '', year, { cls: 'year', key: 'year', inputmode: 'numeric' }).el),
+    el('p', { class: 'small muted', text: sourcesSentence(entry.preview) }),
+    renderCompare(entry));
+}
+
+// The state of every source in words (once a row of badges).
+function sourcesSentence(p) {
+  const known = Object.entries(p.sources || {}).filter(([src, v]) => src !== 'user' && v && v.album).map(([src]) => src);
+  const names = known.map((src) => SOURCE_LABELS[src]);
+  const out = [];
+  if (names.length > 1) {
+    const differing = COMPARE_FIELDS.filter(([key]) => new Set(known.map((src) => p.sources[src][key]).filter((v) => v != null).map(String)).size > 1);
+    const list = tr('{first} i {last}', { first: names.slice(0, -1).join(', '), last: names.at(-1) });
+    out.push(differing.length ? tr('Źródła podają co innego w polach: {fields}.', { fields: differing.map(([, label]) => label.toLowerCase()).join(', ') })
+      : tr('{sources} podają to samo.', { sources: list }));
+  } else if (names.length) out.push(tr('Dane z {source}.', { source: names[0] }));
+  for (const [src, status] of Object.entries(p.source_status || {})) {
+    if (status === 'pending') out.push(tr('Sprawdzam dane w {source}…', { source: SOURCE_LABELS[src] }));
+    if (status === 'empty') out.push(tr('{source} nie ma tego albumu.', { source: SOURCE_LABELS[src] }));
+    if (status === 'error') out.push(tr('{source} nie odpowiada.', { source: SOURCE_LABELS[src] }));
+  }
+  return out.join(' ');
 }
 
 function autoFolder(p) {
@@ -743,30 +826,22 @@ function autoFolder(p) {
 
 function renderFolderEdit(entry) {
   const p = entry.preview;
-  const input = el('input', { class: 'input', attrs: { type: 'text', 'aria-label': tr('Folder albumu'), spellcheck: 'false' } });
-  input.value = p.folder_override || autoFolder(p);
-  const hints = el('div', { class: 'hints' });
-  const save = () => {
+  const now = p.folder_override || autoFolder(p);
+  const hints = el('div', { class: 'dl-hints' });
+  const save = (v) => {
     hints.replaceChildren();
-    const v = input.value.trim();
-    if (v === (p.folder_override || autoFolder(p))) return;
-    patchPreview(entry, { folder: v || null }).catch(() => {});
+    if (v !== now) patchPreview(entry, { folder: v || null }).catch(() => {});
   };
+  const field = editField(tr('Folder w {root}', { root: entry.opts.target_root || tr('Biblioteka') }), now, save, { key: 'folder' });
   let timer = null;
-  input.addEventListener('input', () => {
+  field.input.addEventListener('input', () => {
     clearTimeout(timer);
-    timer = setTimeout(() => loadHints(input, hints), 250);
+    timer = setTimeout(() => loadHints(field.input, hints), 250);
   });
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
-  input.addEventListener('change', save);
-  const restore = button('', () => patchPreview(entry, { folder: null }).catch(() => {}),
-    { kind: 'ghost icon-only', iconName: 'rotate-ccw', title: tr('Przywróć automatyczny folder') });
-  restore.disabled = !p.folder_override;
-  return el('div', { class: 'field' },
-    el('div', { class: 'field-head' }, el('h3', {}, icon('folder'), el('span', { text: tr('Folder albumu') })), restore),
-    input,
-    folderCharsChanged(p) ? el('div', { class: 'folder-note faint small', text: tr('Zamieniono znaki niedozwolone w nazwach folderów.') }) : null,
-    hints);
+  return el('section', { class: 'dl-section' }, el('h2', { text: tr('Folder') }), field.el,
+    folderCharsChanged(p) ? el('p', { class: 'small muted', text: tr('Zamieniono znaki niedozwolone w nazwach folderów.') }) : null,
+    hints,
+    p.folder_override ? keyed(button(tr('Wróć do automatycznego'), () => patchPreview(entry, { folder: null }).catch(() => {}), { kind: 'link', iconName: 'rotate-ccw' }), 'folder-auto') : null);
 }
 
 async function loadHints(input, hints) {
@@ -782,32 +857,36 @@ async function loadHints(input, hints) {
   }
   const items = (Array.isArray(data) ? data : (data && data.items) || [])
     .map((x) => (typeof x === 'string' ? x : x && (x.path || x.name))).filter(Boolean).slice(0, 8);
-  hints.replaceChildren(...items.map((h) => el('button', {
-    class: 'hint', text: h, attrs: { type: 'button' },
-    on: { mousedown: (e) => e.preventDefault(), click: () => { input.value = h; input.dispatchEvent(new Event('change')); } },
-  })));
+  hints.replaceChildren(...(items.length ? [el('span', { class: 'small muted', text: tr('Istniejące foldery') })] : []), ...items.map((h) => el('button', {
+    class: 'btn dl-hint', attrs: { type: 'button' },
+    on: { mousedown: (e) => e.preventDefault(), click: () => { input.value = h; input.dispatchEvent(new Event('change')); input.blur(); } },
+  }, icon('folder'), el('span', { text: h }))));
 }
 
 function renderNamesEdit(entry) {
   const p = entry.preview;
-  const list = el('div', { class: 'names' });
+  const list = el('ul', { class: 'dl-names' });
   for (const t of p.tracks) {
     const path = p.paths && p.paths[t.key];
-    const auto = path ? stripExt(baseName(path.rel_path)) : '';
-    const input = el('input', { class: 'input', attrs: { type: 'text', 'aria-label': tr('Nazwa pliku: {title}', { title: t.title }), spellcheck: 'false' } });
-    input.value = t.name_override || auto;
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
-    input.addEventListener('change', () => {
-      const v = input.value.trim();
-      if (v === (t.name_override || auto)) return;
-      patchPreview(entry, { names: { [t.key]: v || null } }).catch(() => {});
-    });
-    const restore = button('', () => patchPreview(entry, { names: { [t.key]: null } }).catch(() => {}),
-      { kind: 'ghost icon-only', iconName: 'rotate-ccw', title: tr('Przywróć automatyczną') });
-    restore.disabled = !t.name_override;
-    list.append(el('div', { class: 'name-row' }, el('span', { class: 'track-no faint', text: trackNo(t) }), input, restore));
+    if (!path) continue;
+    const file = baseName(path.rel_path);
+    const name = t.name_override || stripExt(file);
+    if (entry.nameOpen === t.key) {
+      const close = () => { entry.nameOpen = null; renderCard(entry); };
+      const field = editField(tr('Nazwa pliku'), name, (v) => { if (v !== name) patchPreview(entry, { names: { [t.key]: v || null } }).catch(() => {}); }, { key: `name:${t.key}` });
+      list.append(el('li', { class: 'dl-name open' }, field.el, el('div', { class: 'dl-name-actions' },
+        keyed(button(tr('Gotowe'), close, { kind: 'link', iconName: 'check' }), 'name-done'),
+        t.name_override ? keyed(button(tr('Nazwa automatyczna'), () => { patchPreview(entry, { names: { [t.key]: null } }).then(close).catch(() => {}); }, { kind: 'link', iconName: 'rotate-ccw' }), 'name-auto') : null)));
+      continue;
+    }
+    const open = keyed(el('button', { class: 'dl-name-open', attrs: { type: 'button', 'aria-label': tr('Nazwa pliku: {title}', { title: t.title }) }, on: { click: () => {
+      entry.nameOpen = t.key;
+      renderCard(entry);
+      entry.body.querySelector(`[data-fk="${CSS.escape(`name:${t.key}`)}"]`).focus();
+    } } }, el('span', {}, stripExt(file), el('span', { class: 'muted', text: file.slice(stripExt(file).length) })), icon('pencil')), `rename:${t.key}`);
+    list.append(el('li', { class: 'dl-name' }, open));
   }
-  return el('div', { class: 'field' }, el('h3', {}, icon('file-text'), el('span', { text: tr('Nazwy plików') })), list);
+  return el('section', { class: 'dl-section' }, el('h2', { text: tr('Nazwy plików') }), list);
 }
 
 // "Porównaj źródła": every value side by side, also the differences the app does not ask about.

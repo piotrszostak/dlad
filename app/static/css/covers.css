@@ -4,9 +4,10 @@
 .cover-add .tile-img { border: 1px dashed var(--fg-3); background: transparent; }
 .cover-add .tile-img .icon { width: 28px; height: 28px; }
 .cover-add .tile-title { white-space: normal; color: var(--fg-2); }
-.cover-head { flex-wrap: wrap; }
+.covers { display: flex; flex-direction: column; gap: var(--gap-8); }
+.cover-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-2); }
 .cover-head .info { display: contents; }
-.cover-head .info-text { flex-basis: 100%; font-weight: 400; }
+.cover-head .info-text { flex-basis: 100%; max-width: none; font-weight: 400; font-stretch: 100%; letter-spacing: 0; }
 .cover-url { display: flex; flex-direction: column; gap: 8px; }
 .cover-picker { min-height: 120px; }
 .cover-picker .muted { display: flex; align-items: center; gap: 6px; }

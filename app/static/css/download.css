@@ -101,17 +101,31 @@ span.dl-version { color: var(--fg-2); font-weight: 500; }
 .dl-answered { display: flex; align-items: center; gap: var(--gap-8); padding-block: var(--gap-2); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .dl-answered > span { flex: 1; min-width: 0; }
 
-/* Details */
-.details { display: flex; flex-direction: column; gap: 20px; }
-.field { display: flex; flex-direction: column; gap: 8px; }
-.field h3 { display: flex; align-items: center; gap: 8px; color: var(--fg-2); }
-.field-head { display: flex; justify-content: space-between; align-items: center; }
-.hints { display: flex; flex-wrap: wrap; gap: 6px; }
-.hint { padding: 3px 10px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg-3); cursor: pointer; font-size: 0.85rem; }
-.hint:hover { border-color: var(--fg); background: var(--bg-4); }
-.track-no { font-variant-numeric: tabular-nums; font-size: 0.85rem; }
-.names { display: flex; flex-direction: column; gap: 6px; }
-.name-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+/* "Popraw": fields are a line of text with a rule below */
+.dl-edit-head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-16); }
+.btn.dl-done { min-height: 48px; padding-inline: var(--gap-16); gap: var(--gap-10); }
+.dl-edit-release, .dl-field, .dl-section { display: flex; flex-direction: column; min-width: 0; }
+.dl-edit-release { gap: var(--gap-14); }
+.dl-field > label { display: flex; flex-direction: column; min-width: 0; }
+.dl-edit-rest { display: flex; flex-direction: column; gap: var(--gap-36); margin-block-start: var(--gap-24); }
+.dl-section { gap: var(--gap-8); align-items: stretch; }
+.dl-section > .btn.link { align-self: flex-start; }
+.dl-fields { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: var(--gap-24); }
+.dl-input { width: 100%; min-height: 44px; padding: 0; border: 0; border-bottom: 1.5px solid var(--fg); border-radius: 0; background: transparent; font-size: 1.1rem; font-weight: 500; text-overflow: ellipsis; }
+.dl-input:focus { outline: none; border-color: var(--focus); box-shadow: 0 1.5px 0 var(--focus); }
+.dl-field.big .dl-input { min-height: 56px; padding-block: var(--gap-10); field-sizing: content; resize: none; font-size: 1.6rem; line-height: 1.2; font-weight: 650; font-stretch: 125%; letter-spacing: -0.02em; }
+.dl-field .dl-warn { padding-block-start: var(--gap-6); }
+.dl-hints { display: flex; flex-wrap: wrap; gap: var(--gap-8); }
+.dl-hints:empty { display: none; }
+.dl-hints > .small { flex-basis: 100%; }
+.dl-hint { min-height: 44px; border-color: var(--fg-3); background: transparent; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.dl-names { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+.dl-name { border-top: 1px solid var(--line); }
+.dl-name.open { padding-block: var(--gap-10) var(--gap-6); }
+.dl-name-open { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-14); width: 100%; min-height: 48px; padding: var(--gap-6) 0; border: 0; background: transparent; font-size: 1.05rem; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.dl-name-open > span { min-width: 0; }
+.dl-name-actions { display: flex; flex-wrap: wrap; gap: 0 var(--gap-24); }
+.dl-side:not(:empty) { padding-block-start: var(--gap-24); padding-inline-start: var(--page-x); }
 .table-wrap { overflow-x: auto; }
 .compare { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .compare th, .compare td { padding: var(--gap-8) var(--gap-10) var(--gap-8) 0; border-top: 1px solid var(--line); text-align: start; vertical-align: top; }
@@ -127,18 +141,25 @@ span.dl-version { color: var(--fg-2); font-weight: 500; }
 .tiles { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Beyond the header's own width the cover starts where the content does. */
-@media (min-width: 1441px) { .dl-cover-col { margin-inline-start: 0; } }
+@media (min-width: 1441px) { .dl-cover-col { margin-inline-start: 0; } .dl-side:not(:empty) { padding-inline-start: 0; } }
+.dl-editing { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.dl-editing .dl-cover-col { position: static; }
+.dl-editing .dl-title { font-size: 1.75rem; }
 @media (max-width: 980px) {
   .dl-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap-36); }
   .dl-title { font-size: 2rem; }
 }
 @media (max-width: 640px) {
-  .dl-preview { grid-template-columns: minmax(0, 1fr); gap: var(--gap-10); }
+  .dl-preview, .dl-editing { grid-template-columns: minmax(0, 1fr); gap: var(--gap-10); }
   .dl-cover-col { position: static; margin-inline: calc(-1 * var(--page-x)); }
   /* While questions wait, a smaller cover keeps them in the first screenful; it grows after the last answer. */
   .dl-cover { transition: width 0.4s var(--ease); }
   .dl-waiting .dl-cover { width: 232px; }
   .dl-title { font-size: 1.75rem; }
-  .name-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .name-row .track-no { display: none; }
+  /* One column: heading and fields, then the covers, then the rest; the big cover would push them away. */
+  .dl-editing { gap: var(--gap-24); padding-block: var(--gap-16) var(--gap-24); }
+  .dl-editing :is(.dl-body, .dl-cover-col) { display: contents; }
+  .dl-editing .dl-cover { display: none; }
+  .dl-editing .dl-side { order: 1; padding: 0; }
+  .dl-editing .dl-edit-rest { order: 2; margin: 0; }
 }

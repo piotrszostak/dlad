@@ -1,5 +1,5 @@
 // Cover tiles (T18): grid with source and resolution, full-size view, "Wklej adres obrazka",
-// "Wgraj własny plik". Slot download.details for the preview; coverGrid / openCoverPicker
+// "Wgraj własny plik". Slot download.cover (the "Popraw" view) for the preview; coverGrid / openCoverPicker
 // are exported for the Library ("Zmień okładkę", T21). API: app/api/cover_sources.py.
 import * as api from './api.js';
 import * as ui from './ui.js';
@@ -124,8 +124,8 @@ function renderSlot(container, ctx) {
   const p = ctx.preview;
   if (!p || p.layout === 'playlist' || !p.tracks || !p.tracks.length) return;
   const choose = (id) => ctx.patch({ cover: id }).catch(() => {});
-  const head = el('h3', { class: 'cover-head' }, icon('image'), el('span', { text: tr('Okładka') }), ui.info(HINT).el);
-  container.append(el('div', { class: 'field covers' }, head, coverGrid({
+  const head = el('h2', { class: 'cover-head' }, el('span', { text: tr('Okładka') }), ui.info(HINT).el);
+  container.append(el('div', { class: 'covers' }, head, coverGrid({
     covers: p.covers,
     chosen: p.chosen_cover,
     previewId: p.id,
@@ -134,4 +134,4 @@ function renderSlot(container, ctx) {
   })));
 }
 
-ui.registerSlot('download.details', renderSlot);
+ui.registerSlot('download.cover', renderSlot);
