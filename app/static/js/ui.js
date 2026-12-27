@@ -219,10 +219,11 @@ export function tile({ src = null, title = '', subtitle = '', selected = false, 
 }
 
 // Collapsible panel built on <details>. content: Node or () => Node (built on first open).
-export function collapsible(title, content, { open = false, onToggle = null } = {}) {
+// note: Node with the current state, shown under the title also when closed (class collapsible-note).
+export function collapsible(title, content, { open = false, onToggle = null, note = null } = {}) {
   const body = el('div', { class: 'collapsible-body' });
   const node = el('details', { class: 'collapsible' },
-    el('summary', {}, el('span', { text: title }), icon('chevron-down', 'icon chevron')), body);
+    el('summary', {}, note ? el('span', { class: 'collapsible-name' }, el('span', { text: title }), note) : el('span', { text: title }), icon('chevron-down', 'icon chevron')), body);
   let built = false;
   const build = () => {
     if (built) return;

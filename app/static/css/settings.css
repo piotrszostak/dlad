@@ -1,61 +1,71 @@
-/* Screen "Ustawienia" (owner: T16). */
-.screen-settings { display: flex; flex-direction: column; gap: 22px; }
-.s-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; }
-.s-col, .s-slot, .s-template, .s-cookies { display: flex; flex-direction: column; gap: 10px; }
-.s-col { gap: 18px; }
-.s-card { padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); display: flex; flex-direction: column; gap: 14px; }
-.s-head, .s-label { display: flex; align-items: flex-start; gap: 4px 6px; }
-.s-head > h2, .s-label > span:first-child { min-height: 30px; display: flex; align-items: center; }
-.s-head > h2 { gap: 8px; font-size: 1.02rem; }
-.s-head > h2 .icon { color: var(--fg-3); }
-/* The info bubble wraps to its own full-width line under the label. */
-.s-head, .s-label { flex-wrap: wrap; }
-.s-head .info, .s-label .info { display: contents; }
-.s-head .info-text, .s-label .info-text { flex-basis: 100%; max-width: none; }
-.s-row { display: flex; flex-direction: column; gap: 8px; }
-/* The language card lies above both columns. */
-.s-cols > .s-card { grid-column: 1 / -1; }
-.s-row > .btn-row, .s-card > .btn-row { align-self: flex-start; }
-.s-label { font-weight: 600; color: var(--fg-2); font-size: 0.9rem; }
-.s-label .info-text { font-weight: 400; }
-.s-list, .s-order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.s-list li, .s-order li, .s-inline, .s-cmd, .s-warn { display: flex; align-items: center; gap: 10px; }
-.s-list li, .s-order li { padding: 5px 0; }
-.s-grow, .s-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.s-num { width: 1.5ch; text-align: right; }
-.s-order li:first-child .btn.up, .s-order li:last-child .btn.down { visibility: hidden; }
-.s-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--error); }
-.s-dot.ok { background: var(--ok); }
-code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; font-size: 0.86rem; }
-.s-cmd { padding: 6px 6px 6px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg); }
-.s-cmd code { flex: 1; overflow-x: auto; white-space: nowrap; }
-.s-examples { display: flex; flex-direction: column; gap: 6px; min-height: 1.5em; }
-.s-ex { display: flex; flex-direction: column; }
-.s-ex code { color: var(--fg); overflow-wrap: anywhere; }
-.s-error { color: var(--error); }
-.s-error:empty { display: none; }
-.s-warn { align-items: flex-start; color: var(--warn); font-size: 0.9rem; }
-.s-warn .icon { margin-top: 2px; }
-/* Two columns where labels fit, one on phones (labels must not touch the next toggle). */
-.s-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px 20px; }
-.s-num-input { width: 14ch; }
-.s-slot:empty { display: none; }
+/* Screen "Ustawienia" (owner: T16): common choices on the left, rare ones folded on the right. */
+.s-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--gap-36) var(--gap-64); align-items: start; padding-block-end: var(--gap-36); }
+.s-main { display: flex; flex-direction: column; gap: var(--gap-36); min-width: 0; }
+.screen-settings h1 { font-size: 2.75rem; line-height: 1.12; letter-spacing: -0.025em; }
+.s-main > header { display: flex; flex-direction: column; gap: var(--gap-6); }
+.s-section { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-10); min-width: 0; }
+.s-section > * { max-width: 100%; }
+.s-section h2 { font-size: 1.5rem; }
+.s-name, .s-switch .toggle > span:last-child { font-size: 1.05rem; font-weight: 600; }
 
-@media (max-width: 1000px) {
+/* The info bubble wraps to its own full-width line under the heading or label. */
+.s-head, .s-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--gap-8); }
+.s-head { min-height: 44px; }
+.s-head .info, .s-switch .info { display: contents; }
+.s-head .info-btn, .s-switch .info-btn, .btn.s-square { flex: none; width: 44px; height: 44px; }
+.s-head .info-text, .s-switch .info-text { flex-basis: 100%; max-width: 62ch; margin-block-end: var(--gap-8); }
+
+/* The parts of the switch join the row, so the "i" fits between its name and the track. */
+.s-habits { align-items: stretch; gap: var(--gap-8); }
+.s-switch { position: relative; }
+.s-switch .toggle { display: contents; }
+.s-switch .toggle > span:last-child { cursor: pointer; }
+.s-switch .toggle-track { order: 1; margin-inline-start: auto; cursor: pointer; }
+.s-switch .info-text { order: 2; }
+
+.s-template, .s-examples { display: flex; flex-direction: column; gap: var(--gap-14); width: 100%; min-width: 0; }
+.s-examples { gap: var(--gap-6); min-height: 1.5em; }
+.s-ex { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.s-input { width: 100%; min-height: 44px; padding: 0; border: 0; border-bottom: 1.5px solid var(--fg); border-radius: 0; background: transparent; font-size: 1.05rem; }
+.s-input:focus { outline: none; border-color: var(--focus); box-shadow: 0 1.5px 0 var(--focus); }
+.s-input::placeholder { color: var(--fg-2); opacity: 1; }
+code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; }
+.s-folders { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gap-12); overflow-wrap: anywhere; }
+.s-folders li { display: flex; flex-direction: column; font-size: 1.05rem; }
+.s-cmd { display: flex; align-items: center; gap: var(--gap-8); width: 100%; padding: var(--gap-4) var(--gap-4) var(--gap-4) var(--gap-14); background: var(--bg-3); }
+.s-cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.s-cmd .btn:hover { background: var(--bg-4); }
+
+/* Rarely needed */
+.s-rare { min-width: 0; border-bottom: 1px solid var(--line); }
+.s-rare-title { padding-block: var(--gap-14) var(--gap-10); font-size: 1.05rem; font-weight: 500; font-stretch: 100%; letter-spacing: 0; }
+.s-fold { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-12); padding-block-end: var(--gap-10); min-width: 0; }
+.s-fold > * { max-width: 100%; }
+.s-chips { display: flex; flex-wrap: wrap; gap: var(--gap-8); }
+.s-chip { display: inline-flex; align-items: center; gap: var(--gap-6); min-height: 44px; padding: 0 var(--gap-12); border: 1.5px solid var(--fg-3); border-radius: var(--radius-s); background: transparent; cursor: pointer; }
+.s-chip .icon { display: none; }
+.s-chip[aria-checked="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
+.s-chip[aria-checked="true"] .icon { display: block; }
+@media (hover: hover) {
+  .s-chip:hover { background: var(--bg-3); }
+  .s-chip[aria-checked="true"]:hover { background: var(--accent-hover); }
+}
+.s-pace { display: flex; flex-wrap: wrap; gap: var(--gap-12) var(--gap-36); }
+.s-field { display: flex; flex-direction: column; gap: var(--gap-4); }
+.s-rows { list-style: none; align-self: stretch; margin: 0; padding: 0; }
+.s-rows li { display: flex; align-items: center; gap: var(--gap-4); min-height: 48px; border-top: 1px solid var(--line); }
+.s-grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.s-rows .btn:disabled { visibility: hidden; }
+.s-actions, .s-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-4) var(--gap-24); }
+.btn.s-big { min-height: 48px; padding-inline: var(--gap-16); gap: var(--gap-10); font-weight: 600; }
+.s-doc { display: inline-flex; align-items: center; gap: var(--gap-6); min-height: 44px; }
+.s-doc .icon { width: 14px; height: 14px; }
+
+@media (max-width: 980px) {
   .s-cols { grid-template-columns: minmax(0, 1fr); }
+  .screen-settings h1 { font-size: 2rem; }
 }
 @media (max-width: 640px) {
-  .s-card { padding: var(--gap-14); }
-  /* Folder row: the whole path on its own line, role and state below it. */
-  .s-list li:has(.s-path) { --dot: 9px; flex-wrap: wrap; gap: var(--gap-2) var(--gap-10); }
-  .s-path { flex-basis: calc(100% - var(--dot) - var(--gap-10)); white-space: normal; overflow-wrap: anywhere; }
-  .s-path + span { margin-inline-start: calc(var(--dot) + var(--gap-10)); }
+  .screen-settings h1 { font-size: 1.75rem; }
+  .s-section h2 { font-size: 1.25rem; }
 }
-
-/* Cookies and PO token cards: short facts with icons, links to docs. */
-.s-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; color: var(--fg-2); }
-.s-facts li { display: flex; align-items: flex-start; gap: 10px; }
-.s-facts .icon { flex: none; margin-top: 2px; color: var(--fg-3); }
-.s-links { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.88rem; }
-.s-doc { color: var(--accent); }
-.s-doc .icon { width: 14px; height: 14px; margin-left: 4px; vertical-align: -2px; }

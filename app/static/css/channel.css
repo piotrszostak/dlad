@@ -6,7 +6,6 @@
 /* In reach over a long wall: the choice is made below, the previews open from here. */
 .ch-tools { position: sticky; top: var(--header); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-8) var(--gap-24); padding-block: var(--gap-8); background: var(--bg); box-shadow: -6px 0 var(--bg), 6px 0 var(--bg); }
 .btn.ch-go { min-height: 48px; margin-inline-start: auto; padding-inline: var(--gap-16); }
-.ch-tools .btn-seg { min-height: 40px; }
 .ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--gap-24) var(--gap-14); }
 .ch-tile { min-width: 0; cursor: pointer; }
 .ch-cover { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; background: var(--bg-4); color: var(--fg-2); }

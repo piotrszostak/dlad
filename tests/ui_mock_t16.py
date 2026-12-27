@@ -34,7 +34,7 @@ PORT = int(os.environ.get("DLAD_PORT", "8767"))
 JsonBody = Annotated[dict, Body()]
 LIBRARY = "/home/user/Muzyka"
 FOLDERS = [
-    {"path": LIBRARY, "role": "library", "exists": True, "writable": True},
+    {"path": LIBRARY, "role": "library", "exists": True, "writable": True, "free": 212_400_000_000},
     {"path": "/run/media/user/USB", "role": "extra", "exists": True, "writable": True},
     {"path": "/mnt/nas/muzyka", "role": "extra", "exists": True, "writable": False},
 ]
@@ -418,6 +418,7 @@ def create_app() -> FastAPI:
                 "ytmusicapi": {"ok": True, "version": "1.11.0"},
             },
             "cookies": {"present": state["cookies"]},
+            "pot": {"enabled": False, "plugin": None, "version": None, "problem": None},
         }
 
     # Our routes replace the same paths in ui_mock.

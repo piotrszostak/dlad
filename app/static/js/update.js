@@ -1,4 +1,4 @@
-// yt-dlp updates (owner: T22): banner in slot "app.banner", card in slot "settings.sections".
+// yt-dlp updates (owner: T22): banner in slot "app.banner", folded row in slot "settings.sections".
 // State: GET /api/system/update; changes arrive as SSE "system.update_available" (full state).
 import * as api from './api.js';
 import * as ui from './ui.js';
@@ -10,6 +10,7 @@ const POLL_MS = 3000;
 
 let state = null;
 const listeners = new Set();
+let unwatchRow = () => {}; // the settings screen may be drawn again
 let pollTimer = null;
 
 function setState(next) {
@@ -55,6 +56,7 @@ const check = () => act('check', tr('Nie udało się sprawdzić wersji.'));
 function watch(fn) {
   listeners.add(fn);
   if (state) fn();
+  return () => listeners.delete(fn);
 }
 
 function versionText(v) {
@@ -101,43 +103,45 @@ function renderBanner(container) {
   });
 }
 
-// ---------------------------------------------------------------- settings card
-function renderCard(container) {
+// ---------------------------------------------------------------- settings row
+function renderRow(container) {
   ui.loadCss('update');
-  const body = el('div', { class: 'upd-body' });
-  const card = el('section', { class: 's-card upd-card' },
-    el('div', { class: 's-head' },
-      el('h2', {}, icon('rotate-ccw'), el('span', { text: tr('Aktualizacje yt-dlp') })),
-      ui.info(tr('YouTube często coś zmienia, a nieaktualny yt-dlp to najczęstsza przyczyna błędów. Aplikacja sprawdza nową wersję przy starcie i raz na dobę, ale niczego nie instaluje sama. Trwające pobierania kończą się na starej wersji.'), { label: tr('Wyjaśnienie: Aktualizacje yt-dlp') }).el),
-    body);
-  container.append(card);
-  watch(() => {
+  const body = el('div', { class: 's-fold' });
+  const note = el('span', { class: 'collapsible-note' });
+  const row = ui.collapsible(tr('Aktualizacja yt-dlp'), body, { note });
+  container.append(row);
+  // Until the first state arrives (or when it cannot be read).
+  note.textContent = tr('jeszcze nie sprawdzono');
+  body.append(button(tr('Sprawdź teraz'), check, { kind: 'link' }));
+  let offered = null; // version the row has opened itself for; closing it then stays closed
+  unwatchRow();
+  unwatchRow = watch(() => {
     const s = state;
+    const latest = s.latest ? s.latest.yt_dlp : null;
+    const failed = s.status === 'error' && s.error;
+    const busy = s.status === 'installing';
+    note.textContent = busy ? tr('aktualizuję…') : failed ? tr('aktualizacja nie powiodła się')
+      : s.update_available ? tr('jest nowsza wersja') : s.check_error || !s.current ? tr('nie udało się sprawdzić')
+        : s.latest ? tr('najnowsza wersja') : tr('jeszcze nie sprawdzono');
+    note.classList.toggle('bad', !!failed && !busy);
+    if (s.update_available && offered !== latest) { offered = latest; row.open = true; }
     const source = s.mode === 'container' && s.current
       ? (s.current.source === 'pylib' ? ` (${tr('zaktualizowany w aplikacji')})` : ` (${tr('z obrazu')})`) : '';
-    const latest = s.latest ? s.latest.yt_dlp : null;
     const checked = when(s.checked_at);
-    const rows = [
-      [tr('Zainstalowana'), s.current ? `${versionText(s.current)}${source}` : tr('nie udało się sprawdzić')],
-      [tr('Najnowsza w PyPI'), ui.formatDateVersion(latest) || (s.check_error ? tr('nie udało się sprawdzić') : tr('jeszcze nie sprawdzono'))],
-    ];
-    const notes = [];
-    if (checked) notes.push(el('p', { class: 'faint small', text: tr('Sprawdzono: {checked}', { checked }) }));
-    if (s.check_error) notes.push(el('p', { class: 's-warn' }, icon('alert'), el('span', { text: s.check_error })));
-    if (s.status === 'error' && s.error) notes.push(el('p', { class: 's-error', text: s.error }));
-    if (s.latest && !s.update_available && s.status !== 'installing' && s.current) {
-      notes.push(el('p', { class: 'upd-ok small' }, icon('check'), el('span', { text: tr('Masz najnowszą wersję.') })));
-    }
-    const upd = button(tr('Aktualizuj yt-dlp'), install, { kind: 'primary', iconName: 'download' });
-    upd.disabled = !s.update_available;
-    const actions = s.status === 'installing' ? installing()
-      : el('div', { class: 'upd-actions' }, upd, button(tr('Sprawdź teraz'), check, { kind: 'ghost', iconName: 'rotate-ccw' }));
-    body.replaceChildren(
-      el('ul', { class: 's-list' }, rows.map(([k, v]) => el('li', {},
-        el('span', { class: 's-grow', text: k }), el('span', { class: 'muted small upd-ver', text: v })))),
-      ...notes,
-      actions,
-      el('p', { class: 'faint small', text: tr('ytmusicapi i resztę aplikacji aktualizuje polecenie dlad update.') }));
+    const warn = (text) => el('p', { class: 'warn-line' }, icon('alert'), el('span', { text }));
+    const parts = [el('p', {}, tr('Masz'), ' ', nowrap(versionText(s.current)), source,
+      ...(latest ? [', ', tr('najnowsza'), ' ', nowrap(ui.formatDateVersion(latest))] : []))];
+    if (s.check_error) parts.push(warn(s.check_error));
+    if (failed) parts.push(warn(s.error));
+    parts.push(busy ? installing() : el('div', { class: 's-actions' },
+      s.update_available ? button(failed ? tr('Spróbuj ponownie') : tr('Aktualizuj'), install, { kind: 'primary s-big' }) : null,
+      button(tr('Sprawdź teraz'), check, { kind: 'link' })));
+    const small = (text) => el('p', { class: 'muted small', text });
+    if (checked) parts.push(small(tr('Sprawdzono: {checked}', { checked })));
+    parts.push(
+      small(tr('YouTube często coś zmienia, a nieaktualny yt-dlp to najczęstsza przyczyna błędów. Aplikacja sprawdza nową wersję przy starcie i raz na dobę, ale niczego nie instaluje sama. Trwające pobierania kończą się na starej wersji.')),
+      small(tr('ytmusicapi i resztę aplikacji aktualizuje polecenie dlad update.')));
+    body.replaceChildren(...parts);
   });
 }
 
@@ -146,5 +150,5 @@ api.subscribe('system', (type, data) => {
   if (type === 'system.update_available') setState(data);
 });
 ui.registerSlot('app.banner', renderBanner);
-ui.registerSlot('settings.sections', renderCard);
+ui.registerSlot('settings.sections', renderRow);
 refresh();

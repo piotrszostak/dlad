@@ -161,18 +161,19 @@ input, textarea, button { font: inherit; color: inherit; }
 @media (hover: hover) { .btn.link:hover > span { text-decoration-thickness: 2px; } }
 .btn.outline { border: 1.5px solid var(--fg); background: transparent; }
 @media (hover: hover) { .btn.outline:hover { background: var(--bg-3); } }
-.btn-row { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius-s); }
-.btn-seg { padding: 5px 12px; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--fg-2); cursor: pointer; }
+.btn-row { display: inline-flex; flex-wrap: wrap; gap: var(--gap-6); }
+.btn-seg { min-width: 52px; min-height: 44px; padding: 0 var(--gap-6); border: 0; border-bottom: 3px solid var(--line); background: transparent; color: var(--fg-2); font-size: 1.05rem; cursor: pointer; }
 .btn-seg:hover { color: var(--fg); }
-.btn-seg.active { background: var(--bg-4); color: var(--fg); font-weight: 600; }
+.btn-seg.active { border-color: var(--fg); color: var(--fg); font-weight: 700; }
 
 /* Toggle */
 .toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
 .toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.toggle-track { width: 34px; height: 20px; border-radius: 10px; background: var(--bg-4); position: relative; transition: background 0.15s; flex: none; }
-.toggle-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg-2); transition: transform 0.15s, background 0.15s; }
+.toggle { min-height: 44px; }
+.toggle-track { width: 56px; height: 30px; border: 1.5px solid var(--fg); border-radius: var(--radius-s); position: relative; transition: background 0.15s; flex: none; }
+.toggle-track::after { content: ""; position: absolute; top: 3.5px; left: 4px; width: 20px; height: 20px; background: var(--fg); transition: transform 0.15s, background 0.15s; }
 .toggle input:checked + .toggle-track { background: var(--accent); }
-.toggle input:checked + .toggle-track::after { transform: translateX(14px); background: var(--accent-fg); }
+.toggle input:checked + .toggle-track::after { transform: translateX(25px); background: var(--accent-fg); }
 .toggle input:focus-visible + .toggle-track { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 /* Inputs */
@@ -230,6 +231,10 @@ input[type="checkbox"]:not([role="switch"]):checked::before { content: ""; width
 .collapsible > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; padding: 12px 0; cursor: pointer; color: var(--fg-2); font-weight: 600; }
 .collapsible > summary::-webkit-details-marker { display: none; }
 .collapsible > summary:hover { color: var(--fg); }
+/* With a note: a name and its state, readable without opening */
+.collapsible-name { display: flex; flex-direction: column; min-width: 0; color: var(--fg); font-size: 1.05rem; overflow-wrap: anywhere; }
+.collapsible-note { color: var(--fg-2); font-size: 0.9rem; font-weight: 400; }
+.collapsible-note.bad { color: var(--warn); font-weight: 500; }
 .collapsible .chevron { transition: transform 0.15s; }
 .collapsible[open] .chevron { transform: rotate(180deg); }
 .collapsible-body { padding-bottom: 12px; display: flex; flex-direction: column; gap: 18px; }

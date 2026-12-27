@@ -1,9 +1,11 @@
 // Screen "Ustawienia" (owner: T16). Settings: app/settings.py (presets are not shown, docs/decyzje.md); folders, tools and
-// cookies: GET /system/status (app/api/system.py). Extra sections via slot "settings.sections".
+// cookies: GET /system/status (app/api/system.py). Left: what is changed now and then; right: rare things, folded, with
+// their state readable without opening. Extra folded rows via slot "settings.sections".
 import * as api from './api.js';
 import * as ui from './ui.js';
+import * as autodownload from './autodownload.js';
 import { DEFAULT_TILES, joinTiles, parseTiles, tileEditor } from './template-tiles.js';
-import { tr } from './i18n.js';
+import { tr, locale } from './i18n.js';
 
 const { el, icon, button } = ui;
 
@@ -31,9 +33,17 @@ const TOOL_LABELS = { ffmpeg: 'ffmpeg', deno: 'Deno', ytmusicapi: 'ytmusicapi' }
 
 const state = { settings: null, status: null };
 let root;
+let offAutoChange = () => {};
 
 // ---------------------------------------------------------------- helpers
-async function save(patch) {
+// One request at a time, so quick clicks are saved in the order they were made.
+let lastSave = Promise.resolve();
+function save(patch) {
+  lastSave = lastSave.then(() => send(patch));
+  return lastSave;
+}
+
+async function send(patch) {
   try {
     state.settings = await api.put('/settings', patch);
     return true;
@@ -43,29 +53,34 @@ async function save(patch) {
   }
 }
 
-// Optional hint is folded behind an "i" button (ui.info) next to the heading or label.
+// The hint is folded behind an "i" button (ui.info) next to the heading or label.
 function hintButton(hint, about) {
   return hint ? ui.info(hint, { label: tr('Wyjaśnienie: {about}', { about }) }).el : null;
 }
 
-function card({ title, iconName, hint = null }, ...children) {
-  return el('section', { class: 's-card' },
-    el('div', { class: 's-head' }, el('h2', {}, icon(iconName), el('span', { text: title })), hintButton(hint, title)),
-    ...children);
+function section(title, hint, ...children) {
+  return el('section', { class: 's-section' },
+    el('div', { class: 's-head' }, el('h2', { text: title }), hintButton(hint, title)), ...children);
 }
 
-function row(label, control, hint = null) {
-  return el('div', { class: 's-row' },
-    el('div', { class: 's-label' }, el('span', { text: label }), hintButton(hint, label)),
-    control);
+// A folded row; note(text, bad) sets the state under its name.
+function fold(title, ...children) {
+  const line = el('span', { class: 'collapsible-note' });
+  return {
+    el: ui.collapsible(title, el('div', { class: 's-fold' }, ...children), { note: line }),
+    note(text, bad = false) {
+      line.textContent = text;
+      line.classList.toggle('bad', bad);
+    },
+  };
 }
 
-function dot(ok) {
-  return el('span', { class: `s-dot ${ok ? 'ok' : 'bad'}`, attrs: { 'aria-label': ok ? tr('w porządku') : tr('problem') } });
+function warnLine(text) {
+  return el('p', { class: 'warn-line' }, icon('alert'), el('span', { text }));
 }
 
-function fact(iconName, text) {
-  return el('li', {}, icon(iconName), el('span', { text }));
+function small(text) {
+  return el('p', { class: 'small muted', text });
 }
 
 function docLink(label, href) {
@@ -83,17 +98,18 @@ function copyCommand(text) {
       getSelection().selectAllChildren(code);
       ui.toast(tr('Zaznaczono polecenie: skopiuj je skrótem Ctrl+C.'));
     }
-  }, { kind: 'ghost icon-only', iconName: 'copy', title: tr('Kopiuj') }));
+  }, { kind: 'ghost icon-only s-square', iconName: 'copy', title: tr('Kopiuj') }));
 }
 
-function savingToggle(label, value, patchFor) {
-  const t = ui.toggle(label, value, async (on) => { if (!(await save(patchFor(on)))) t.set(!on); });
-  return t;
+// Name and "i" on the left, the switch at the right edge.
+function switchRow(label, hint, value, onChange) {
+  const t = ui.toggle(label, value, onChange);
+  return { el: el('div', { class: 's-switch' }, t.el, hintButton(hint, label)), set: t.set };
 }
 
 // Template chooser: built-in buttons, tiles (template-tiles.js) and own field, with a debounced live preview.
 function templatePicker(initial, onValid) {
-  const input = el('input', { class: 'input mono', attrs: { type: 'text', spellcheck: 'false', 'aria-label': tr('Własny szablon nazwy') } });
+  const input = el('input', { class: 's-input mono', attrs: { type: 'text', spellcheck: 'false', 'aria-label': tr('Własny szablon nazwy') } });
   const out = el('div', { class: 's-examples', attrs: { 'aria-live': 'polite' } });
   const options = [...TEMPLATES, { value: TILES, label: tr('Z kafelków') }, { value: CUSTOM, label: tr('Własny') }];
   const isBuiltin = (v) => TEMPLATES.some((o) => o.value === v);
@@ -129,11 +145,11 @@ function templatePicker(initial, onValid) {
       const res = await api.post('/settings/template-preview', { template: v });
       if (n !== seq) return;
       out.replaceChildren(...(res.examples || []).map((ex, i) => el('div', { class: 's-ex' },
-        el('span', { class: 'faint small', text: EXAMPLE_LABELS[i] || '' }), el('code', { text: ex }))));
+        el('span', { class: 'muted small', text: EXAMPLE_LABELS[i] || '' }), el('span', { text: ex }))));
       onValid(v);
     } catch (err) {
       if (n !== seq) return;
-      out.replaceChildren(el('p', { class: 's-error', text: api.errorMessage(err, tr('Nieprawidłowy szablon nazwy.')) }));
+      out.replaceChildren(warnLine(api.errorMessage(err, tr('Nieprawidłowy szablon nazwy.'))));
     }
   }
   input.value = initial || TEMPLATES[0].value;
@@ -149,7 +165,7 @@ function templatePicker(initial, onValid) {
 // ---------------------------------------------------------------- sections
 // The whole app (server messages too) speaks the chosen language, so a change reloads the page.
 // The title and the names of the languages stay readable for someone who does not know the current one.
-function languageCard() {
+function languageSection() {
   const saved = state.settings.language;
   const apply = async (v) => {
     if (!await save({ language: v })) { row.set(saved); return; }
@@ -176,99 +192,181 @@ function languageCard() {
       });
       m.el.addEventListener('close', () => { if (!confirmed) row.set(saved); });
     }, { label: tr('Język') });
-  return card({ title: 'Język / Language', iconName: 'languages',
-    hint: tr('Automatycznie: polski, gdy przeglądarka jest po polsku, a w innym wypadku angielski. Wybór dotyczy całej aplikacji i polecenia dlad. Zmiana języka zmienia też nazwę folderu z playlistami (Playlisty albo Playlists). Uwagi, logi i nazwy utworów zapisane wcześniej zostają w języku, w którym powstały.') },
+  return section('Język / Language',
+    tr('Automatycznie: polski, gdy przeglądarka jest po polsku, a w innym wypadku angielski. Wybór dotyczy całej aplikacji i polecenia dlad. Zmiana języka zmienia też nazwę folderu z playlistami (Playlisty albo Playlists). Uwagi, logi i nazwy utworów zapisane wcześniej zostają w języku, w którym powstały.'),
     row.el);
 }
 
-function foldersCard() {
+function freeSpace(bytes) {
+  const gb = bytes / 1e9;
+  return tr('{n} GB wolne', { n: gb.toLocaleString(locale, { maximumFractionDigits: gb < 10 ? 1 : 0 }) });
+}
+
+function foldersSection() {
   const folders = state.status ? state.status.folders || [] : [];
-  const list = el('ul', { class: 's-list' }, folders.map((f) => el('li', {},
-    dot(f.exists && f.writable),
-    el('code', { class: 's-path', text: f.path }),
-    el('span', { class: 'faint small', text: f.role === 'library' ? tr('biblioteka') : tr('dodatkowy') }),
-    el('span', { class: 'small muted', text: !f.exists ? tr('nie istnieje') : f.writable ? tr('zapisywalny') : tr('brak zapisu') }))));
-  return card({ title: tr('Foldery'), iconName: 'folder-open',
-    hint: tr('Nowy folder dodasz w terminalu. Aplikacja uruchomi się wtedy ponownie.') },
-    list,
+  const list = el('ul', { class: 's-folders' }, folders.map((f) => {
+    const ok = f.exists && f.writable;
+    const name = f.role === 'library' ? tr('Biblioteka') : f.path.split('/').filter(Boolean).pop() || f.path;
+    const facts = ok ? [tr('dostępny'), Number.isFinite(f.free) ? freeSpace(f.free) : null].filter(Boolean) : [];
+    return el('li', {},
+      el('span', {}, el('strong', { text: name }), facts.length ? `, ${facts.join(', ')}` : null),
+      el('span', { class: 'muted', text: f.path }),
+      ok ? null : warnLine(f.exists ? tr('Aplikacja nie może zapisywać w tym folderze.') : tr('Tego folderu nie ma na dysku.')));
+  }));
+  return section(tr('Foldery'), null,
+    state.status ? list : warnLine(tr('Nie udało się sprawdzić folderów.')),
+    small(tr('Nowy folder dodasz w terminalu. Aplikacja uruchomi się wtedy ponownie.')),
     copyCommand(tr('dlad folder add <ścieżka>')));
 }
 
-function downloadCard() {
-  const s = state.settings;
-  const fmt = ui.buttonRow(FORMATS, s.default_format, async (v) => {
-    if (!(await save({ default_format: v }))) fmt.set(state.settings.default_format);
+function formatSection() {
+  const about = small('');
+  const explain = (v) => { about.textContent = (FORMATS.find((f) => f.value === v) || { hint: '' }).hint; };
+  const row = ui.buttonRow(FORMATS.map(({ value, label }) => ({ value, label })), state.settings.default_format, async (v) => {
+    explain(v);
+    if (await save({ default_format: v })) return;
+    row.set(state.settings.default_format);
+    explain(state.settings.default_format);
   }, { label: tr('Domyślny format') });
-  const tpl = templatePicker(s.template, (v) => { if (v !== state.settings.template) save({ template: v }); });
-  const discs = ui.buttonRow([{ value: 'single', label: tr('Jednopłytowe') }, { value: 'multi', label: tr('Wielopłytowe') }], s.release_discs,
-    async (v) => { if (!(await save({ release_discs: v }))) discs.set(state.settings.release_discs); }, { label: tr('Preferowane wydanie') });
-  return card({ title: tr('Pobieranie'), iconName: 'download' },
-    row(tr('Domyślny format'), fmt.el, tr('opus i m4a bez ponownej konwersji, mp3 najbardziej zgodny')),
-    row(tr('Szablon nazwy'), tpl, tr('Podgląd na przykładowym albumie. Rozszerzenie dochodzi samo.')),
-    row(tr('Preferowane wydanie'), discs.el, tr('Ten sam album bywa wydany na jednej płycie i na kilku, np. na podwójnym winylu. Przy tej samej liczbie utworów aplikacja wybierze wydanie wskazane tutaj. Jednopłytowe daje nazwy „01 - Tytuł”, wielopłytowe „1-01 - Tytuł”. Gdy Deezer dzieli album na płyty, zawsze pierwszeństwo ma wielopłytowe. Zmiana działa od następnego wklejonego linku.')));
+  explain(state.settings.default_format);
+  return section(tr('Domyślny format'), null, row.el, about);
 }
 
-function coversCard() {
-  const list = el('ol', { class: 's-order' });
-  const draw = () => list.replaceChildren(...state.settings.cover_sources_order.map((src, i, arr) => el('li', {},
-    el('span', { class: 'faint s-num', text: String(i + 1) }),
-    el('span', { class: 's-grow', text: COVER_LABELS[src] || src }),
-    button('', () => move(i, -1), { kind: 'ghost icon-only up', iconName: 'arrow-up', title: tr('W górę') }),
-    button('', () => move(i, 1), { kind: 'ghost icon-only down', iconName: 'arrow-down', title: tr('W dół') }))));
-  const move = async (i, delta) => {
-    const order = [...state.settings.cover_sources_order];
-    const j = i + delta;
-    if (j < 0 || j >= order.length) return;
-    [order[i], order[j]] = [order[j], order[i]];
-    await save({ cover_sources_order: order });
-    draw();
-  };
-  draw();
-  return card({ title: tr('Źródła okładek'), iconName: 'image', hint: tr('Pierwsze źródło ma pierwszeństwo przy wyborze okładki.') }, list);
+function nameSection() {
+  return section(tr('Nazwa pliku'), tr('Podgląd na przykładowym albumie. Rozszerzenie dochodzi samo.'),
+    templatePicker(state.settings.template, (v) => { if (v !== state.settings.template) save({ template: v }); }));
 }
 
-function processingCard() {
-  const s = state.settings;
-  const cats = new Set(s.sponsorblock_categories || []);
-  const toggles = SB_CATEGORIES.map(([id, label]) => {
-    const t = ui.toggle(label, cats.has(id), async (on) => {
-      const next = new Set(state.settings.sponsorblock_categories || []);
-      if (on) next.add(id); else next.delete(id);
-      if (!(await save({ sponsorblock_categories: [...next] }))) t.set(!on);
+function habitsSection() {
+  const auto = switchRow(tr('Pobieraj bez klikania'), tr('Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.'),
+    autodownload.get(state.settings), autodownload.set);
+  offAutoChange();
+  offAutoChange = autodownload.onChange(auto.set);
+  const gain = switchRow(tr('Wyrównanie głośności'),
+    tr('Zapisuje w pliku, jak głośny jest album (tagi ReplayGain). Odtwarzacz, który je czyta, wyrówna głośność, a dźwięk w pliku się nie zmienia.'),
+    state.settings.replaygain, async (on) => { if (!(await save({ replaygain: on }))) gain.set(!on); });
+  const label = tr('Preferowane wydanie');
+  const discs = ui.buttonRow([{ value: 'single', label: tr('Jednopłytowe') }, { value: 'multi', label: tr('Wielopłytowe') }], state.settings.release_discs,
+    async (v) => { if (!(await save({ release_discs: v }))) discs.set(state.settings.release_discs); }, { label });
+  return el('section', { class: 's-section s-habits' }, auto.el, gain.el,
+    el('div', {},
+      el('div', { class: 's-head' }, el('span', { class: 's-name', text: label }),
+        hintButton(tr('Ten sam album bywa wydany na jednej płycie i na kilku, np. na podwójnym winylu. Przy tej samej liczbie utworów aplikacja wybierze wydanie wskazane tutaj. Jednopłytowe daje nazwy „01 - Tytuł”, wielopłytowe „1-01 - Tytuł”. Gdy Deezer dzieli album na płyty, zawsze pierwszeństwo ma wielopłytowe. Zmiana działa od następnego wklejonego linku.'), label)),
+      discs.el));
+}
+
+// ---------------------------------------------------------------- rarely needed
+function sponsorFold() {
+  const on = new Set(state.settings.sponsorblock_categories || []); // ahead of the saved list during quick clicks
+  const flip = (id) => { if (!on.delete(id)) on.add(id); };
+  const chips = SB_CATEGORIES.map(([id, label]) => {
+    const chip = el('button', { class: 's-chip', attrs: { type: 'button', role: 'checkbox' } }, icon('check'), el('span', { text: label }));
+    chip.addEventListener('click', async () => {
+      flip(id);
+      draw();
+      if (await save({ sponsorblock_categories: [...on] })) return;
+      flip(id);
+      draw();
     });
-    return t.el;
+    return [id, chip];
   });
-  return card({ title: tr('Dźwięk'), iconName: 'volume-2' },
-    row('ReplayGain', savingToggle(tr('Wyrównuj głośność (tagi ReplayGain)'), s.replaygain, (on) => ({ replaygain: on })).el),
-    row('SponsorBlock', el('div', { class: 's-grid' }, toggles),
-      tr('Wycinane fragmenty filmów. Nie dotyczy oficjalnego audio z YouTube Music.')));
+  const f = fold(tr('Wycinanie gadania, SponsorBlock'),
+    small(tr('Wycinane fragmenty filmów. Nie dotyczy oficjalnego audio z YouTube Music.')),
+    el('div', { class: 's-chips' }, chips.map(([, chip]) => chip)));
+  function draw() {
+    for (const [id, chip] of chips) chip.setAttribute('aria-checked', String(on.has(id)));
+    const n = SB_CATEGORIES.filter(([id]) => on.has(id)).length;
+    f.note(n ? tr('{n} z {total} kategorii', { n, total: SB_CATEGORIES.length }) : tr('nic nie wycina'));
+  }
+  draw();
+  return f.el;
 }
 
-function queueCard() {
-  const s = state.settings;
-  const par = ui.buttonRow([{ value: 1, label: '1 album' }, { value: 2, label: tr('2 albumy') }], s.parallel_albums,
-    async (v) => { if (!(await save({ parallel_albums: v }))) par.set(state.settings.parallel_albums); });
-  const rate = el('input', { class: 'input s-num-input', attrs: { type: 'number', min: 1, step: 1, placeholder: tr('bez limitu'), 'aria-label': tr('Limit prędkości w kB/s') } });
-  rate.value = s.rate_limit_bps ? String(Math.round(s.rate_limit_bps / 1024)) : '';
+function paceFold() {
+  const kbOf = () => (state.settings.rate_limit_bps ? Math.round(state.settings.rate_limit_bps / 1024) : null);
+  const albums = ui.buttonRow([{ value: 1, label: '1' }, { value: 2, label: '2' }], state.settings.parallel_albums, async (v) => {
+    if (!(await save({ parallel_albums: v }))) albums.set(state.settings.parallel_albums);
+    draw();
+  }, { label: tr('Albumy naraz') });
+  const rate = el('input', { class: 's-input', attrs: { type: 'number', min: 1, step: 1, inputmode: 'numeric', placeholder: tr('bez limitu') } });
   rate.addEventListener('change', async () => {
     const kb = rate.value.trim() ? Math.round(Number(rate.value)) : null;
-    if (kb !== null && !(kb >= 1)) { rate.value = ''; return; }
-    if (await save({ rate_limit_bps: kb === null ? null : kb * 1024 })) ui.toast(tr('Zapisano limit prędkości.'), { kind: 'ok', timeout: 2500 });
+    if ((kb === null || kb >= 1) && await save({ rate_limit_bps: kb === null ? null : kb * 1024 })) {
+      ui.toast(tr('Zapisano limit prędkości.'), { kind: 'ok', timeout: 2500 });
+    }
+    draw();
   });
-  return card({ title: tr('Kolejka'), iconName: 'queue' },
-    row(tr('Równolegle'), par.el, tr('W każdym albumie 3 utwory naraz.')),
-    row(tr('Limit prędkości'), el('div', { class: 's-inline' }, rate, el('span', { class: 'muted', text: 'kB/s' })), tr('Puste pole = bez limitu.')));
+  const f = fold(tr('Tempo pobierania'),
+    el('div', { class: 's-pace' },
+      el('div', { class: 's-field' }, el('span', { class: 'small muted', text: tr('Albumy naraz') }), albums.el),
+      el('label', { class: 's-field' }, el('span', { class: 'small muted', text: tr('Limit prędkości, kB/s') }), rate)),
+    small(tr('W każdym albumie 3 utwory naraz.')));
+  function draw() {
+    const kb = kbOf();
+    rate.value = kb === null ? '' : String(kb);
+    f.note([state.settings.parallel_albums === 2 ? tr('2 albumy naraz') : tr('1 album naraz'),
+      kb === null ? tr('bez limitu') : tr('do {n} kB/s', { n: kb })].join(', '));
+  }
+  draw();
+  return f.el;
 }
 
-function cookiesCard() {
-  const box = el('div', { class: 's-cookies' });
+function coversFold() {
+  const list = el('ol', { class: 's-rows' });
+  const f = fold(tr('Kolejność źródeł okładek'), small(tr('Pierwsze źródło ma pierwszeństwo przy wyborze okładki.')), list);
+  const nameOf = (src) => COVER_LABELS[src] || src;
+  const arrow = (src, i, delta) => {
+    const b = button('', () => move(i, delta), { kind: 'ghost icon-only s-square', iconName: delta < 0 ? 'arrow-up' : 'arrow-down', title: delta < 0 ? tr('W górę') : tr('W dół') });
+    b.setAttribute('aria-label', `${b.title}: ${nameOf(src)}`);
+    b.disabled = i + delta < 0 || i + delta >= state.settings.cover_sources_order.length;
+    return b;
+  };
+  function draw() {
+    const order = state.settings.cover_sources_order;
+    list.replaceChildren(...order.map((src, i) => el('li', {},
+      el('span', { class: 's-grow', text: `${i + 1}. ${nameOf(src)}` }), arrow(src, i, -1), arrow(src, i, 1))));
+    f.note(tr('najpierw {source}', { source: nameOf(order[0]) }));
+  }
+  let moving = false;
+  async function move(i, delta) {
+    if (moving) return; // the rows still show the old order
+    moving = true;
+    const order = [...state.settings.cover_sources_order];
+    const j = i + delta;
+    [order[i], order[j]] = [order[j], order[i]];
+    const moved = await save({ cover_sources_order: order });
+    moving = false;
+    draw();
+    // The rows are new: keep the keyboard on the source that moved.
+    const [up, down] = list.children[moved ? j : i].querySelectorAll('button');
+    const [same, other] = delta < 0 ? [up, down] : [down, up];
+    (same.disabled ? other : same).focus();
+  }
+  draw();
+  return f.el;
+}
+
+function cookiesFold() {
   const file = el('input', { class: 'hidden', attrs: { type: 'file', accept: '.txt,text/plain' } });
+  const actions = el('div', { class: 's-actions' });
+  const f = fold(tr('Plik cookies'),
+    el('p', { text: tr('Potrzebny tylko przy treściach 18+, dla członków kanału albo gdy YouTube pisze „Sign in to confirm you’re not a bot”.') }),
+    warnLine(tr('Używa Twojego konta YouTube. Przy nadużyciu blokada może dotknąć konto.')),
+    actions, file,
+    small(tr('cookies.txt to zapis Twojej zalogowanej sesji YouTube, wyeksportowany z przeglądarki.')),
+    small(tr('Eksportuj z okna prywatnego (incognito) i zamknij je, żeby YouTube nie unieważnił sesji.')),
+    small(tr('Plik zostaje na tym komputerze; aplikacja przekazuje go tylko do yt-dlp.')),
+    el('div', { class: 's-links' },
+      // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies
+      docLink(tr('Jak wyeksportować cookies z YouTube'), 'https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies'),
+      // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp
+      docLink(tr('Format pliku i dodatki do przeglądarek'), 'https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp')));
   file.addEventListener('change', async () => {
-    const f = file.files[0];
+    const chosen = file.files[0];
     file.value = '';
-    if (!f) return;
+    if (!chosen) return;
     const form = new FormData();
-    form.append('file', f);
+    form.append('file', chosen);
     try {
       await api.post('/settings/cookies', form);
       setPresent(true);
@@ -277,65 +375,66 @@ function cookiesCard() {
       ui.toast(api.errorMessage(err, tr('Nie udało się wgrać pliku cookies.')), { kind: 'error' });
     }
   });
-  const setPresent = (present) => {
-    if (state.status) state.status.cookies = { present };
-    box.replaceChildren(
-      el('div', { class: 's-inline' }, dot(present), el('span', { text: present ? tr('Plik cookies jest wgrany.') : tr('Brak pliku cookies.') })),
-      el('div', { class: 's-inline' },
-        button(present ? tr('Wgraj nowy plik') : tr('Wgraj cookies.txt'), () => file.click(), { kind: 'small', iconName: 'file-text' }),
-        present ? button(tr('Usuń'), async () => {
-          try { await api.del('/settings/cookies'); setPresent(false); } catch (err) { ui.toast(api.errorMessage(err), { kind: 'error' }); }
-        }, { kind: 'small ghost', iconName: 'trash-2' }) : null));
-  };
-  setPresent(!!(state.status && state.status.cookies && state.status.cookies.present));
-  return card({ title: 'Cookies', iconName: 'cookie',
-    hint: tr('cookies.txt to zapis Twojej zalogowanej sesji YouTube, wyeksportowany z przeglądarki.') },
-    el('ul', { class: 's-facts' },
-      fact('check', tr('Potrzebny tylko przy treściach 18+, dla członków kanału albo gdy YouTube pisze „Sign in to confirm you’re not a bot”.')),
-      fact('download', tr('Eksportuj z okna prywatnego (incognito) i zamknij je, żeby YouTube nie unieważnił sesji.')),
-      fact('folder', tr('Plik zostaje na tym komputerze; aplikacja przekazuje go tylko do yt-dlp.'))),
-    el('p', { class: 's-warn' }, icon('alert'), el('span', {
-      text: tr('Używa Twojego konta YouTube. Przy nadużyciu blokada może dotknąć konto.'),
-    })),
-    el('div', { class: 's-links' },
-      // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies
-      docLink(tr('Jak wyeksportować cookies z YouTube'), 'https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies'),
-      // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp
-      docLink(tr('Format pliku i dodatki do przeglądarek'), 'https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp')),
-    box, file);
+  // present: null when the status could not be read.
+  function setPresent(present) {
+    f.note(present === null ? tr('nie udało się sprawdzić') : present ? tr('wgrany') : tr('nie wgrano'));
+    actions.replaceChildren(
+      button(present ? tr('Wgraj nowy plik') : tr('Wgraj cookies.txt'), () => file.click(), { kind: 'outline s-big', iconName: 'file-text' }),
+      ...(present ? [button(tr('Usuń'), async () => {
+        try { await api.del('/settings/cookies'); setPresent(false); } catch (err) { ui.toast(api.errorMessage(err), { kind: 'error' }); }
+      }, { kind: 'link', iconName: 'trash-2' })] : []));
+  }
+  setPresent(state.status && state.status.cookies ? !!state.status.cookies.present : null);
+  return f.el;
 }
 
-function toolsCard() {
-  const st = state.status || {};
-  const tools = Object.entries(st.tools || {}).map(([k, t]) => el('li', {}, dot(t.ok),
-    el('span', { class: 's-grow', text: TOOL_LABELS[k] || k }),
-    el('span', { class: 'muted small', text: t.version ? `${t.version}${!t.ok && t.min ? ` (${tr('wymagane {min}', { min: t.min })})` : ''}` : tr('brak') })));
-  // `source` (base | pylib) is shown in words on the update card, not here (user decision 2026-12-12).
-  const versions = Object.entries(st.versions || {}).filter(([k, v]) => k !== 'source' && typeof v === 'string').map(([k, v]) => el('li', {},
-    dot(true), el('span', { class: 's-grow', text: k }), el('span', { class: 'muted small', text: k === 'yt_dlp' ? ui.formatDateVersion(v) : v })));
-  if (!st.versions) versions.push(el('li', {}, dot(false), el('span', { class: 's-grow', text: 'yt-dlp' }), el('span', { class: 'muted small', text: tr('nie udało się sprawdzić') })));
-  const mode = st.mode === 'container' ? tr('kontenerowy') : st.mode === 'native' ? tr('natywny') : (st.mode || '?');
-  return card({ title: tr('Narzędzia'), iconName: 'wrench' },
-    el('p', { class: 'muted small', text: `${tr('Tryb instalacji: {mode}', { mode })}${st.app_version ? ` · dlad ${st.app_version}` : ''}` }),
-    el('ul', { class: 's-list' }, tools, versions));
-}
-
-function potCard() {
-  const pot = (state.status && state.status.pot) || {};
-  const on = !!pot.enabled;
-  const plugin = pot.plugin ? `${pot.plugin}${pot.version ? ` ${pot.version}` : ''}` : 'bgutil-ytdlp-pot-provider';
-  return card({ title: tr('Tokeny PO'), iconName: 'key-round',
-    hint: tr('Token PO (Proof of Origin) to dowód, że zapytanie wysyła prawdziwa aplikacja YouTube. YouTube może go żądać przy pobieraniu.') },
-    el('div', { class: 's-inline' }, dot(on), el('span', { text: on ? tr('Włączone') : tr('Wyłączone') })),
-    el('ul', { class: 's-facts' },
-      // == T24: real status from GET /system/status (pot) ==
-      pot.problem ? fact('alert', tr('Włączone poleceniem, ale nieczynne: {problem}. Uruchom ponownie polecenie poniżej.', { problem: pot.problem })) : null,
-      fact('alert', tr('Włącz, gdy pobieranie kończy się błędem 403 albo komunikatem o tokenie PO, a aktualizacja yt-dlp nie pomogła.')),
-      fact('settings', tr('Domyślnie wyłączone. Polecenie w terminalu dodaje wtyczkę {plugin} i uruchamia lokalny serwer tokenów; wyłącza je „dlad pot off”.', { plugin }))),
+function potFold() {
+  const pot = state.status && state.status.pot;
+  const plugin = pot && pot.plugin ? `${pot.plugin}${pot.version ? ` ${pot.version}` : ''}` : 'bgutil-ytdlp-pot-provider';
+  const f = fold(tr('Tokeny PO'),
+    // == T24: real status from GET /system/status (pot) ==
+    pot && pot.problem ? warnLine(tr('Włączone poleceniem, ale nieczynne: {problem}. Uruchom ponownie polecenie poniżej.', { problem: pot.problem })) : null,
+    el('p', { text: tr('Włącz, gdy pobieranie kończy się błędem 403 albo komunikatem o tokenie PO, a aktualizacja yt-dlp nie pomogła.') }),
     copyCommand('dlad pot on'),
+    small(tr('Token PO (Proof of Origin) to dowód, że zapytanie wysyła prawdziwa aplikacja YouTube. YouTube może go żądać przy pobieraniu.')),
+    small(tr('Domyślnie wyłączone. Polecenie w terminalu dodaje wtyczkę {plugin} i uruchamia lokalny serwer tokenów; wyłącza je „dlad pot off”.', { plugin })),
     el('div', { class: 's-links' },
       // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide
       docLink(tr('Poradnik tokenów PO (yt-dlp)'), 'https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide')));
+  if (!pot) f.note(tr('nie udało się sprawdzić'));
+  else if (pot.problem) f.note(tr('włączone, ale nie działa'), true);
+  else f.note(pot.enabled ? tr('włączone') : tr('wyłączone'));
+  return f.el;
+}
+
+function toolsFold() {
+  const st = state.status;
+  if (!st) {
+    const f = fold(tr('Narzędzia i instalacja'), el('p', { text: tr('Nie udało się odczytać listy narzędzi. Przeładuj stronę, żeby spróbować ponownie.') }));
+    f.note(tr('nie udało się sprawdzić'), true);
+    return f.el;
+  }
+  // `source` (base | pylib) is shown in words on the update row, not here (user decision 2026-12-12).
+  const versions = Object.entries(st.versions || {}).filter(([k, v]) => k !== 'source' && typeof v === 'string');
+  const tools = [
+    ...Object.entries(st.tools || {}).map(([k, t]) => ({
+      name: TOOL_LABELS[k] || k,
+      ok: t.ok,
+      text: t.version ? `${t.version}${!t.ok && t.min ? ` (${tr('wymagane {min}', { min: t.min })})` : ''}` : tr('brak'),
+    })),
+    ...versions.map(([k, v]) => ({ name: k, ok: true, text: k === 'yt_dlp' ? ui.formatDateVersion(v) : v })),
+    // The server sends yt_dlp: null when the helper process cannot load it.
+    ...(st.versions && typeof st.versions.yt_dlp === 'string' ? [] : [{ name: 'yt-dlp', ok: false, text: tr('nie udało się sprawdzić') }]),
+  ];
+  const mode = st.mode === 'container' ? tr('kontenerowy') : st.mode === 'native' ? tr('natywny') : (st.mode || '?');
+  const f = fold(tr('Narzędzia i instalacja'),
+    el('ul', { class: 's-rows' }, tools.map((t) => el('li', {}, el('span', { class: 's-grow', text: t.name }),
+      t.ok ? el('span', { class: 'muted', text: t.text }) : el('span', { class: 'warn-line' }, icon('alert'), el('span', { text: t.text }))))),
+    small(`${tr('Tryb instalacji: {mode}', { mode })}${st.app_version ? `, dlad ${st.app_version}` : ''}`));
+  const broken = tools.filter((t) => !t.ok).map((t) => t.name);
+  if (broken.length) f.note(tr('wymaga uwagi: {names}', { names: broken.join(', ') }), true);
+  else f.note(tr('wszystko działa'));
+  return f.el;
 }
 
 // ---------------------------------------------------------------- screen
@@ -347,15 +446,18 @@ async function load() {
     Object.assign(state, { settings, status });
   } catch (err) {
     root.replaceChildren(el('h1', { text: tr('Ustawienia') }),
-      el('p', { class: 's-error', text: api.errorMessage(err, tr('Nie udało się wczytać ustawień.')) }),
-      el('div', {}, button(tr('Spróbuj ponownie'), load, { kind: 'small', iconName: 'rotate-ccw' })));
+      warnLine(api.errorMessage(err, tr('Nie udało się wczytać ustawień.'))),
+      el('div', {}, button(tr('Spróbuj ponownie'), load, { kind: 'outline s-big', iconName: 'rotate-ccw' })));
     return;
   }
   const slot = el('div', { class: 's-slot' });
-  root.replaceChildren(el('h1', { text: tr('Ustawienia') }),
-    el('div', { class: 's-cols' }, languageCard(),
-      el('div', { class: 's-col' }, foldersCard(), downloadCard(), processingCard()),
-      el('div', { class: 's-col' }, queueCard(), coversCard(), cookiesCard(), toolsCard(), potCard(), slot)));
+  root.replaceChildren(el('div', { class: 's-cols' },
+    el('div', { class: 's-main' },
+      el('header', {}, el('h1', { text: tr('Ustawienia') }), small(tr('Zmiany zapisują się od razu.'))),
+      formatSection(), nameSection(), foldersSection(), languageSection(), habitsSection()),
+    el('section', { class: 's-rare' },
+      el('h2', { class: 's-rare-title muted', text: tr('Rzadziej potrzebne') }),
+      slot, sponsorFold(), paceFold(), coversFold(), cookiesFold(), potFold(), toolsFold())));
   ui.renderSlots('settings.sections', slot, { api, ui, settings: state.settings, status: state.status });
 }
 

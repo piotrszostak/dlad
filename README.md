@@ -129,7 +129,7 @@ mb_contact = "me@example.com"         # optional, goes into the MusicBrainz User
 
 ## Language
 
-The app opens in Polish when your browser is set to Polish, and in English otherwise. To choose the language yourself, use the first field in **Settings**; the choice also applies to the `dlad` command, which otherwise follows the system locale (`DLAD_LANG=en dlad doctor` forces a language for one command). The folder for downloaded playlists follows the language too (`Playlists` or `Playlisty`). Notes and job logs saved earlier stay in the language they were written in. The screenshots show the Polish version, with album covers replaced by placeholders.
+The app opens in Polish when your browser is set to Polish, and in English otherwise. To choose the language yourself, use **Język / Language** in **Settings**; the choice also applies to the `dlad` command, which otherwise follows the system locale (`DLAD_LANG=en dlad doctor` forces a language for one command). The folder for downloaded playlists follows the language too (`Playlists` or `Playlisty`). Notes and job logs saved earlier stay in the language they were written in. The screenshots show the Polish version, with album covers replaced by placeholders.
 
 ## Updating
 

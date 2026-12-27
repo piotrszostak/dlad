@@ -76,11 +76,14 @@ async def post_settings_template_preview(template: Annotated[str, Body(embed=Tru
         ) from None
     if isinstance(result, dict) and "error" in result:
         error = result["error"] or {}
+        # The helper puts the text of a ValueError (written for the user) only in `detail`.
+        kind, _, reason = (error.get("detail") or "").partition(": ")
+        message = reason if kind == "ValueError" and reason else error.get("message_pl")
         raise HTTPException(
             status_code=400,
             detail={
                 "code": error.get("code", "invalid"),
-                "message_pl": error.get("message_pl") or tr("Nieprawidłowy szablon nazwy."),
+                "message_pl": message or tr("Nieprawidłowy szablon nazwy."),
             },
         )
     return {"examples": list(result.get("examples", []))}

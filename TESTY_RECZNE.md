@@ -110,7 +110,7 @@ Powtórz po jednym pobraniu w każdym trybie: natywnie, Docker z rootem, Docker 
 Zrób po P1, na zainstalowanej aplikacji (`dlad folder` restartuje usługę).
 
 1. `mkdir /tmp/dlad-usb && dlad folder add /tmp/dlad-usb`
-   - Oczekiwane: „Dodano folder: /tmp/dlad-usb”, „Restartuję dlad.service…”; `dlad folder list` pokazuje bibliotekę i ten folder; w Ustawieniach karta „Foldery” go wymienia.
+   - Oczekiwane: „Dodano folder: /tmp/dlad-usb”, „Restartuję dlad.service…”; `dlad folder list` pokazuje bibliotekę i ten folder; w Ustawieniach część „Foldery” go wymienia.
 2. Ekran Pobierz, wklej link singla albo albumu; w panelu opcji wiersz „Folder docelowy” ma teraz dwa wybory. Wybierz `/tmp/dlad-usb` i pobierz.
    - Oczekiwane: pliki leżą w `/tmp/dlad-usb/Wykonawca/Album/`, w bibliotece ich nie ma.
 3. `dlad folder add /nie/ma/takiego` oraz `dlad folder add /` (bez prawa zapisu dla Ciebie) 
@@ -186,7 +186,7 @@ Potrzebny film z fragmentami bez muzyki oznaczonymi w bazie SponsorBlock (np. te
    - Oczekiwane: plik jest krótszy od filmu o około N s (`ffprobe -v error -show_entries format=duration -of csv=p=0 plik`), fragmentów bez muzyki nie słychać.
 3. Wklej link tego samego utworu z oficjalnym audio z albumu (link albumu) i otwórz „Szczegóły”.
    - Oczekiwane: sekcji SponsorBlock nie ma, a pobrany plik ma długość oficjalnego audio (nic nie wycięto).
-4. Ustawienia → „SponsorBlock”: kategorie domyślnie włączone: wszystkie wymienione w `docs/decyzje.md` (2026-12-13); wyłącz kilka, zapisz, odśwież stronę.
+4. Ustawienia → „Wycinanie gadania, SponsorBlock”: kategorie domyślnie włączone: wszystkie wymienione w `docs/decyzje.md` (2026-12-13); wyłącz kilka, zapisz, odśwież stronę.
    - Oczekiwane: wybór się zapisał i obowiązuje w następnym podglądzie.
 
 ## P10. Kolejka na żywo [sieć]
@@ -206,12 +206,12 @@ Aktualizacja w trybie natywnym instaluje yt-dlp do środowiska, w którym dział
 
 1. `python -m venv "$T/venv"`, potem `"$T/venv/bin/pip" install fastapi python-multipart uvicorn httpx mutagen Pillow ytmusicapi 'yt-dlp[default,secretstorage]'` i `"$T/venv/bin/pip" install 'yt-dlp[default,secretstorage]==<starsza wersja>'` (listę wersji pokaże `pip index versions yt-dlp`; weź wydanie sprzed kilku miesięcy; ejs dopasuje pip).
 2. Z folderu repozytorium (powłoka z folderem próbnym i `DLAD_PORT=8765`): `"$T/venv/bin/python" -m uvicorn app.main:app --port 8765`, otwórz `http://127.0.0.1:8765`.
-   - Oczekiwane: po ok. 30 s od startu (pierwsze sprawdzenie PyPI) nad ekranami komunikat o nowej wersji yt-dlp z przyciskiem „Aktualizuj”; wersje pokazane jako data (np. „2026-12-06”). Ustawienia → „Aktualizacje yt-dlp”: zainstalowana i najnowsza, „Sprawdź teraz” działa.
+   - Oczekiwane: po ok. 30 s od startu (pierwsze sprawdzenie PyPI) nad ekranami komunikat o nowej wersji yt-dlp z przyciskiem „Aktualizuj”; wersje pokazane jako data (np. „2026-12-06”). Ustawienia → „Aktualizacja yt-dlp”: zainstalowana i najnowsza, „Sprawdź teraz” działa.
 3. Kliknij „Aktualizuj”.
    - Oczekiwane: „Aktualizuję yt-dlp…”, potem powiadomienie „Zaktualizowano yt-dlp.”, komunikat znika, a „Narzędzia” w Ustawieniach pokazują nową wersję. Bez restartu serwera.
 4. Pobierz krótki album.
    - Oczekiwane: zadanie kończy się „gotowe”, a „Narzędzia” nadal pokazują nową wersję.
-5. Tryb kontenerowy: karta „Aktualizacje yt-dlp” pisze „z obrazu” lub „zaktualizowany w aplikacji”; po „Aktualizuj” w `~/.local/share/dlad/pylib/` jest jeden folder z numerem wersji; po `dlad update` nowsza para (z obrazu) ma pierwszeństwo.
+5. Tryb kontenerowy: wiersz „Aktualizacja yt-dlp” pisze „z obrazu” lub „zaktualizowany w aplikacji”; po „Aktualizuj” w `~/.local/share/dlad/pylib/` jest jeden folder z numerem wersji; po `dlad update` nowsza para (z obrazu) ma pierwszeństwo.
 
 ## P12. Link do kanału [sieć]
 
@@ -266,7 +266,7 @@ Funkcja jest domyślnie wyłączona. Żadnego z kroków nie wykonuj na swojej bi
 Natywnie ([prawdziwy system]: dopisuje usługę `dlad-pot.service`):
 
 1. `dlad pot status`
-   - Oczekiwane: „Tokeny PO: wyłączone”, „wtyczka bgutil-ytdlp-pot-provider: nie zainstalowana”, podpowiedź „Włączanie: dlad pot on”. W Ustawieniach karta „Tokeny PO” pokazuje „Wyłączone” i polecenie z przyciskiem kopiowania.
+   - Oczekiwane: „Tokeny PO: wyłączone”, „wtyczka bgutil-ytdlp-pot-provider: nie zainstalowana”, podpowiedź „Włączanie: dlad pot on”. W Ustawieniach wiersz „Tokeny PO” pokazuje „wyłączone”, a po otwarciu polecenie z przyciskiem kopiowania.
 2. `dlad pot on` (z `git` i Deno).
    - Oczekiwane: „Instaluję wtyczkę … 2.0.2…”, „Pobieram serwer tokenów 2.0.2 (git)…”, „Tokeny PO włączone.” i zdanie o własnej odpowiedzialności. Przy brakującym `git` komunikat „Brak programu git”, przy brakującym Deno „Nie znaleziono Deno”; usługa się wtedy nie włącza.
 3. `dlad pot status`, `systemctl --user status dlad-pot.service`, `ss -ltnp | grep 4416`.

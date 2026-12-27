@@ -1,4 +1,4 @@
-/* yt-dlp updates (owner: T22): banner above the screen and the card in Ustawienia. */
+/* yt-dlp updates (owner: T22): banner above the screen; the row in Ustawienia uses its styles. */
 .upd-banner {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
   margin: var(--gap-16) var(--page-x) 0; padding: 12px 14px 12px 16px;
@@ -11,11 +11,7 @@
 .upd-text > span:first-child { font-weight: 600; }
 .upd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .upd-busy { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-2); }
-.upd-ver { text-align: right; white-space: normal; }
 .upd-nowrap { white-space: nowrap; }
-.upd-ok { display: flex; align-items: center; gap: 8px; color: var(--ok); }
-.upd-body { display: flex; flex-direction: column; gap: 10px; }
-.upd-body p { margin: 0; }
 
 @media (max-width: 640px) {
   .upd-actions { margin-left: auto; }

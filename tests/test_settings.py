@@ -6,7 +6,7 @@ import stat
 
 import pytest
 
-from app import pool, settings
+from app import models, pool, settings
 from app.api import system as system_api
 from app.models import TEMPLATE_DEFAULT, TEMPLATE_FLAT
 from tests.api_client import api_client
@@ -320,6 +320,16 @@ def test_template_preview_pool_unavailable(database, fake_pool) -> None:
     assert r.json()["detail"]["message_pl"].startswith("Podgląd szablonu")
 
 
+def test_template_preview_names_the_mistake(database, fake_pool) -> None:
+    """The helper reports a ValueError as "unknown" with the reason only in `detail`."""
+    reason = "Błędny szablon nazwy: incomplete format"
+    fake_pool(result=models.error_dict("unknown", detail=f"ValueError: {reason}"))
+    with api_client() as client:
+        r = client.post("/api/settings/template-preview", json={"template": "%(x"})
+    assert r.status_code == 400
+    assert r.json()["detail"]["message_pl"] == reason
+
+
 def test_template_preview_helper_error(database, fake_pool) -> None:
     fake_pool(result={"error": {"code": "unknown", "message_pl": "Zły szablon."}})
     with api_client() as client:
@@ -381,6 +391,8 @@ def test_system_status(database, app_env, fake_pool) -> None:
     with api_client() as client:
         data = client.get("/api/system/status").json()
     assert data["mode"] == "native" and data["port"] == 8765
+    free = data["folders"][0].pop("free")
+    assert isinstance(free, int) and free > 0
     assert data["folders"][0] == {
         "path": str(app_env.library),
         "role": "library",

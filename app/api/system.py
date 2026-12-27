@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
-from app import pool, pot, settings
+from app import paths, pool, pot, settings
 from app.config import APP_VERSION, get_config
 
 log = logging.getLogger("dlad.api.system")
@@ -109,11 +109,16 @@ def reset_cache() -> None:
 
 def _folder(path: Path, role: str) -> dict:
     exists = path.is_dir()
+    try:
+        free = paths.free_space(path) if exists else None
+    except OSError:
+        free = None
     return {
         "path": str(path),
         "role": role,
         "exists": exists,
         "writable": exists and os.access(path, os.W_OK | os.X_OK),
+        "free": free,
     }
 
 

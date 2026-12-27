@@ -1,6 +1,6 @@
 // Filename template built from tiles (user decisions 2026-12-13, docs/decyzje.md): click a palette tile to add it
 // or drag it to a place in the template; reorder by dragging or by selecting a tile and using ←/→.
-// Used by the "Szablon nazwy" picker in settings.js.
+// Used by the "Nazwa pliku" picker in settings.js.
 import * as ui from './ui.js';
 import { tr } from './i18n.js';
 
@@ -78,6 +78,7 @@ export function tileEditor(initialKeys, onChange) {
   let selected = null;
 
   const line = el('div', { class: 'tt-line', attrs: { role: 'list', 'aria-label': tr('Ułożony szablon') } });
+  line.dataset.empty = tr('Kliknij albo przeciągnij tu kafelek z palety poniżej.');
   const moveLeft = ui.button('', () => shift(-1), { kind: 'ghost', title: tr('Przesuń w lewo') });
   const moveRight = ui.button('', () => shift(1), { kind: 'ghost', title: tr('Przesuń w prawo') });
   moveLeft.append(el('span', { text: '←' }));

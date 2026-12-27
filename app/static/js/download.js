@@ -2,12 +2,12 @@
 // Data: Preview = models.to_dict (app/preview.py), job = app/jobs.py, SSE envelope (api.js).
 import * as api from './api.js';
 import * as ui from './ui.js';
+import * as autodownload from './autodownload.js';
 import { libraryAlbumHash, openAlbumFolder, showInLibrary } from './albumlinks.js';
 import { tr, counted } from './i18n.js';
 
 const { el, icon, button } = ui;
 
-const AUTO_KEY = 'dlad.downloadImmediately';
 const FORMATS = [
   { value: 'opus', label: 'opus', hint: tr('Bez ponownej konwersji: YouTube trzyma dźwięk w opusie.') },
   { value: 'm4a', label: 'm4a', hint: tr('Bez ponownej konwersji, gdy źródłem jest AAC.') },
@@ -1020,20 +1020,18 @@ async function loadOptions() {
   if (status.status === 'fulfilled' && status.value && Array.isArray(status.value.folders)) {
     state.roots = status.value.folders.filter((f) => f && f.path && f.exists !== false && f.writable !== false);
   }
-  const stored = localStorage.getItem(AUTO_KEY);
-  if (stored === null && state.settings) state.auto = !!state.settings.download_immediately;
+  state.auto = autodownload.get(state.settings);
   for (const entry of state.entries.values()) {
     if (entry.opts.provisional) {
       entry.opts = { ...defaultOptions(), ...(entry.opts.touched || entry.manual ? { format: entry.opts.format, touched: entry.opts.touched } : {}) };
     }
     renderCard(entry);
   }
-  return stored === null;
 }
 
 function render(container) {
   ui.loadCss('download');
-  state.auto = localStorage.getItem(AUTO_KEY) === '1';
+  state.auto = autodownload.get();
   linksInput = el('textarea', {
     class: 'input links',
     attrs: { rows: 2, placeholder: tr('Wklej link z YouTube albo YouTube Music'), 'aria-label': tr('Linki'), spellcheck: 'false' },
@@ -1042,9 +1040,10 @@ function render(container) {
   linksInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitLinks(linksInput); }
   });
-  const autoToggle = ui.toggle(tr('Pobieraj bez klikania'), state.auto, (v) => {
+  const autoToggle = ui.toggle(tr('Pobieraj bez klikania'), state.auto, autodownload.set);
+  autodownload.onChange((v) => {
     state.auto = v;
-    localStorage.setItem(AUTO_KEY, v ? '1' : '0');
+    autoToggle.set(v);
     if (v) for (const entry of state.entries.values()) maybeAutoStart(entry);
   });
   linkArea = el('div', { class: 'link-slot' });
@@ -1062,7 +1061,13 @@ function render(container) {
   stageEl = el('div', { class: 'dl-stage' });
   container.append(stripEl, pasteEl, stageEl);
   api.subscribe('preview:*', onPreviewEvent);
-  loadOptions().then((useSettings) => { if (useSettings) autoToggle.set(state.auto); });
+  loadOptions().then(() => autoToggle.set(state.auto));
 }
 
-ui.registerScreen('download', { render, onShow: openFromHash });
+// The screen is drawn once, so choices made in Ustawienia (default format) are read again on every return.
+function onShow() {
+  openFromHash();
+  api.get('/settings').then((settings) => { state.settings = settings; }, () => {}); // offline: the last known ones stay
+}
+
+ui.registerScreen('download', { render, onShow });

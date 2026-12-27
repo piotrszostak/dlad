@@ -66,9 +66,7 @@
 .lib-seek:disabled { cursor: default; opacity: 0.5; }
 
 /* Tracks */
-.lib-page .btn-row { gap: var(--gap-6); padding: 0; margin-block-end: var(--gap-14); border: 0; background: transparent; }
-.lib-page .btn-seg { min-width: 52px; min-height: 44px; padding-inline: var(--gap-4); border-bottom: 3px solid var(--line); border-radius: 0; font-size: 1.05rem; }
-.lib-page .btn-seg.active { border-color: var(--fg); background: transparent; font-weight: 700; }
+.lib-page .btn-row { margin-block-end: var(--gap-14); }
 .lib-tracks { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
 .lib-tracks > li { border-top: 1px solid var(--line); }
 .lib-track { display: flex; align-items: center; gap: var(--gap-12); width: 100%; min-height: 48px; padding: var(--gap-6) 0; border: 0; background: transparent; text-align: start; cursor: pointer; }
