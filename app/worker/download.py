@@ -287,6 +287,11 @@ def build_ydl_opts(payload: dict) -> dict:
         opts["postprocessors"].insert(
             0, {"key": "SponsorBlock", "categories": categories, "when": "after_filter"}
         )
+    if fmt == "mp3" and (categories or payload.get("chapters")):
+        # cut_pieces encodes the mp3 itself, from the downloaded audio.
+        opts["postprocessors"] = [
+            pp for pp in opts["postprocessors"] if pp["key"] != "FFmpegExtractAudio"
+        ]
     # == end T19 ==
     return opts
 
@@ -509,6 +514,8 @@ def _emit_if(emit: Callable[[dict], None], event: dict | None) -> None:
 # https://ffmpeg.org/ffmpeg-formats.html#concat-1 (ffconcat file).
 
 FFMPEG_CUT_TIMEOUT_S = 600
+FFMPEG_ENCODE_TIMEOUT_S = 3600  # a whole video of several hours on a slow computer
+MP3_CROSSFADE_S = 0.01  # shorter than half of MIN_PIECE_S
 MIN_PIECE_S = 0.05
 MIN_CHAPTER_S = 1.0
 _CATEGORY_RE = re.compile(r"^[a-z_]{1,32}$")
@@ -588,7 +595,9 @@ def cut_segments(
         )
         removed = []
     if not removed:
-        return source, duration
+        if target.suffix != ".mp3":
+            return source, duration
+        pieces, kept = [(0.0, end)], end  # still the downloaded audio: encode all of it
     if pieces[-1][1] == end:  # YouTube rounds the duration: keep the last fraction of a second
         pieces[-1] = (pieces[-1][0], math.inf)
     emit(_postprocess_progress(track_key, tr("Wycinanie fragmentów")))
@@ -598,7 +607,7 @@ def cut_segments(
 
 
 def cut_pieces(source: Path, pieces: list[tuple[float, float]], target: Path) -> None:
-    """Write the pieces of `source` to `target` without encoding (ffmpeg, stream copy).
+    """Write the pieces of `source` to `target`; without encoding (stream copy) except to mp3.
 
     Every piece is cut with input seeking (-ss/-to before -i); several pieces are then joined
     with the concat demuxer (without its inpoint: with Ogg it starts up to a page early). A piece
@@ -607,6 +616,9 @@ def cut_pieces(source: Path, pieces: list[tuple[float, float]], target: Path) ->
     # Ogg can only seek to the start of a page (up to 1 s early) and a stream copy keeps those
     # packets; -copypriorss 0 drops them. The parts are Matroska, which keeps packet times.
     # https://ffmpeg.org/ffmpeg.html#Advanced-options (checked 2026-12-27, ffmpeg 9.1)
+    if target.suffix == ".mp3":
+        _encode_mp3_pieces(source, pieces, target)
+        return
     is_ogg = source.suffix == ".opus"
     copy = ["-c", "copy", *(["-copypriorss:a", "0"] if is_ogg else [])]
     if len(pieces) == 1:
@@ -627,17 +639,35 @@ def cut_pieces(source: Path, pieces: list[tuple[float, float]], target: Path) ->
             paths.safe_unlink(leftover)
 
 
+def _encode_mp3_pieces(source: Path, pieces: list[tuple[float, float]], target: Path) -> None:
+    """Cut the decoded audio and encode it once, as V0 like FFmpegExtractAudio.
+
+    Mp3 frames use bits stored in earlier frames, so joining cut mp3 frames can click. The pieces
+    are joined with a short crossfade, because a hard cut in the waveform clicks as well.
+    https://ffmpeg.org/ffmpeg-filters.html#acrossfade (checked 2026-12-27)
+    """
+    inputs: list[str] = []
+    for piece in pieces:
+        inputs += [*_seek(*piece), "-i", str(source)]
+    joins: list[str] = []
+    last = "0:a"
+    for i in range(1, len(pieces)):
+        joins.append(f"[{last}][{i}:a]acrossfade=d={MP3_CROSSFADE_S}[j{i}]")
+        last = f"j{i}"
+    graph = ["-filter_complex", ";".join(joins), "-map", f"[{last}]"] if joins else ["-map", "0:a"]
+    quality = ["-c:a", "libmp3lame", "-q:a", "0"]
+    _ffmpeg_cut([*inputs, *graph, *quality], target, FFMPEG_ENCODE_TIMEOUT_S)
+
+
 def _seek(start: float, end: float) -> list[str]:
     return ["-ss", f"{start:.3f}", *(["-to", f"{end:.3f}"] if math.isfinite(end) else [])]
 
 
-def _ffmpeg_cut(args: list[str], target: Path) -> None:
+def _ffmpeg_cut(args: list[str], target: Path, timeout_s: float = FFMPEG_CUT_TIMEOUT_S) -> None:
     import subprocess
 
     cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *args, str(target)]
-    result = subprocess.run(
-        cmd, capture_output=True, text=True, timeout=FFMPEG_CUT_TIMEOUT_S, check=False
-    )
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, check=False)
     if result.returncode != 0 or not target.is_file():
         tail = (result.stderr or "").strip().splitlines()[-1:] or ["?"]
         paths.safe_unlink(target)

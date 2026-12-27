@@ -1698,7 +1698,7 @@ def set_manager(manager: JobManager | None) -> None:
 #   (music.youtube.com).
 # - _t19_download_chapters (_download_all, after the free space check, under the
 #   parallel_tracks limit): one call per video downloads all queued chapters of that video
-#   at once ("download_chapters": one download, cut without encoding).
+#   at once ("download_chapters": one download, then cut_pieces).
 
 _T19_OPEN_STATES = (TrackState.QUEUED.value, TrackState.DOWNLOADING.value)
 _T19_CUT_AWAY = N_("Rozdział w całości wycięty przez SponsorBlock albo nie powstał.")

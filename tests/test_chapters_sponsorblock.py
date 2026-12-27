@@ -78,6 +78,15 @@ def test_chapters_only_fetch_segments(tmp_dir: Path) -> None:
     assert _keys(download.build_ydl_opts(payload)) == ["SponsorBlock", "FFmpegExtractAudio"]
 
 
+def test_mp3_to_cut_is_not_encoded_by_ytdlp(tmp_dir: Path) -> None:
+    chapters = [{"track_key": "a", "start_s": 0, "end_s": 10}]
+    assert _keys(download.build_ydl_opts(_payload(tmp_dir, format="mp3"))) == ["SponsorBlock"]
+    payload = _payload(tmp_dir, format="mp3", sponsorblock=None, chapters=chapters)
+    assert _keys(download.build_ydl_opts(payload)) == []
+    payload = _payload(tmp_dir, format="mp3", sponsorblock=None)
+    assert _keys(download.build_ydl_opts(payload)) == ["FFmpegExtractAudio"]
+
+
 # ---------------------------------------------------------------- cut ranges
 
 
@@ -107,6 +116,18 @@ def _duration(path: Path) -> float:
         check=True,
     )
     return float(out.stdout.strip())
+
+
+def _codec(path: Path) -> str:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0",
+         str(path)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )  # fmt: skip
+    return out.stdout.strip()
 
 
 def test_cut_pieces_without_encoding(sine_files: dict[str, Path], tmp_dir: Path) -> None:
@@ -165,6 +186,26 @@ def test_cut_pieces_leaves_nothing_of_the_cut_parts(
     download.cut_pieces(src, [MARKED_KEPT[1]], single)
     assert _marked_left_s(single) < 0.1
     assert abs(_duration(single) - 2.7) < 0.1
+
+
+def test_mp3_joins_do_not_click(tmp_dir: Path) -> None:
+    # Pulsing noise below 700 Hz: anything above 2 kHz is a click. Mp3 frames borrow bits from the
+    # frames before them, so mp3 frames cut out and joined without encoding peak at about 0.03 here.
+    noise = (
+        "anoisesrc=d=21:c=pink:r=48000:seed=7:a=0.8," + "lowpass=f=700," * 4 + "tremolo=f=5:d=0.9"
+    )
+    src = tmp_dir / "src.mp3"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", noise, "-c:a", "libmp3lame", "-q:a", "0",
+         str(src)],
+        timeout=60,
+        check=True,
+    )  # fmt: skip
+    pieces = [(i * 2 + 0.1, i * 2 + 1.437 + 0.013 * i) for i in range(10)]
+    target = tmp_dir / "out.mp3"
+    download.cut_pieces(src, pieces, target)
+    assert max(_above_2khz(target)[5:-5]) < 0.003
+    assert abs(_duration(target) - sum(b - a for a, b in pieces)) < 0.2
 
 
 class FakeYDL:
@@ -250,6 +291,31 @@ def test_download_track_cuts_segments(tmp_dir: Path, video: type[FakeVideoYDL]) 
     assert [p.name for p in tmp_dir.iterdir()] == ["k.opus"]  # the uncut file is removed
     assert _marked_left_s(out) < 0.1
     assert abs(_duration(out) - 8.1) < 0.1 and abs(result["duration_s"] - 8.1) < 0.001
+
+
+def test_download_track_mp3(tmp_dir: Path, video: type[FakeVideoYDL]) -> None:
+    for segments, length in ((MARKED_CUTS, 8.1), ([], 12.0), ([(0.0, 12.0)], 12.0)):
+        video.segments = segments
+        out = Path(download.download_track(_payload(tmp_dir, format="mp3"), lambda e: None)["path"])
+        assert [p.name for p in tmp_dir.iterdir()] == ["k.mp3"]
+        assert _codec(out) == "mp3"
+        assert abs(_duration(out) - length) < 0.1
+        if segments == MARKED_CUTS:
+            assert _marked_left_s(out) < 0.1
+
+
+def test_download_chapters_mp3(tmp_dir: Path, video: type[FakeVideoYDL]) -> None:
+    chapters = [
+        {"track_key": f"{VIDEO_ID}#c1", "index": 1, "title": "A", "start_s": 0.0, "end_s": 7.0},
+        {"track_key": f"{VIDEO_ID}#c2", "index": 2, "title": "B", "start_s": 7.0, "end_s": 12.0},
+    ]
+    payload = _payload(tmp_dir, format="mp3", chapters=chapters)
+    result = download.download_chapters(payload, lambda e: None)
+    assert sorted(p.name for p in tmp_dir.iterdir()) == [f"{VIDEO_ID}_c1.mp3", f"{VIDEO_ID}_c2.mp3"]
+    for key, length in (("c1", 4.6), ("c2", 3.5)):
+        out = Path(result["paths"][f"{VIDEO_ID}#{key}"])
+        assert _codec(out) == "mp3"
+        assert abs(_duration(out) - length) < 0.1 and _marked_left_s(out) < 0.1
 
 
 def test_download_track_cuts_first_and_last_segment(
