@@ -295,9 +295,9 @@ Docker i Podman (osobno dla każdego silnika; `DLAD_ENGINE=docker|podman`):
 
 Podgląd w rozmiarze telefonu (tryb mobilny przeglądarki) sprawdź najpierw sam; tu zostaje to, czego on nie udaje. Serwer słucha tylko na `127.0.0.1`, więc z telefonu otworzysz go wyłącznie przez tunel portu (np. w Termuksie `ssh -L 8765:127.0.0.1:8765 użytkownik@komputer`, potem `http://127.0.0.1:8765` w przeglądarce telefonu); zwykły adres komputera w sieci serwer odrzuci.
 
-1. Menu: na wąskim ekranie boczny pasek jest schowany, ☰ otwiera go, zamyka wybór ekranu, klik obok i Esc.
+1. Menu: na wąskim ekranie boczny pasek jest schowany, ☰ otwiera go, zamyka wybór ekranu, klik obok, Esc i „wstecz” Androida (zostajesz wtedy na tym samym ekranie).
 2. Szablon „Z kafelków” w Ustawieniach: przeciągnij kafelek palcem z palety w wybrane miejsce szablonu i przestaw kafelek w szablonie.
-   - Oczekiwane: przesunięcie zaczęte na kafelku przeciąga go zamiast przewijać stronę; myszą na komputerze to samo.
+   - Oczekiwane: przesunięcie zaczęte na kafelku przeciąga go zamiast przewijać stronę; myszą na komputerze to samo. Wąski kafelek („/”, „␣”) da się chwycić także za ✕; samo stuknięcie w ✕ go usuwa.
 3. Powiadomienie o końcu albumu przy fokusie z klawiatury: gdy dymek „Pobrano album” jest widoczny, a fokus wejdzie do niego klawiszem Tab, dymek nie znika w trakcie czytania.
 4. Wycinanie SponsorBlock (P9) na prawdziwym pliku odtwarzanym na telefonie albo w aucie: bez trzasków na styku, bez fragmentów bez muzyki.
 5. Przewijanie siatki Biblioteki (kilkaset albumów) palcem: kafelki doładowują się płynnie.

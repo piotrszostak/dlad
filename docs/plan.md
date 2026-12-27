@@ -25,5 +25,5 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 | Zmiana języka w trakcie pobierania prawdziwej playlisty | zrobiony 2026-12-27 |
 | Docker bez roota | pominięty (decyzja użytkownika 2026-12-27) |
 | Instalacja na koncie użytkownika, prawdziwe wylogowanie, powiadomienie systemowe | czeka na użytkownika: umówione na następną sesję |
-| P18 telefon i dotyk, przeciąganie kafelków myszą i palcem | czeka na użytkownika: prawdziwe urządzenie |
+| P18 telefon i dotyk, przeciąganie kafelków myszą i palcem | zrobiony 2026-12-27 na telefonie przez USB; został krok 4 (odsłuch cięć SponsorBlock), czeka na użytkownika |
 | Znaczek „zamieniono niedozwolone znaki” raz przy folderze | zrobiony 2026-12-27 |
