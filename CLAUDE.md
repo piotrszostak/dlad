@@ -109,6 +109,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Cięcie opus w Ogg bez kodowania trafia tylko w początek strony (błąd do 1 s), także z `-ss` przed `-i`: długość z `ffprobe` tego nie pokaże, porównuj zdekodowany dźwięk z plikiem niepociętym.
 - Ocena styków po cięciu dźwięku: miara ostrych trzasków (trzecia różnica próbek) nie widzi chwilowego podbicia głośności; mierz też szczyt w 60 ms wokół styku względem źródła. Czysty ton nie pokaże trzasku mp3, użyj pulsującego szumu.
 - Nagranie od użytkownika (`.webm`, bez dźwięku): klatki co 2 s z czasem (`ffmpeg … fps=1/2,drawtext`) zebrane w arkusze `tile=5x2`, wtedy 2 minuty to 6 obrazów.
+- Atrapa serwera (`StaticFiles` bez nagłówków) nie wysyła `Cache-Control: no-cache`, więc przeglądarka zostawia stary JS albo CSS, także dla prawdziwego serwera uruchomionego potem na tym samym porcie. Dodaj nagłówek w atrapie i daj prawdziwemu serwerowi inny port; objaw: nowy styl ze starym układem.
 - Zrzuty wielu kart naraz (Chromium bez okna, sterowanie przez CDP): każda karta we własnym profilu (`Target.createBrowserContext`). Strumień `/api/events` trzyma połączenie, a przeglądarka ma ich 6 na serwer, więc we wspólnym profilu podglądy nie dochodzą i udają błąd aplikacji.
 
 # Jak ze mną pracować
