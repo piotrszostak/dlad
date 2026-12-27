@@ -97,3 +97,43 @@ def test_static_files_revalidate_after_update(database) -> None:
         first = client.get("/static/js/ui.js")
         again = client.get("/static/js/ui.js", headers={"If-None-Match": first.headers["etag"]})
     assert again.status_code == 304
+
+
+def _palette(css: str, selector: str) -> dict[str, str]:
+    block = css.split(f"\n{selector} {{", 1)[1].split("\n}", 1)[0]
+    return dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", block))
+
+
+def _contrast(a: str, b: str) -> float:
+    def luminance(color: str) -> float:
+        parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    high, low = sorted((luminance(a), luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_text_is_readable_in_both_themes() -> None:
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    light, dark = _palette(css, ":root"), _palette(css, ':root[data-theme="dark"]')
+    assert light.keys() == dark.keys()  # no light colour left over in the dark theme
+    pairs = [(fg, bg) for fg in ("fg", "fg-2", "fg-3", "warn") for bg in ("bg", "bg-2", "bg-3")]
+    pairs += [
+        ("fg", "bg-4"),
+        ("fg-2", "bg-4"),
+        ("accent-fg", "accent"),
+        ("accent-fg", "accent-hover"),
+    ]
+    pairs += [("accent-fg", "warn")]
+    for name, colors in (("light", light), ("dark", dark)):
+        for fg, bg in pairs:
+            ratio = _contrast(colors[fg], colors[bg])
+            assert ratio >= 4.5, f"{name}: --{fg} on --{bg} = {ratio:.2f}"
+        assert _contrast(colors["focus"], colors["bg"]) >= 3, name
+
+
+def test_theme_is_set_before_the_first_paint() -> None:
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    script = '<script src="/static/js/theme.js"></script>'  # not a module: modules run too late
+    assert html.index(script) < html.index('rel="stylesheet"')

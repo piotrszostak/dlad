@@ -32,7 +32,7 @@ Kryteria z `PROMPT.md` → sekcje:
 | Album w jednym filmie z rozdziałami | P13 |
 | Ponowne wklejenie linku, inny format, usunięty plik | P14 |
 | „Sprawdź kompletność”, „Odśwież metadane” | P15 |
-| Ciemny motyw, kafelki okładek, ikonki | P16 |
+| Jasny i ciemny motyw, kafelki okładek, ikonki | P16 |
 | Tokeny PO (T24) | P17 |
 | Telefon i dotyk | P18 |
 
@@ -257,7 +257,7 @@ Potrzebny film z całym albumem i listą rozdziałów (co najmniej 3 rozdziały,
 
 Przejrzyj ekrany Wklej link, Kolejka, Biblioteka, Ustawienia w oknie komputera.
 
-- Oczekiwane: ciemny motyw na wszystkich ekranach (aplikacja nie ma jasnego), okładki jako kafelki (Biblioteka, wybór okładek, kanał), ikonki w menu i przyciskach jednokolorowe, spójne odstępy; na ekranie nie ma poziomego paska przewijania (`document.documentElement.scrollWidth` równa szerokości okna).
+- Oczekiwane: wszystkie ekrany w jasnym i w ciemnym motywie (Ustawienia → „Motyw”; „Automatycznie” idzie za systemem), bez białego błysku przy wczytywaniu ciemnego, okładki jako kafelki (Biblioteka, wybór okładek, kanał), ikonki w menu i przyciskach jednokolorowe, spójne odstępy; na ekranie nie ma poziomego paska przewijania (`document.documentElement.scrollWidth` równa szerokości okna).
 
 ## P17. Tokeny PO (T24) [sieć] [kontener]
 

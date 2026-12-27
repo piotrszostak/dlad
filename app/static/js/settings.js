@@ -197,6 +197,15 @@ function languageSection() {
     row.el);
 }
 
+// Kept in this browser (js/theme.js), so a phone and a computer can differ.
+function themeSection() {
+  const row = ui.buttonRow([{ value: 'auto', label: tr('Automatycznie') }, { value: 'light', label: tr('Jasny') }, { value: 'dark', label: tr('Ciemny') }],
+    window.dladTheme.get(), window.dladTheme.set, { label: tr('Motyw') });
+  return section(tr('Motyw'),
+    tr('Automatycznie: taki jak w systemie. Wybór pamięta ta przeglądarka, więc telefon i komputer mogą mieć różne motywy.'),
+    row.el);
+}
+
 function freeSpace(bytes) {
   const gb = bytes / 1e9;
   return tr('{n} GB wolne', { n: gb.toLocaleString(locale, { maximumFractionDigits: gb < 10 ? 1 : 0 }) });
@@ -454,7 +463,7 @@ async function load() {
   root.replaceChildren(el('div', { class: 's-cols' },
     el('div', { class: 's-main' },
       el('header', {}, el('h1', { text: tr('Ustawienia') }), small(tr('Zmiany zapisują się od razu.'))),
-      formatSection(), nameSection(), foldersSection(), languageSection(), habitsSection()),
+      formatSection(), nameSection(), foldersSection(), languageSection(), themeSection(), habitsSection()),
     el('section', { class: 's-rare' },
       el('h2', { class: 's-rare-title muted', text: tr('Rzadziej potrzebne') }),
       slot, sponsorFold(), paceFold(), coversFold(), cookiesFold(), potFold(), toolsFold())));
