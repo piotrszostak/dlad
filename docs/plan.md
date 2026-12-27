@@ -42,4 +42,5 @@ Decyzje: `docs/decyzje.md` (2026-12-27). Praca na gałęzi `nowy-wyglad`; `main`
 | 5. Ustawienia: rzadsze rzeczy zwinięte | zrobiony 2026-12-27 |
 | 6. Przejście po spisie funkcji z `docs/design/DESIGN-BRIEF.md`, oba języki, telefon, README (zrzuty i „Download screen”) | zrobiony 2026-12-27 |
 | 7. Scalenie gałęzi `nowy-wyglad` z `main` | zrobione 2026-12-27 |
-| 8. Ciemny motyw (gałąź `ciemny-motyw`) | zrobiony 2026-12-27, czeka na scalenie po testach na telefonie |
+| 8. Sprawdzenie na prawdziwym telefonie | zrobione 2026-12-27 w Brave (`progress/T27.md`); Brave przyciemniał jasny motyw, poprawione razem z ciemnym motywem |
+| 9. Ciemny motyw (gałąź `ciemny-motyw`) | zrobiony 2026-12-27, czeka na scalenie z `main` i sprawdzenie na telefonie |
