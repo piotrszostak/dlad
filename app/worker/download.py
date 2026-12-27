@@ -613,12 +613,12 @@ def cut_pieces(source: Path, pieces: list[tuple[float, float]], target: Path) ->
     with the concat demuxer (without its inpoint: with Ogg it starts up to a page early). A piece
     that ends at infinity runs to the end of the file.
     """
-    # Ogg can only seek to the start of a page (up to 1 s early) and a stream copy keeps those
-    # packets; -copypriorss 0 drops them. The parts are Matroska, which keeps packet times.
-    # https://ffmpeg.org/ffmpeg.html#Advanced-options (checked 2026-12-27, ffmpeg 9.1)
     if target.suffix == ".mp3":
         _encode_mp3_pieces(source, pieces, target)
         return
+    # Ogg can only seek to the start of a page (up to 1 s early) and a stream copy keeps those
+    # packets; -copypriorss 0 drops them. The parts are Matroska, which keeps packet times.
+    # The option is only in "ffmpeg -h full", not in the online manual (checked 2026-12-27).
     is_ogg = source.suffix == ".opus"
     copy = ["-c", "copy", *(["-copypriorss:a", "0"] if is_ogg else [])]
     if len(pieces) == 1:
