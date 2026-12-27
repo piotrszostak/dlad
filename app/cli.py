@@ -135,7 +135,6 @@ async def _download(url: str, fmt: str | None, preset: str | None) -> int:
             job_id = await manager.submit(spec)
         except jobs.JobError as exc:
             raise CliError(exc.message_pl) from exc
-        await manager.start_queue()  # also when autostart is off in the settings
         seen: dict[str, str] = {}
         brake_shown = False
         while True:

@@ -16,14 +16,16 @@ API shapes (contract, coordinator):
 - SSE topic "job:<id>": "job.state" (job dict), "job.progress" (to_dict(ProgressEvent)).
 - SSE topic "queue": "queue.changed" (JobManager.status()), "system.brake" on topic "system":
     {"reason": str (Polish), "until": float epoch} or {"reason": None, "until": None}.
-- GET /queue -> JobManager.status(): {"autostart": bool, "active": int, "queued": int,
+- GET /queue -> JobManager.status(): {"active": int, "queued": int,
     "brake": {"reason", "until"}|None}
 
 Implementation notes (T13):
 - Job rows live in `jobs`/`job_tracks` (001); title, artist, cover, folder and the review
   state live in `job_meta` (003). Track download percent is kept in memory only.
 - State groups for GET/DELETE /jobs: active = queued/downloading/processing/tagging,
-  done = done + cancelled, error = error.
+  done = done + cancelled, error = error. Every finished job is in exactly one of two lists:
+  recent (not cleared by the user, and not older than a day unless it failed) or history.
+  DELETE done/error moves jobs from recent to history; DELETE history removes them for good.
 - Work per album: archive check -> free space check -> downloads (pool, parallel_tracks at
   a time) -> PROCESSING (wait for metadata, naming in the helper) -> TAGGING (cover, basic
   tags, ReplayGain) -> move into place -> cover.jpg (ALBUM only) -> archive + library ->
@@ -100,6 +102,14 @@ STATE_GROUPS: dict[str, tuple[JobState, ...]] = {
     "done": (JobState.DONE, JobState.CANCELLED),
     "error": (JobState.ERROR,),
 }
+RECENT_SECONDS = 24 * 3600
+# One "?": the oldest finished_at still listed. Rows without job_meta count as not cleared.
+_RECENT_SQL = (
+    "(j.state = 'error' OR (j.state IN ('done', 'cancelled') AND j.finished_at >= ?)) "
+    "AND m.cleared_at IS NULL"
+)
+_HISTORY_SQL = f"j.state IN ('done', 'cancelled', 'error') AND ({_RECENT_SQL}) IS NOT TRUE"
+_LISTS = {"recent": _RECENT_SQL, "history": _HISTORY_SQL}
 _FINISHED_TRACK = (TrackState.DONE, TrackState.SKIPPED, TrackState.ERROR)
 _HAS_TMP_FILE = (TrackState.DOWNLOADED, TrackState.TAGGED)
 _TRACK_WEIGHT = {
@@ -323,7 +333,6 @@ class JobManager:
         self._running: dict[str, asyncio.Task[None]] = {}
         self._interrupts: dict[str, str] = {}
         self._percent: dict[str, dict[str, float]] = {}
-        self._released: set[str] = set()
         self._brake_until: float | None = None
         self._brake_reason: str | None = None
         self._brake_timer: asyncio.TimerHandle | None = None
@@ -484,7 +493,6 @@ class JobManager:
             self._interrupts[job_id] = _CANCEL
             await self._pool().cancel(job_id)
             return  # the job task finishes as CANCELLED
-        self._released.discard(job_id)
         self._finish_cancelled(job_id, row["spec"])
         self._kick()
 
@@ -494,7 +502,6 @@ class JobManager:
             raise JobError("busy", tr("To zadanie jeszcze trwa."))
         if not self._requeue_job(job_id):
             raise JobError("nothing_to_retry", tr("W tym zadaniu nie ma czego ponawiać."))
-        self._released.add(job_id)
         if self._only_ids is not None:
             self._only_ids.add(job_id)
         self._log(job_id, tr("Ponowienie nieudanych utworów."))
@@ -502,15 +509,21 @@ class JobManager:
         self._kick()
 
     async def retry_failed(self) -> int:
+        """Failed jobs and finished ones with failed tracks, from the "recent" list only."""
         rows = db.query(
-            "SELECT DISTINCT j.id FROM jobs j JOIN job_tracks t ON t.job_id = j.id "
-            "WHERE j.state IN (?, ?) AND t.state = ? ORDER BY j.created_at",
-            (JobState.ERROR.value, JobState.DONE.value, TrackState.ERROR.value),
+            "SELECT j.id FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id "
+            f"WHERE {_RECENT_SQL} AND (j.state = ? OR (j.state = ? AND EXISTS "
+            "(SELECT 1 FROM job_tracks t WHERE t.job_id = j.id AND t.state = ?))) "
+            "ORDER BY j.created_at",
+            (
+                _now() - RECENT_SECONDS,
+                JobState.ERROR.value,
+                JobState.DONE.value,
+                TrackState.ERROR.value,
+            ),
         )
-        error_jobs = db.query("SELECT id FROM jobs WHERE state = ?", (JobState.ERROR.value,))
-        ids = list(dict.fromkeys([r["id"] for r in rows] + [r["id"] for r in error_jobs]))
         count = 0
-        for job_id in ids:
+        for job_id in [r["id"] for r in rows]:
             try:
                 await self.retry(job_id)
                 count += 1
@@ -536,15 +549,29 @@ class JobManager:
                 "UPDATE jobs SET state = ?, error = NULL, finished_at = NULL WHERE id = ?",
                 (JobState.QUEUED.value, job_id),
             )
+            conn.execute("UPDATE job_meta SET cleared_at = NULL WHERE job_id = ?", (job_id,))
         return True
 
     def clear(self, state: str) -> int:
-        """Delete finished jobs with state "done" or "error" (archive stays)."""
-        if state not in ("done", "error"):
+        """ "done" / "error": move the listed jobs to the history; "history": delete the jobs
+        there for good, with their logs. The archive and the files stay."""
+        if state not in ("done", "error", "history"):
             raise JobError("bad_state", tr("Można wyczyścić tylko zadania gotowe albo z błędem."))
-        states = tuple(s.value for s in STATE_GROUPS[state])
-        marks = ",".join("?" * len(states))
-        rows = db.query(f"SELECT id FROM jobs WHERE state IN ({marks})", states)
+        source = "FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id"
+        oldest = _now() - RECENT_SECONDS
+        if state != "history":
+            states = tuple(s.value for s in STATE_GROUPS[state])
+            marks = ",".join("?" * len(states))
+            with db.tx() as conn:
+                moved = conn.execute(
+                    f"UPDATE job_meta SET cleared_at = ? WHERE job_id IN "
+                    f"(SELECT j.id {source} WHERE {_RECENT_SQL} AND j.state IN ({marks}))",
+                    (_now(), oldest, *states),
+                ).rowcount
+            if moved:
+                self._publish_queue()
+            return moved
+        rows = db.query(f"SELECT j.id {source} WHERE {_HISTORY_SQL}", (oldest,))
         ids = [r["id"] for r in rows if r["id"] not in self._running]
         if not ids:
             return 0
@@ -555,16 +582,6 @@ class JobManager:
                 paths.safe_unlink(self.log_path(job_id))
         self._publish_queue()
         return len(ids)
-
-    async def start_queue(self) -> None:
-        rows = db.query("SELECT id FROM jobs WHERE state = ?", (JobState.QUEUED.value,))
-        self._released.update(r["id"] for r in rows)
-        self._kick()
-
-    def set_autostart(self, enabled: bool) -> None:
-        settings.update_settings({"queue_autostart": bool(enabled)})
-        self._kick()
-        self._publish_queue()
 
     async def resume(self) -> None:
         """Release the brake."""
@@ -578,7 +595,6 @@ class JobManager:
         if self._brake_active():
             brake = {"reason": self._brake_reason, "until": self._brake_until}
         return {
-            "autostart": bool(settings.get_settings()["queue_autostart"]),
             "active": len(self._running),
             "queued": int(queued["n"]) if queued else 0,
             "brake": brake,
@@ -595,13 +611,16 @@ class JobManager:
         limit: int = 50,
     ) -> dict:
         """{"items": [job dict], "next_cursor": str|None}"""
-        if state is not None and state not in STATE_GROUPS:
+        if state is not None and state not in STATE_GROUPS and state not in _LISTS:
             raise JobError("bad_state", tr("Nieznany filtr stanu zadań."))
         limit = max(1, min(int(limit), 200))
         ascending = state == "active"
         where: list[str] = []
         params: list[Any] = []
-        if state is not None:
+        if state in _LISTS:
+            where.append(_LISTS[state])
+            params.append(_now() - RECENT_SECONDS)
+        elif state is not None:
             states = [s.value for s in STATE_GROUPS[state]]
             where.append(f"j.state IN ({','.join('?' * len(states))})")
             params.extend(states)
@@ -870,9 +889,7 @@ class JobManager:
     def _kick(self) -> None:
         if not self._started or self._stopping or self._brake_active():
             return
-        current = settings.get_settings()
-        limit = int(current.get("parallel_albums") or 1)
-        autostart = bool(current.get("queue_autostart"))
+        limit = int(settings.get_settings().get("parallel_albums") or 1)
         if len(self._running) >= limit:
             return
         rows = db.query(
@@ -888,9 +905,6 @@ class JobManager:
                 continue
             if self._only_ids is not None and job_id not in self._only_ids:
                 continue
-            if not autostart and job_id not in self._released:
-                continue
-            self._released.discard(job_id)
             self._interrupts.pop(job_id, None)
             self._running[job_id] = asyncio.get_running_loop().create_task(self._run_job(job_id))
             started = True
@@ -933,15 +947,13 @@ class JobManager:
         )
         self._publish_state(job_id)
 
-    def _requeue_after_interrupt(self, job_id: str, reason: str) -> None:
+    def _requeue_after_interrupt(self, job_id: str) -> None:
         with db.tx() as conn:
             conn.execute(
                 "UPDATE job_tracks SET state = ? WHERE job_id = ? AND state = ?",
                 (TrackState.QUEUED.value, job_id, TrackState.DOWNLOADING.value),
             )
             conn.execute("UPDATE jobs SET state = ? WHERE id = ?", (JobState.QUEUED.value, job_id))
-        if reason == _BRAKE:
-            self._released.add(job_id)  # restarts after the brake even without autostart
         self._log(job_id, tr("Zadanie wraca do kolejki."))
         self._publish_state(job_id)
 
@@ -1032,7 +1044,7 @@ class JobManager:
             self._finish_cancelled(job_id)
             return
         if reason in (_BRAKE, _STOP):
-            self._requeue_after_interrupt(job_id, reason)
+            self._requeue_after_interrupt(job_id)
             return
         await self._finalize(job_id, spec, tmp)
 

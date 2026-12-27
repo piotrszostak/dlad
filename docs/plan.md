@@ -37,7 +37,7 @@ Decyzje: `docs/decyzje.md` (2026-12-27). Praca na gałęzi `nowy-wyglad`; `main`
 | 0. Makiety, decyzje „do dyskusji”, prototyp podglądu albumu na telefonie | zrobiony 2026-12-27 |
 | 1. Kolory w jednym miejscu, czcionka Archivo w plikach aplikacji, nagłówek z czterema miejscami zamiast ☰, Biblioteka jako ekran startowy | zrobiony 2026-12-27 |
 | 2. Pobierz: pole na link, podgląd albumu, sprawy do sprawdzenia, „Popraw”, porównanie źródeł, kanał, kilka podglądów | zrobiony 2026-12-27 |
-| 3. Kolejka: okładka nabierająca koloru, przerwa, błędy, historia pobrań, bez „Startu” | następny |
-| 4. Biblioteka i karta albumu: ściana okładek z formatem, album jako osobna strona | |
+| 3. Kolejka: okładka nabierająca koloru, przerwa, błędy, historia pobrań, bez „Startu” | zrobiony 2026-12-27 |
+| 4. Biblioteka i karta albumu: ściana okładek z formatem, album jako osobna strona | następny |
 | 5. Ustawienia: rzadsze rzeczy zwinięte | |
 | 6. Przejście po spisie funkcji z `docs/design/DESIGN-BRIEF.md`, oba języki, telefon, README (zrzuty i „Download screen”), potem scalenie | |

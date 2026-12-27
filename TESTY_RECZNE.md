@@ -198,7 +198,7 @@ Potrzebny film z fragmentami bez muzyki oznaczonymi w bazie SponsorBlock (np. te
 3. Po zakończeniu albumu przy zgodzie na powiadomienia (pytanie pojawia się przy pierwszym pobraniu), z kartą aplikacji w tle.
    - Oczekiwane: systemowe powiadomienie „Pobrano album”; po wejściu na kartę w aplikacji przyciski „Biblioteka” i „Otwórz folder”.
 4. Anuluj jedno zadanie w trakcie pobierania; zamknij kartę i otwórz ponownie.
-   - Oczekiwane: zadanie ma stan „anulowane”; nieudany utwór (np. wyłącz sieć na chwilę) nie zatrzymuje reszty albumu, a przyczynę widać przy utworze, „Ponów” w Bibliotece → „Historia pobrań” go ponawia.
+   - Oczekiwane: zadanie ma stan „anulowane”; nieudany utwór (np. wyłącz sieć na chwilę) nie zatrzymuje reszty albumu, a przyczynę widać przy utworze, „Ponów” w Kolejce go ponawia.
 
 ## P11. Aktualizacja yt-dlp jednym kliknięciem [sieć]
 

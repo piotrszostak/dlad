@@ -432,10 +432,10 @@ async def test_cancel_during_download(manager: jobs.JobManager, fake_pool: FakeP
 
 
 async def test_cancel_queued_job(fake_pool: FakePool) -> None:
-    settings.update_settings({"queue_autostart": False})
     mgr = jobs.JobManager()
     await mgr.start()
     try:
+        mgr._brake_until = time.time() + 600  # the brake holds the job in the queue
         p = await make_preview(1)
         job_id = await mgr.submit(make_spec(p))
         assert mgr.get_job(job_id)["state"] == "queued"
@@ -721,18 +721,15 @@ async def test_untitled_chapter_is_not_copied_after_a_language_change(
 # ---------------------------------------------------------------- scheduler, logs
 
 
-async def test_manual_start_when_autostart_off(fake_pool: FakePool) -> None:
+async def test_queue_starts_even_when_autostart_was_saved_as_off(fake_pool: FakePool) -> None:
+    """The old "queue_autostart" setting is gone; a saved "off" must not hold jobs forever."""
+    db.execute("INSERT INTO settings (key, value) VALUES ('queue_autostart', 'false')")
     mgr = jobs.JobManager()
     await mgr.start()
     try:
-        mgr.set_autostart(False)
-        p = await make_preview(1)
-        job_id = await mgr.submit(make_spec(p))
-        await asyncio.sleep(0.1)
-        assert mgr.get_job(job_id)["state"] == "queued"
-        assert mgr.status() == {"autostart": False, "active": 0, "queued": 1, "brake": None}
-        await mgr.start_queue()
+        job_id = await mgr.submit(make_spec(await make_preview(1)))
         assert (await wait_job(mgr, job_id))["state"] == "done"
+        assert "queue_autostart" not in settings.get_settings()
     finally:
         await mgr.stop()
 
@@ -801,9 +798,67 @@ async def test_list_search_and_cursor(manager: jobs.JobManager, fake_pool: FakeP
     assert len(manager.list_jobs(q="album x")["items"]) == 3
     assert manager.list_jobs(q="nieistnieje")["items"] == []
     assert manager.list_jobs(state="active")["items"] == []
-    assert manager.clear("done") == 3
-    assert manager.list_jobs()["items"] == []
-    assert len(db.query("SELECT * FROM archive")) == 1  # archive stays
+
+
+async def test_clearing_moves_jobs_to_history(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    def ids(state: str) -> list[str]:
+        return [j["id"] for j in manager.list_jobs(state=state)["items"]]
+
+    p = await make_preview(1)
+    done = await manager.submit(make_spec(p))
+    await wait_job(manager, done)
+    fake_pool.fail = {vid(2): "network"}
+    p = await make_preview(2)
+    failed = await manager.submit(make_spec(p))
+    await wait_job(manager, failed)
+    db.execute("UPDATE jobs SET state = 'error' WHERE id = ?", (failed,))
+    assert ids("recent") == [failed, done]
+    assert ids("history") == []
+
+    assert manager.clear("done") == 1
+    assert ids("recent") == [failed]
+    assert ids("history") == [done]
+    assert manager.job_log(done) != ""
+    assert manager.clear("done") == 0  # already in the history
+
+    assert manager.clear("error") == 1
+    assert ids("history") == [failed, done]
+    assert await manager.retry_failed() == 0  # only what the "Gotowe i błędy" list shows
+
+    fake_pool.fail.clear()
+    await manager.retry(failed)  # from the history: back in the queue, then in the list above
+    await wait_job(manager, failed)
+    assert ids("recent") == [failed]
+    assert ids("history") == [done]
+
+    assert manager.clear("history") == 1
+    assert manager.get_job(done) is None
+    assert manager.job_log(failed) != ""
+    assert len(db.query("SELECT * FROM archive")) == 2  # archive stays
+
+
+async def test_finished_jobs_pass_to_history_after_a_day_but_errors_wait(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    ids = {}
+    for name, hours, state in (
+        ("fresh", 23, "done"),
+        ("old", 25, "done"),
+        ("cancelled", 25, "cancelled"),
+        ("failed", 900, "error"),
+    ):
+        ids[name] = await manager.submit(make_spec(await make_preview(1)))
+        await wait_job(manager, ids[name])
+        db.execute(
+            "UPDATE jobs SET state = ?, finished_at = ? WHERE id = ?",
+            (state, time.time() - hours * 3600, ids[name]),
+        )
+    recent = {j["id"] for j in manager.list_jobs(state="recent")["items"]}
+    history = {j["id"] for j in manager.list_jobs(state="history")["items"]}
+    assert recent == {ids["fresh"], ids["failed"]}
+    assert history == {ids["old"], ids["cancelled"]}
 
 
 def test_api_job_follows_collision_choice_from_preview(fake_pool: FakePool) -> None:
@@ -877,9 +932,6 @@ def test_api_flow(fake_pool: FakePool) -> None:
         assert "Gotowe" in log.text
 
         assert client.get("/api/queue").json()["brake"] is None
-        r = client.put("/api/queue/autostart", json={"enabled": False})
-        assert r.json()["autostart"] is False
-        assert client.post("/api/queue/start").status_code == 200
         assert client.post("/api/queue/resume").status_code == 200
         assert client.post(f"/api/jobs/{job_id}/retry").status_code == 409
         assert client.post(f"/api/jobs/{job_id}/cancel").status_code == 409
@@ -888,6 +940,8 @@ def test_api_flow(fake_pool: FakePool) -> None:
         assert client.get("/api/jobs", params={"state": "weird"}).status_code == 400
         assert client.delete("/api/jobs", params={"state": "active"}).status_code == 400
         assert client.delete("/api/jobs", params={"state": "done"}).json() == {"deleted": 1}
+        assert client.get("/api/jobs", params={"state": "recent"}).json()["items"] == []
+        assert client.delete("/api/jobs", params={"state": "history"}).json() == {"deleted": 1}
 
         bad = client.post("/api/jobs", json={"preview_id": "missing"})
         assert bad.status_code == 404
@@ -897,3 +951,19 @@ def test_api_flow(fake_pool: FakePool) -> None:
         assert bad.json()["detail"]["code"] == "bad_options"
         bad = client.post("/api/jobs", json={"preview_id": p.id, "format": "flac"})
         assert bad.status_code == 422
+
+
+def test_history_migration_on_a_database_that_never_ran_003(app_env, tmp_path: Path) -> None:
+    """Databases from before per-number tracking count 003 as applied, without its table."""
+    db.set_db_path(tmp_path / "legacy.sqlite3")
+    with db.tx() as conn:
+        for number, path in db.migration_files():
+            if number in (1, 2, 4, 5):
+                for statement in db._split_sql(path.read_text(encoding="utf-8")):
+                    conn.execute(statement)
+        conn.execute("PRAGMA user_version = 5")
+    try:
+        db.init()
+        assert db.query("SELECT cleared_at FROM job_meta") == []
+    finally:
+        db.set_db_path(None)

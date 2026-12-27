@@ -25,13 +25,17 @@ const navLinks = new Map();
 const screenEls = new Map();
 let brand = null;
 let queueCount = null;
+let queueTile = null; // icon, or the cover of the album being fetched
+const queueCover = ui.risingCover();
+let queueJob = null; // its job dict
 
 function navLink(item) {
   const link = ui.el('a', { class: `nav-link ${item.id === 'download' ? 'paste' : item.id}`, attrs: { href: `#/${item.id}` } });
   const label = ui.el('span', { class: 'nav-label', text: item.label });
   if (item.id === 'queue') {
     queueCount = ui.el('span', { class: 'nav-count', text: '0' });
-    link.append(label, ui.el('span', { class: 'nav-tile' }, ui.icon('download')), queueCount);
+    queueTile = ui.el('span', { class: 'nav-tile' }, ui.icon('download'));
+    link.append(label, queueTile, queueCount);
   } else if (item.id === 'library') {
     link.append(label);
   } else {
@@ -103,10 +107,36 @@ function setQueueCount(status) {
   navLinks.get('queue').setAttribute('aria-label', tr('Kolejka, w toku: {n}', { n }));
 }
 
+function showQueueJob(job) {
+  queueJob = job;
+  if (job) {
+    queueCover.show(job.cover_thumb);
+    queueCover.progress((job.progress && job.progress.percent) || 0);
+  }
+  const node = job && job.cover_thumb ? queueCover.el : null;
+  if (node ? node.parentNode === queueTile : queueTile.querySelector('.icon') && !queueTile.contains(queueCover.el)) return;
+  queueTile.replaceChildren(node || ui.icon('download'));
+}
+
+async function loadQueueJob() {
+  try {
+    const { items } = await api.get('/jobs?state=active');
+    showQueueJob(items.find((j) => j.state !== 'queued') || items[0] || null);
+  } catch (err) {
+    console.warn('queue cover', err); // the count alone is enough
+  }
+}
+
 async function startQueueCounter() {
   api.subscribe('queue', (type, data) => {
-    if (type === 'queue.changed') setQueueCount(data);
+    if (type !== 'queue.changed') return;
+    setQueueCount(data);
+    loadQueueJob();
   });
+  api.subscribe('job:*', (type, job) => {
+    if (type === 'job.state' && job && queueJob && job.id === queueJob.id) showQueueJob(job);
+  });
+  loadQueueJob();
   try {
     setQueueCount(await api.get('/queue'));
   } catch {

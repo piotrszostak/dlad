@@ -1,9 +1,10 @@
-// Screen "Kolejka" (owner: T16): job cards with live progress (SSE), bulk actions, brake bar.
-// Job dict, GET /queue and events: app/jobs.py docstring; SSE envelope: api.js.
+// Screen "Kolejka" (owner: T16): the album being fetched as a cover that regains its colour (SSE),
+// waiting jobs, the brake, finished jobs and the download history.
+// Job dict, GET /queue, the "recent" and "history" lists and events: app/jobs.py docstring; SSE envelope: api.js.
 import * as api from './api.js';
 import * as ui from './ui.js';
 import { libraryAlbumHash, openAlbumFolder } from './albumlinks.js';
-import { tr } from './i18n.js';
+import { tr, counted, locale } from './i18n.js';
 
 const { el, icon, button } = ui;
 
@@ -12,20 +13,16 @@ const STATE_LABELS = {
   queued: tr('w kolejce'), downloading: tr('pobieranie'), processing: tr('przetwarzanie'),
   tagging: tr('tagowanie'), done: tr('gotowe'), error: tr('błąd'), cancelled: tr('anulowane'),
 };
-const STAGE_LABELS = {
-  download: tr('pobieranie'), postprocess: tr('przetwarzanie'), tag: tr('tagowanie'),
-  replaygain: 'ReplayGain', move: tr('przenoszenie'),
-};
 const MAX_PAGES = 10;
 
-const jobs = new Map(); // id -> job dict
-const cards = new Map(); // id -> {root, bar, cur, curBar, curLabel}
-const progress = new Map(); // id -> last ProgressEvent
-const openErrors = new Set(); // ids with the error list expanded
-let status = { autostart: true, brake: null };
+const jobs = new Map(); // id -> job dict: active and recent ones, the older are only in the history
+const cards = new Map(); // active id -> {root, big, update}
+const live = new Map(); // id -> {event: last ProgressEvent, percents: Map(track key -> download percent)}
+const openDetails = new Set(); // ids with "Szczegóły techniczne" expanded
 let els = null;
 let brakeTimer = null;
 let reloadTimer = null;
+let searchTimer = null;
 
 // ---------------------------------------------------------------- helpers
 async function act(promise, okMessage = null) {
@@ -39,19 +36,11 @@ async function act(promise, okMessage = null) {
   }
 }
 
-function pct(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
-}
-
-function bar(cls = '') {
-  const fill = el('span', { class: 'q-fill' });
-  return { el: el('span', { class: `q-bar ${cls}`.trim() }, fill), set: (v) => { fill.style.width = `${pct(v)}%`; } };
-}
-
 function speed(bps) {
   if (!bps) return '';
-  return bps >= 1048576 ? `${(bps / 1048576).toFixed(1)} MB/s` : `${Math.round(bps / 1024)} kB/s`;
+  const mb = bps >= 1048576;
+  const n = mb ? bps / 1048576 : bps / 1024;
+  return `${n.toLocaleString(locale, { maximumFractionDigits: mb ? 1 : 0 })} ${mb ? 'MB/s' : 'kB/s'}`;
 }
 
 function clock(seconds) {
@@ -59,28 +48,80 @@ function clock(seconds) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+const jobUrl = (job, action) => `/jobs/${encodeURIComponent(job.id)}/${action}`;
+const titleOf = (job) => job.title || tr('Bez tytułu');
+const failedTracks = (job) => (job.tracks || []).filter((t) => t.state === 'error');
+const retryable = (job) => job.state === 'error' || job.state === 'cancelled' || (job.state === 'done' && failedTracks(job).length > 0);
+
+// A track counts as fetched once its audio is on disk; album-wide tagging and ReplayGain come later.
+const FETCHED = new Set(['downloaded', 'tagged', 'done', 'skipped']);
+
+function counts(job) {
+  const tracks = job.tracks || [];
+  const p = job.progress || {};
+  const done = tracks.length ? tracks.filter((t) => FETCHED.has(t.state)).length : p.done || 0;
+  return { done, total: p.total || tracks.length };
+}
+
+function countText(job) {
+  const { done, total } = counts(job);
+  return tr('{done} z {total}', { done, total });
+}
+
+// How much of a finished job's cover has its colour (progress.percent counts failed tracks as done).
+function fetchedPercent(job) {
+  const { done, total } = counts(job);
+  return job.state === 'done' ? 100 : total ? (100 * done) / total : 0;
+}
+
+// The server sends the album's percent only when a track changes state; between that, "job.progress"
+// moves the tracks being downloaded (0.9 = weight of a downloaded track, _TRACK_WEIGHT in app/jobs.py).
+function activePercent(job) {
+  const now = live.get(job.id);
+  let percent = (job.progress || {}).percent || 0;
+  const tracks = job.tracks || [];
+  for (const t of now ? tracks : []) {
+    if (!now.percents.has(t.key) || (t.state !== 'queued' && t.state !== 'downloading')) continue;
+    percent += (0.9 * Math.max(0, now.percents.get(t.key) - (t.percent || 0))) / tracks.length;
+  }
+  return Math.min(100, percent);
+}
+
 // ---------------------------------------------------------------- data
-async function loadJobs() {
+async function fetchAll(state) {
   const items = [];
   let cursor = null;
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    const res = await api.get(`/jobs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
+    const res = await api.get(`/jobs?state=${state}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
     items.push(...(res.items || []));
     cursor = res.next_cursor;
     if (!cursor) break;
   }
+  return items;
+}
+
+let loadedOnce = false;
+
+async function loadJobs() {
+  const [active, recent] = await Promise.all([fetchAll('active'), fetchAll('recent')]);
+  const before = [...jobs.values()].filter((j) => !ACTIVE.has(j.state)).map((j) => j.id);
   jobs.clear();
-  for (const j of items) jobs.set(j.id, j);
-  for (const id of [...progress.keys()]) if (!jobs.has(id)) progress.delete(id);
-  renderAll();
+  for (const job of [...active, ...recent]) jobs.set(job.id, job);
+  for (const id of [...live.keys()]) if (!jobs.has(id)) live.delete(id);
+  // The first visit builds the history anyway; later only when a finished job left the list above.
+  if (!loadedOnce || before.some((id) => !jobs.has(id))) showHistory();
+  loadedOnce = true;
+  renderActive();
+  renderFinished();
 }
 
 async function load() {
   try {
     const [queue] = await Promise.all([api.get('/queue'), loadJobs()]);
-    setStatus(queue);
+    setBrake(queue.brake);
   } catch (err) {
-    els.active.replaceChildren(el('p', { class: 'muted', text: api.errorMessage(err, tr('Nie udało się wczytać kolejki.')) }));
+    els.idle.replaceChildren(el('p', { class: 'warn-line' }, icon('alert'), el('span', { text: api.errorMessage(err, tr('Nie udało się wczytać kolejki.')) })));
+    els.idle.hidden = false;
   }
 }
 
@@ -89,238 +130,312 @@ function scheduleReload() {
   reloadTimer = setTimeout(() => loadJobs().catch((err) => console.error(err)), 400);
 }
 
-// ---------------------------------------------------------------- status and brake
-function setStatus(s) {
-  if (!s) return;
-  status = { ...status, ...s };
-  // No autostart switch in the UI (docs/decyzje.md); "Start" stays for a queue_autostart saved as off.
-  els.start.hidden = !!status.autostart;
-  setBrake(status.brake);
-}
+// ---------------------------------------------------------------- brake
+let brakeKey = null;
 
 function setBrake(brake) {
   const until = brake && brake.until ? Number(brake.until) : 0;
+  const key = `${until} ${brake && brake.reason}`;
+  if (key === brakeKey) return; // the same pause: keep the focus and do not announce it again
+  brakeKey = key;
   clearInterval(brakeTimer);
-  if (!until || until * 1000 <= Date.now()) {
-    els.brake.classList.add('hidden');
+  els.brake.hidden = !until || until * 1000 <= Date.now();
+  if (els.brake.hidden) {
+    els.brake.replaceChildren();
     return;
   }
-  const time = el('strong', { class: 'q-brake-time' });
+  const time = el('span', { class: 'q-clock', attrs: { role: 'timer' } });
   const tick = () => {
     const left = until - Date.now() / 1000;
-    if (left <= 0) {
-      clearInterval(brakeTimer);
-      els.brake.classList.add('hidden');
-      return;
-    }
-    time.textContent = clock(left);
+    if (left <= 0) setBrake(null);
+    else time.textContent = clock(left);
   };
   els.brake.replaceChildren(
-    icon('alert'),
-    el('div', { class: 'q-brake-text' },
-      el('strong', { text: tr('Kolejka wstrzymana') }),
-      el('span', { class: 'muted', text: brake.reason || tr('YouTube ogranicza zapytania.') })),
-    el('span', { class: 'muted', text: tr('wznowienie za') }), time,
-    button(tr('Wznów teraz'), async () => {
-      if (await act(api.post('/queue/resume'))) setBrake(null);
-    }, { kind: 'primary' }));
-  els.brake.classList.remove('hidden');
+    el('div', { attrs: { role: 'status' } },
+      el('h2', { class: 'warn-line q-brake-title' }, icon('alert'), el('span', { text: tr('Kolejka wstrzymana') })),
+      el('p', { text: `${brake.reason || tr('YouTube ogranicza zapytania.')} ${tr('Wznowię sam, nic nie przepadnie.')}` })),
+    el('div', { class: 'q-brake-foot' },
+      el('div', {}, el('span', { class: 'small muted', text: tr('Wznowienie za') }), time),
+      button(tr('Wznów teraz'), async () => {
+        if (await act(api.post('/queue/resume'))) setBrake(null);
+      }, { kind: 'primary q-big' })));
   tick();
   brakeTimer = setInterval(tick, 1000);
 }
 
-// ---------------------------------------------------------------- cards
-function currentTrack(job) {
-  const ev = progress.get(job.id);
-  const tracks = job.tracks || [];
-  if (ev && ev.track_key) {
-    const t = tracks.find((x) => x.key === ev.track_key);
-    return { title: t ? t.title : '', percent: ev.percent, stage: ev.stage, speed: ev.speed_bps };
+// ---------------------------------------------------------------- active jobs
+function doingText(job) {
+  if (job.state === 'queued') return tr('czeka w kolejce');
+  const event = (live.get(job.id) || {}).event;
+  const track = (job.tracks || []).find((t) => (event && event.track_key ? t.key === event.track_key : t.state === 'downloading'));
+  const title = track ? track.title : '';
+  switch (event ? event.stage : 'download') {
+    case 'replaygain': return tr('wyrównuję głośność');
+    case 'move': return tr('przenoszę do biblioteki');
+    case 'tag': return title ? tr('zapisuję tagi: {title}', { title }) : tr('zapisuję tagi');
+    case 'postprocess': return title ? tr('kończę {title}', { title }) : STATE_LABELS[job.state];
+    default: return title && job.state === 'downloading' ? tr('pobieram {title}', { title }) : STATE_LABELS[job.state];
   }
-  const t = tracks.find((x) => x.state === 'downloading') || null;
-  return t ? { title: t.title, percent: t.percent, stage: 'download', speed: null } : null;
 }
 
-function updateCurrent(card, job) {
-  const cur = ACTIVE.has(job.state) ? currentTrack(job) : null;
-  card.cur.hidden = !cur;
-  if (!cur) return;
-  const stage = STAGE_LABELS[cur.stage] || '';
-  card.curLabel.textContent = [cur.title, stage, speed(cur.speed)].filter(Boolean).join(' · ');
-  card.curBar.set(cur.percent);
+// One element for the whole wait, so the colour can rise and the focus stays on "Anuluj".
+function activeCard(first, big) {
+  const cover = ui.risingCover();
+  const title = el('h2', { class: 'q-name' });
+  const sub = el('p', { class: 'muted q-sub' });
+  const count = el('strong', { class: 'q-count' });
+  const doing = el('span');
+  const rate = el('p', { class: 'muted q-rate' });
+  const cancel = button(tr('Anuluj'), () => act(api.post(jobUrl(first, 'cancel'))), { kind: big ? 'outline q-big' : 'link' });
+  const root = el('article', { class: big ? 'q-now' : 'q-row' }, cover.el,
+    el('div', { class: 'q-body' }, title,
+      el('div', { class: 'q-now-foot' }, el('div', { class: 'q-now-text' }, sub, el('p', {}, count, ', ', doing), rate), cancel)));
+  function update(job) {
+    cover.show(job.cover_thumb, big);
+    cover.progress(activePercent(job));
+    title.textContent = titleOf(job);
+    cancel.setAttribute('aria-label', tr('Anuluj: {title}', { title: titleOf(job) }));
+    sub.textContent = [job.artist, job.format].filter(Boolean).join(', ');
+    count.textContent = countText(job);
+    doing.textContent = doingText(job);
+    const event = (live.get(job.id) || {}).event;
+    rate.textContent = (job.state !== 'queued' && event && speed(event.speed_bps)) || '\u00a0'; // keeps its line, so nothing jumps
+    rate.hidden = !big && job.state === 'queued';
+  }
+  return { root, big, update };
 }
 
-function errorList(job) {
-  const failed = (job.tracks || []).filter((t) => t.state === 'error');
-  if (!failed.length) return null;
-  const list = el('ul', { class: 'q-errors' }, failed.map((t) => el('li', {},
-    el('span', { text: t.title || t.key }),
-    el('span', { class: 'muted small', text: t.error_message || t.error_code || tr('Nieznany błąd.') }))));
-  return ui.collapsible(tr('Utwory z błędami: {n}', { n: failed.length }), list, {
-    open: openErrors.has(job.id),
-    onToggle: (open) => { if (open) openErrors.add(job.id); else openErrors.delete(job.id); },
+function renderActive() {
+  const active = [...jobs.values()].filter((j) => ACTIVE.has(j.state)).sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
+  const now = active.find((j) => j.state !== 'queued') || active[0] || null;
+  for (const [id, card] of cards) {
+    if (active.some((j) => j.id === id) && card.big === (id === now.id)) continue;
+    card.root.remove();
+    cards.delete(id);
+  }
+  for (const job of active) {
+    if (!cards.has(job.id)) cards.set(job.id, activeCard(job, job === now));
+    cards.get(job.id).update(job);
+  }
+  if (now && !cards.get(now.id).root.isConnected) els.now.replaceChildren(cards.get(now.id).root);
+  // Only nodes out of place move: moving an element drops the focus inside it.
+  active.filter((j) => j !== now).forEach((job, i) => {
+    const node = cards.get(job.id).root;
+    if (els.waiting.children[i] !== node) els.waiting.insertBefore(node, els.waiting.children[i] || null);
   });
-}
-
-async function showLog(job) {
-  const pre = el('pre', { class: 'q-log', text: tr('Wczytywanie…') });
-  ui.modal({ title: `Log: ${job.title || job.id}`, content: pre, wide: true });
-  try {
-    const text = await api.get(`/jobs/${encodeURIComponent(job.id)}/log`);
-    pre.textContent = typeof text === 'string' && text ? text : tr('Log jest pusty.');
-  } catch (err) {
-    pre.textContent = api.errorMessage(err, tr('Nie udało się wczytać logu.'));
+  els.now.hidden = !now;
+  els.waitingBox.hidden = active.length < 2;
+  els.idle.hidden = !!now;
+  if (!now) {
+    els.idle.replaceChildren(el('p', { class: 'muted', text: tr('Nic się nie pobiera.') }),
+      el('a', { class: 'btn outline q-big', attrs: { href: '#/download' } }, icon('plus'), el('span', { text: tr('Wklej link') })));
   }
 }
 
-// A track counts as fetched once its audio is on disk; album-wide tagging and ReplayGain come later.
-const FETCHED = new Set(['downloaded', 'tagged', 'done', 'skipped']);
-
-function fetchedCount(job) {
-  const tracks = job.tracks || [];
-  return tracks.length ? tracks.filter((t) => FETCHED.has(t.state)).length : (job.progress || {}).done || 0;
+// ---------------------------------------------------------------- finished jobs
+function retryButton(job, kind, after = null) {
+  const retry = button(tr('Ponów'), async () => {
+    retry.disabled = true;
+    if (await act(api.post(jobUrl(job, 'retry')), tr('Ponowiono pobieranie.')) === null) retry.disabled = false;
+    else if (after) after();
+  }, { kind, iconName: 'rotate-ccw', title: tr('Pobierz ponownie nieudane utwory') });
+  retry.setAttribute('aria-label', tr('Ponów: {title}', { title: titleOf(job) }));
+  return retry;
 }
 
-function buildCard(job) {
-  const p = job.progress || {};
-  const albumBar = bar();
-  albumBar.set(p.percent);
-  const curBar = bar('thin');
-  const curLabel = el('span', { class: 'q-cur-label muted small' });
-  const cur = el('div', { class: 'q-cur' }, curLabel, curBar.el);
-  const id = encodeURIComponent(job.id);
+// Failed tracks under their reason (often one for all), then the log.
+function technical(job) {
+  const reasons = new Map();
+  for (const t of failedTracks(job)) {
+    const reason = t.error_message || t.error_code || tr('Nieznany błąd.');
+    reasons.set(reason, [...(reasons.get(reason) || []), t.title || t.key]);
+  }
+  const log = el('pre', { class: 'q-log', text: tr('Wczytywanie…'), attrs: { tabindex: '0', 'aria-label': tr('Log zadania') } });
+  api.get(jobUrl(job, 'log'))
+    .then((text) => { log.textContent = typeof text === 'string' && text ? text : tr('Log jest pusty.'); })
+    .catch((err) => { log.textContent = api.errorMessage(err, tr('Nie udało się wczytać logu.')); });
+  return el('div', { class: 'q-tech' },
+    [...reasons].map(([reason, titles]) => el('div', {}, el('p', { class: 'muted', text: reason }),
+      el('ul', { class: 'q-failed' }, titles.map((title) => el('li', { text: title }))))),
+    log);
+}
+
+function stateLine(job) {
+  if (job.state === 'error') {
+    return el('p', { class: 'warn-line' }, icon('alert'), el('span', { text: (job.error && (job.error.message_pl || job.error.code)) || tr('Nieznany błąd.') }));
+  }
+  if (job.state === 'cancelled') return el('p', { class: 'q-done muted', text: tr('Anulowane') });
+  return el('p', { class: 'q-done' }, icon('check'), el('span', { text: `${tr('Gotowe')}, ${countText(job)}` }));
+}
+
+function finishedCard(job) {
+  const cover = ui.risingCover();
+  cover.show(job.cover_thumb);
+  cover.progress(fetchedPercent(job));
+  const failed = failedTracks(job).length;
   const inLibrary = job.state === 'done' && job.album_id != null;
-  const actions = el('div', { class: 'q-actions' },
-    inLibrary ? el('a', { class: 'btn ghost small q-library', attrs: { href: libraryAlbumHash(job.album_id), title: tr('Pokaż album w Bibliotece') } },
-      icon('library'), el('span', { text: tr('W bibliotece') })) : null,
-    inLibrary ? button('', () => openAlbumFolder(job.album_id),
-      { kind: 'ghost icon-only', iconName: 'folder-open', title: tr('Otwórz folder') }) : null,
-    ACTIVE.has(job.state)
-      ? button('', () => act(api.post(`/jobs/${id}/cancel`)), { kind: 'icon-only', iconName: 'x', title: tr('Anuluj') }) : null,
-    job.state === 'error' || job.state === 'cancelled'
-      ? button('', () => act(api.post(`/jobs/${id}/retry`)), { kind: 'icon-only', iconName: 'rotate-ccw', title: tr('Ponów') }) : null,
-    button('', () => showLog(job), { kind: 'ghost icon-only', iconName: 'file-text', title: 'Log' }));
-  const err = job.error && job.state === 'error'
-    ? el('p', { class: 'q-err' }, icon('alert'), el('span', { text: job.error.message_pl || job.error.code })) : null;
-  const review = job.needs_review
-    ? el('p', { class: 'q-review small', text: tr('Do sprawdzenia: {reasons}', { reasons: (job.review_reasons || []).join(', ') || tr('tak') }) }) : null;
-  const root = el('article', { class: `q-card st-${job.state}` },
-    job.cover_thumb ? ui.img(job.cover_thumb, '', 'q-cover') : el('div', { class: 'q-cover placeholder' }, icon('music')),
-    el('div', { class: 'q-body' },
-      el('div', { class: 'q-head' },
-        el('div', { class: 'q-title' },
-          el('h3', { text: job.title || tr('Bez tytułu') }),
-          el('span', { class: 'muted', text: [job.artist, job.format].filter(Boolean).join(' · ') })),
-        el('span', { class: `q-state st-${job.state}`, text: STATE_LABELS[job.state] || job.state })),
-      el('div', { class: 'q-prog' }, albumBar.el,
-        el('span', { class: 'small muted q-count', text: `${fetchedCount(job)} / ${p.total || 0}` })),
-      cur, err, review, errorList(job), actions));
-  const card = { root, cur, curBar, curLabel };
-  updateCurrent(card, job);
-  return card;
+  const details = job.state === 'error' || failed ? ui.collapsible(tr('Szczegóły techniczne'), () => technical(job), {
+    open: openDetails.has(job.id),
+    onToggle: (open) => { if (open) openDetails.add(job.id); else openDetails.delete(job.id); },
+  }) : null;
+  return el('article', { class: 'q-item' },
+    el('div', { class: 'q-row' }, cover.el, el('div', { class: 'q-body' },
+      el('h3', { class: 'q-name', text: titleOf(job) }),
+      el('p', { class: 'muted q-sub', text: [job.artist, job.format, job.state === 'done' ? null : countText(job)].filter(Boolean).join(', ') }),
+      stateLine(job),
+      failed && job.state === 'done' ? el('p', { class: 'warn-line' }, icon('alert'),
+        el('span', { text: tr('Nie pobrano: {what}', { what: counted(failed, 'utwór', 'utwory', 'utworów') }) })) : null,
+      job.needs_review ? el('p', { class: 'warn-line small' }, icon('alert'),
+        el('span', { text: tr('Do sprawdzenia: {reasons}', { reasons: (job.review_reasons || []).join(', ') || tr('tak') }) })) : null,
+      el('div', { class: 'q-actions' },
+        retryable(job) ? retryButton(job, 'outline q-big') : null,
+        inLibrary ? el('a', { class: 'btn link', attrs: { href: libraryAlbumHash(job.album_id) } }, el('span', { text: tr('W bibliotece') })) : null,
+        inLibrary ? button(tr('Otwórz folder'), () => openAlbumFolder(job.album_id), { kind: 'link' }) : null))),
+    details);
 }
 
-function placeCard(job) {
-  const old = cards.get(job.id);
-  const card = buildCard(job);
-  cards.set(job.id, card);
-  const list = ACTIVE.has(job.state) ? els.active : els.finished;
-  if (old && old.root.parentNode === list) old.root.replaceWith(card.root);
-  else {
-    if (old) old.root.remove();
-    if (ACTIVE.has(job.state)) list.append(card.root);
-    else list.prepend(card.root);
-  }
-  updateEmpty();
-}
+let finishedKey = null;
 
-function renderAll() {
-  for (const card of cards.values()) card.root.remove();
-  cards.clear();
-  const all = [...jobs.values()].sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
-  for (const job of all) placeCard(job);
-  updateEmpty();
-}
-
-function updateEmpty() {
-  const nActive = els.active.childElementCount;
-  const nDone = els.finished.childElementCount;
-  els.activeEmpty.hidden = nActive > 0;
-  els.finishedEmpty.hidden = nDone > 0;
-  els.activeCount.textContent = nActive ? String(nActive) : '';
-  els.finishedCount.textContent = nDone ? String(nDone) : '';
-  const finished = [...jobs.values()];
-  els.retryAll.disabled = !finished.some((j) => j.state === 'error');
-  els.clearDone.disabled = !finished.some((j) => j.state === 'done');
-  els.clearErr.disabled = !finished.some((j) => j.state === 'error');
-}
-
-// ---------------------------------------------------------------- events
-function onJob(type, data, topic) {
-  if (!data) return;
-  if (type === 'job.state' && data.id) {
-    jobs.set(data.id, data);
-    if (!ACTIVE.has(data.state)) progress.delete(data.id);
-    placeCard(data);
-  } else if (type === 'job.progress') {
-    const id = data.job_id || topic.slice(4);
-    progress.set(id, data);
-    const job = jobs.get(id);
-    const card = cards.get(id);
-    if (job && card) updateCurrent(card, job);
-    else scheduleReload();
-  }
-}
-
-function onQueue(type, data) {
-  if (type === 'queue.changed') {
-    setStatus(data);
-    scheduleReload(); // a job may have been added or removed elsewhere
-  } else if (type === 'system.brake') setBrake(data);
+function renderFinished() {
+  const finished = [...jobs.values()].filter((j) => !ACTIVE.has(j.state))
+    .sort((a, b) => (b.finished_at || b.created_at || 0) - (a.finished_at || a.created_at || 0));
+  const key = JSON.stringify(finished);
+  if (key === finishedKey) return; // a rebuild would lose the focus and the place in an open log
+  finishedKey = key;
+  els.finished.replaceChildren(...finished.map(finishedCard));
+  els.finishedBox.hidden = !finished.length;
+  els.retryAll.hidden = !finished.some((j) => j.state === 'error' || (j.state === 'done' && failedTracks(j).length));
+  els.clearDone.hidden = !finished.some((j) => j.state === 'done' || j.state === 'cancelled');
+  els.clearErrors.hidden = !finished.some((j) => j.state === 'error');
 }
 
 async function bulk(promise, message) {
   if ((await act(promise, message)) !== null) scheduleReload();
 }
 
+// ---------------------------------------------------------------- history
+function historyRow(job) {
+  const cover = ui.risingCover();
+  cover.show(job.cover_thumb);
+  cover.progress(fetchedPercent(job));
+  const date = new Date((job.finished_at || job.created_at) * 1000).toLocaleDateString(locale);
+  const row = el('article', { class: 'q-old' }, cover.el,
+    el('div', { class: 'q-old-text' },
+      el('strong', { text: titleOf(job) }),
+      el('span', { class: 'small muted', text: [job.artist, job.format, date, STATE_LABELS[job.state], countText(job)].filter(Boolean).join(', ') }),
+      job.state === 'error' && job.error ? el('span', { class: 'small q-old-error', text: job.error.message_pl || job.error.code }) : null),
+    retryable(job) ? retryButton(job, 'link', () => row.remove()) : null);
+  return row;
+}
+
+function showHistory() {
+  const q = els.search.value.trim();
+  els.clearHistory.hidden = true;
+  els.history.replaceChildren(ui.lazyList({
+    empty: q ? tr('Nic nie pasuje do wyszukiwania.') : tr('Historia pobrań jest pusta.'),
+    fetchPage: async (cursor) => {
+      const params = new URLSearchParams({ state: 'history' });
+      if (q) params.set('q', q);
+      if (cursor) params.set('cursor', cursor);
+      const page = await api.get(`/jobs?${params}`);
+      // Only with the whole history in view: next to search results it would delete more than they show.
+      if (!els.search.value.trim() && !q && page.items.length) els.clearHistory.hidden = false;
+      return page;
+    },
+    renderItem: historyRow,
+  }).el);
+}
+
+function confirmClearHistory() {
+  ui.modal({
+    title: tr('Wyczyścić historię?'),
+    content: el('p', { text: tr('Znikną wszystkie pobrania z historii razem z ich logami. Muzyka i Biblioteka zostają bez zmian. Tego nie da się cofnąć.') }),
+    actions: [
+      { label: tr('Anuluj'), onClick: () => {} },
+      { label: tr('Wyczyść historię'), kind: 'primary', onClick: () => { act(api.del('/jobs?state=history')).then((res) => { if (res) showHistory(); }); } },
+    ],
+  });
+}
+
+// ---------------------------------------------------------------- events
+function onJob(type, data, topic) {
+  if (!data) return;
+  if (type === 'job.state' && data.id) {
+    const old = jobs.get(data.id);
+    jobs.set(data.id, data);
+    if (!ACTIVE.has(data.state) || data.state === 'queued') live.delete(data.id);
+    renderActive();
+    if (!ACTIVE.has(data.state) || (old && !ACTIVE.has(old.state))) renderFinished();
+  } else if (type === 'job.progress') {
+    const id = data.job_id || topic.slice(4);
+    const job = jobs.get(id);
+    if (!job) { scheduleReload(); return; }
+    if (!live.has(id)) live.set(id, { event: null, percents: new Map() });
+    const now = live.get(id);
+    now.event = data;
+    if (data.stage === 'download' && data.track_key && data.percent != null) now.percents.set(data.track_key, data.percent);
+    if (cards.has(id)) cards.get(id).update(job);
+  }
+}
+
+function onQueue(type, data) {
+  if (type === 'queue.changed') {
+    if (data) setBrake(data.brake);
+    scheduleReload(); // a job may have been added or removed elsewhere
+  } else if (type === 'system.brake') setBrake(data);
+}
+
 // ---------------------------------------------------------------- screen
-function section(title, count, list, empty, tools = null) {
-  return el('section', { class: 'q-section' },
-    el('div', { class: 'q-section-head' }, el('h2', {}, el('span', { text: title }), count), tools),
-    empty, list);
+// "#/queue?history" (link in the Library): the lists above load first, or they would push it away.
+async function openHistory() {
+  history.replaceState(null, '', '#/queue');
+  await loadJobs().catch((err) => console.error(err));
+  els.historyBox.scrollIntoView();
 }
 
 function render(root) {
   ui.loadCss('queue');
+  const linkButton = (label, onClick) => button(label, onClick, { kind: 'link' });
   els = {
-    brake: el('div', { class: 'q-brake hidden', attrs: { role: 'status' } }),
-    start: button('Start', () => act(api.post('/queue/start')), { kind: 'primary' }),
-    active: el('div', { class: 'q-list' }),
+    screen: root,
+    brake: el('section', { class: 'q-brake', attrs: { 'aria-label': tr('Kolejka wstrzymana') } }),
+    idle: el('div', { class: 'q-idle' }),
+    now: el('div', { class: 'q-now-box' }),
+    waiting: el('div', { class: 'q-list' }),
     finished: el('div', { class: 'q-list' }),
-    activeCount: el('span', { class: 'q-n' }),
-    finishedCount: el('span', { class: 'q-n' }),
-    activeEmpty: el('div', { class: 'q-empty faint' }, el('span', { text: tr('Nic się nie pobiera.') }),
-      ui.info(tr('Albumy dodasz przez „Wklej link” na górze ekranu.')).el),
-    finishedEmpty: el('p', { class: 'faint', text: tr('Brak zakończonych zadań.') }),
-    retryAll: button(tr('Ponów'), () => bulk(api.post('/jobs/retry-failed'), tr('Ponowiono nieudane.')),
-      { kind: 'small', iconName: 'rotate-ccw', title: tr('Ponów wszystkie nieudane') }),
-    clearDone: button(tr('Gotowe'), () => bulk(api.del('/jobs?state=done')),
-      { kind: 'small ghost', iconName: 'trash-2', title: tr('Wyczyść gotowe') }),
-    clearErr: button(tr('Błędy'), () => bulk(api.del('/jobs?state=error')),
-      { kind: 'small ghost', iconName: 'trash-2', title: tr('Wyczyść błędy') }),
+    retryAll: linkButton(tr('Ponów nieudane'), () => bulk(api.post('/jobs/retry-failed'), tr('Ponowiono nieudane.'))),
+    clearDone: linkButton(tr('Wyczyść gotowe'), () => bulk(api.del('/jobs?state=done'), tr('Przeniesiono do historii pobrań.'))),
+    clearErrors: linkButton(tr('Wyczyść błędy'), () => bulk(api.del('/jobs?state=error'), tr('Przeniesiono do historii pobrań.'))),
+    search: el('input', { class: 'q-search', attrs: { type: 'search', placeholder: tr('Szukaj w historii'), 'aria-label': tr('Szukaj w historii'), spellcheck: 'false' } }),
+    history: el('div'),
+    clearHistory: linkButton(tr('Wyczyść historię'), confirmClearHistory),
   };
-  els.start.hidden = true;
+  els.search.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(showHistory, 300);
+  });
+  els.waitingBox = el('section', { class: 'q-section q-waiting' }, el('h2', { text: tr('Następne w kolejce') }), els.waiting);
+  els.finishedBox = el('section', { class: 'q-section q-finished' }, el('h2', { text: tr('Gotowe i błędy') }), els.finished,
+    el('div', { class: 'q-tools' }, els.retryAll, els.clearDone, els.clearErrors));
+  els.historyBox = el('section', { class: 'q-section q-history' },
+    el('div', { class: 'q-history-head' }, el('h2', { text: tr('Historia pobrań') }), els.clearHistory),
+    el('label', { class: 'q-search-box' }, ui.icon('search'), els.search), els.history);
+  for (const node of [els.brake, els.idle, els.now, els.waitingBox, els.finishedBox, els.clearHistory]) node.hidden = true;
+  // On phones both columns dissolve and queue.css sets the order.
   root.append(
-    el('header', { class: 'q-top' }, el('h1', { text: tr('Kolejka') }),
-      el('div', { class: 'q-controls' }, els.start)),
-    els.brake,
-    section(tr('W toku'), els.activeCount, els.active, els.activeEmpty),
-    section(tr('Gotowe i błędy'), els.finishedCount, els.finished, els.finishedEmpty,
-      el('div', { class: 'q-tools' }, els.retryAll, els.clearDone, els.clearErr)));
+    el('div', { class: 'q-col q-main' }, el('header', { class: 'q-head' }, el('h1', { text: tr('W drodze do biblioteki') })),
+      els.brake, els.idle, els.waitingBox, els.finishedBox),
+    el('div', { class: 'q-col q-side' }, els.now, els.historyBox));
   api.subscribe('job:*', onJob);
   api.subscribe('queue', onQueue);
   api.subscribe('system', onQueue);
   load();
 }
 
-ui.registerScreen('queue', { render, onShow: () => { if (els) scheduleReload(); } });
+ui.registerScreen('queue', {
+  render,
+  onShow: () => {
+    if (/\?history$/.test(location.hash)) openHistory();
+    else scheduleReload();
+  },
+});

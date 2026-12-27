@@ -59,7 +59,6 @@ DEFAULT_SETTINGS: dict = {
     "parallel_tracks": 3,
     "rate_limit_bps": None,
     "retries": 5,
-    "queue_autostart": True,
     "download_immediately": False,
     "collision_policy": "skip",
     "release_discs": "single",  # among equal MusicBrainz editions: "single" or "multi"
@@ -200,7 +199,7 @@ def _validate_setting(key: str, value: Any) -> Any:
             return _str_list(key, value, COVER_SOURCES, nonempty=True)
         case "sponsorblock_categories":
             return _str_list(key, value, SPONSORBLOCK_CATEGORIES, nonempty=False)
-        case "replaygain" | "queue_autostart" | "download_immediately":
+        case "replaygain" | "download_immediately":
             return _bool(key, value)
         case "parallel_albums":
             return _int_in(key, value, 1, 2)

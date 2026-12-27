@@ -350,7 +350,7 @@ async def run_job(job: dict) -> None:
 def queue_status() -> dict:
     active = sum(1 for j in jobs.values() if j["state"] in ("downloading", "processing", "tagging"))
     queued = sum(1 for j in jobs.values() if j["state"] == "queued")
-    return {"autostart": True, "active": active, "queued": queued, "brake": None}
+    return {"active": active, "queued": queued, "brake": None}
 
 
 def _svg_cover(seed: str, size: int) -> bytes:
@@ -382,6 +382,7 @@ def create_mock_app() -> FastAPI:
         response.headers["Content-Security-Policy"] = CSP
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-cache"  # like the real server for static files
         return response
 
     @app.get("/", include_in_schema=False)

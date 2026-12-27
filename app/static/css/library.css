@@ -4,7 +4,7 @@
 .lib-top { justify-content: space-between; }
 .lib-search { flex: 1 1 260px; width: auto; min-width: 0; }
 .lib-scan, .lib-wait { display: flex; align-items: center; gap: 8px; }
-.lib-error, .lib-job-err { color: var(--error); }
+.lib-error { color: var(--error); }
 
 /* Album grid */
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 22px 18px; }
@@ -23,15 +23,6 @@
 .lib-formats { letter-spacing: 0.04em; }
 
 /* History */
-.lib-history { display: flex; flex-direction: column; gap: 8px; }
-.lib-job { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); }
-.lib-job-cover { flex: none; width: 52px; height: 52px; border-radius: var(--radius-s); object-fit: cover; background: var(--bg-4); display: flex; align-items: center; justify-content: center; color: var(--fg-3); }
-.lib-job-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.lib-job-title, .lib-job-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lib-state { flex: none; padding: 2px 10px; border-radius: var(--radius-s); background: var(--bg-3); color: var(--fg-2); font-size: 0.8rem; }
-.lib-state.st-done { color: var(--ok); }
-.lib-state.st-error { color: var(--error); }
-.lib-state.st-queued, .lib-state.st-downloading, .lib-state.st-processing, .lib-state.st-tagging { background: var(--bg-4); color: var(--fg); font-weight: 600; }
 
 /* Album card */
 .lib-card { display: flex; flex-direction: column; gap: 18px; }
@@ -75,7 +66,4 @@
   .lib-filters { flex: 1 1 100%; justify-content: space-between; }
   .lib-card-head { grid-template-columns: minmax(0, 1fr); }
   .lib-card-cover { max-width: 140px; }
-  .lib-job { flex-wrap: wrap; gap: 10px; }
-  .lib-job-body { flex-basis: calc(100% - 66px); }
-  .lib-state { margin-left: 62px; }
 }

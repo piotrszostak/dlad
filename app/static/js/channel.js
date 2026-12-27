@@ -37,7 +37,7 @@ function renderChannel(container, { url, api }) {
     if (panel.isConnected) showItems(container, panel, data, close());
   }).catch((err) => {
     if (!panel.isConnected) return;
-    ui.clear(panel).append(el('p', { class: 'dl-warn' }, icon('alert'),
+    ui.clear(panel).append(el('p', { class: 'warn-line' }, icon('alert'),
       el('span', { text: api.errorMessage(err, tr('Nie udało się odczytać kanału.')) })), el('div', {}, close()));
   });
 }

@@ -31,21 +31,15 @@
 .dl-strip[hidden] ~ .dl-stage .dl-preview { margin-block-start: calc(-1 * var(--page-y)); }
 .dl-cover-col { position: sticky; top: var(--header); margin-inline-start: calc(-1 * var(--page-x)); }
 .dl-cover { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 0; background: var(--bg-4); color: var(--fg-2); overflow: hidden; cursor: zoom-in; }
+.dl-cover > .rise { position: absolute; inset: 0; }
 .dl-cover:focus-visible { outline-offset: -3px; }
 .dl-cover:disabled { cursor: default; }
-.dl-cover-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: filter 0.5s; }
-/* Once queued: a grey print that regains its colour from the bottom (clip-path set in download.js). */
-.dl-cover.on .dl-cover-img:not(.dl-cover-color) { filter: grayscale(1) contrast(0.32) brightness(1.42); }
-.dl-cover-color { transition: clip-path 1.1s var(--ease); }
 .dl-body { display: flex; flex-direction: column; gap: var(--gap-14); min-width: 0; padding-block: var(--gap-8) var(--gap-24); }
 .dl-body > .btn.link { align-self: flex-start; }
 .dl-title { font-size: 2.75rem; line-height: 1.12; letter-spacing: -0.025em; text-wrap: balance; overflow-wrap: anywhere; }
 .dl-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-16); font-size: 1.05rem; overflow-wrap: anywhere; }
 .dl-meta > div { min-width: 0; }
 .dl-line { display: block; }
-.dl-warn { display: flex; align-items: flex-start; gap: var(--gap-6); color: var(--warn); font-weight: 600; }
-.dl-warn .icon { width: 16px; height: 1.45em; }
-.dl-warn.small { font-weight: 500; }
 .btn.dl-go { width: 100%; min-height: 56px; gap: var(--gap-10); font-size: 1.15rem; white-space: normal; }
 .btn.dl-go:disabled { opacity: 1; border-color: var(--bg-3); background: var(--bg-3); color: var(--fg-2); }
 .dl-state { display: flex; align-items: center; gap: var(--gap-10); min-height: 56px; padding-inline: var(--gap-16); border: 1.5px solid var(--fg); border-radius: var(--radius); font-size: 1.15rem; font-weight: 600; }
@@ -100,7 +94,7 @@ span.dl-version { color: var(--fg-2); font-weight: 500; }
 
 /* Issues: a question and one button per answer; answered ones fold into a line */
 .dl-issues { display: flex; flex-direction: column; border-bottom: 1px solid var(--line); }
-.dl-issues > .dl-warn { padding-block-end: var(--gap-8); }
+.dl-issues > .warn-line { padding-block-end: var(--gap-8); }
 .dl-issue { padding-block: var(--gap-10) var(--gap-14); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .dl-question { font-size: 1.1rem; font-stretch: 100%; letter-spacing: 0; }
 .dl-answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); gap: var(--gap-8); margin-block-start: var(--gap-10); }
@@ -126,7 +120,7 @@ span.dl-version { color: var(--fg-2); font-weight: 500; }
 .dl-input { width: 100%; min-height: 44px; padding: 0; border: 0; border-bottom: 1.5px solid var(--fg); border-radius: 0; background: transparent; font-size: 1.1rem; font-weight: 500; text-overflow: ellipsis; }
 .dl-input:focus { outline: none; border-color: var(--focus); box-shadow: 0 1.5px 0 var(--focus); }
 .dl-field.big .dl-input { min-height: 56px; padding-block: var(--gap-10); field-sizing: content; resize: none; font-size: 1.6rem; line-height: 1.2; font-weight: 650; font-stretch: 125%; letter-spacing: -0.02em; }
-.dl-field .dl-warn { padding-block-start: var(--gap-6); }
+.dl-field .warn-line { padding-block-start: var(--gap-6); }
 .dl-hints { display: flex; flex-wrap: wrap; gap: var(--gap-8); }
 .dl-hints:empty { display: none; }
 .dl-hints > .small { flex-basis: 100%; }

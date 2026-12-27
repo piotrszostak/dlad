@@ -1,6 +1,6 @@
 // Screen "Biblioteka" (owner: T21): cover grid with search and "Do sprawdzenia" filter, album card
-// with actions and player, download history with retry. API shapes: app/api/library.py and
-// app/library.py docstrings (T20), app/jobs.py docstring (GET /jobs, T13).
+// with actions and player. API shapes: app/api/library.py and app/library.py docstrings (T20).
+// The download history is in the queue (queue.js); here is only a link to it.
 import * as api from './api.js';
 import * as ui from './ui.js';
 import { openCoverPicker } from './covers.js';
@@ -8,15 +8,10 @@ import { tr, counted, locale } from './i18n.js';
 
 const { el, icon, button } = ui;
 
-const JOB_STATES = {
-  queued: tr('w kolejce'), downloading: tr('pobieranie'), processing: tr('przetwarzanie'),
-  tagging: tr('tagowanie'), done: tr('gotowe'), error: tr('błąd'), cancelled: tr('anulowane'),
-};
 const PAGE = 40;
 const SCAN_POLL_MS = 2000;
 
 const state = {
-  view: 'albums', // 'albums' | 'history'
   q: '',
   review: false,
   mode: null, // 'native' | 'container' (GET /system/status)
@@ -123,50 +118,6 @@ function albumsList() {
       return page;
     },
     renderItem: albumTile,
-  });
-}
-
-// ---------------------------------------------------------------- history
-function retryable(job) {
-  return job.state === 'error' || job.state === 'cancelled'
-    || (job.state === 'done' && (job.tracks || []).some((t) => t.state === 'error'));
-}
-
-function historyRow(job) {
-  const stateEl = el('span', { class: `lib-state st-${job.state}`, text: JOB_STATES[job.state] || job.state });
-  const failed = (job.tracks || []).filter((t) => t.state === 'error').length;
-  const retry = retryable(job) ? button(tr('Ponów'), async () => {
-    retry.disabled = true;
-    if (await act(api.post(`/jobs/${encodeURIComponent(job.id)}/retry`), tr('Nie udało się ponowić.')) !== null) {
-      retry.remove();
-      stateEl.className = 'lib-state st-queued';
-      stateEl.textContent = JOB_STATES.queued;
-      ui.toast(tr('Ponowiono pobieranie.'), { kind: 'ok', action: { label: tr('Kolejka'), onClick: () => { location.hash = '#/queue'; } } });
-    } else retry.disabled = false;
-  }, { kind: 'small', iconName: 'rotate-ccw', title: tr('Pobierz ponownie nieudane utwory') }) : null;
-  return el('article', { class: 'lib-job' },
-    job.cover_thumb ? ui.img(job.cover_thumb, '', 'lib-job-cover') : el('span', { class: 'lib-job-cover placeholder' }, icon('music')),
-    el('div', { class: 'lib-job-body' },
-      el('strong', { class: 'lib-job-title', text: job.title || tr('Bez tytułu') }),
-      el('span', { class: 'muted small lib-job-sub', text: [job.artist, job.format && job.format.toUpperCase(), date(job.finished_at || job.created_at)].filter(Boolean).join(' · ') }),
-      failed && job.state === 'done' ? el('span', { class: 'small lib-job-err', text: tr('Utwory z błędami: {failed}', { failed }) }) : null,
-      job.state === 'error' && job.error ? el('span', { class: 'small lib-job-err', text: job.error.message_pl || job.error.code }) : null),
-    stateEl, retry);
-}
-
-function historyList() {
-  const q = state.q;
-  return ui.lazyList({
-    cls: 'lib-history',
-    empty: q ? tr('Nic nie pasuje do wyszukiwania.') : tr('Historia pobrań jest pusta.'),
-    fetchPage: (cursor) => {
-      const params = new URLSearchParams();
-      if (q) params.set('q', q);
-      if (cursor) params.set('cursor', cursor);
-      const qs = params.toString();
-      return api.get(`/jobs${qs ? `?${qs}` : ''}`);
-    },
-    renderItem: historyRow,
   });
 }
 
@@ -602,7 +553,7 @@ async function pollScan() {
       ui.toast([tr('Skan zakończony: nowe lub zmienione pliki {added}, usunięte {removed}.', { added: scan.added || 0, removed: scan.removed || 0 }),
         scan.unreadable ? tr('Nieczytelne: {unreadable}.', { unreadable: scan.unreadable }) : null].filter(Boolean).join(' '), { kind: 'ok' });
     } else if (scan.state === 'error') ui.toast(tr('Skan przerwany: {error}.', { error: scan.error || tr('błąd') }), { kind: 'error' });
-    if (state.view === 'albums') showList();
+    showList();
   }
 }
 
@@ -614,9 +565,7 @@ async function startScan() {
 
 // ---------------------------------------------------------------- screen
 function showList() {
-  els.listBox.replaceChildren((state.view === 'albums' ? albumsList() : historyList()).el);
-  els.search.placeholder = state.view === 'albums' ? tr('Szukaj wykonawcy, albumu lub folderu') : tr('Szukaj w historii pobrań');
-  els.filters.hidden = state.view !== 'albums';
+  els.listBox.replaceChildren(albumsList().el);
 }
 
 async function loadSystem() {
@@ -629,7 +578,7 @@ async function loadSystem() {
 
 function render(root) {
   ui.loadCss('library');
-  const search = el('input', { class: 'input lib-search', attrs: { type: 'search', 'aria-label': tr('Szukaj'), spellcheck: 'false' } });
+  const search = el('input', { class: 'input lib-search', attrs: { type: 'search', placeholder: tr('Szukaj wykonawcy, albumu lub folderu'), 'aria-label': tr('Szukaj'), spellcheck: 'false' } });
   search.addEventListener('input', () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
@@ -639,10 +588,6 @@ function render(root) {
       showList();
     }, 300);
   });
-  const viewRow = ui.buttonRow([
-    { value: 'albums', label: tr('Albumy') },
-    { value: 'history', label: tr('Historia pobrań') },
-  ], state.view, (v) => { state.view = v; showList(); }, { label: tr('Widok') });
   const filterRow = ui.buttonRow([
     { value: 'all', label: tr('Wszystkie') },
     { value: 'review', label: tr('Do sprawdzenia') },
@@ -659,7 +604,8 @@ function render(root) {
   els.scan = el('p', { class: 'muted small lib-scan' }, icon('loader', 'icon spin'), els.scanText);
   els.scan.hidden = true;
   root.append(
-    el('header', { class: 'lib-top' }, el('h1', { text: tr('Biblioteka') }), viewRow.el),
+    el('header', { class: 'lib-top' }, el('h1', { text: tr('Biblioteka') }),
+      el('a', { class: 'btn link', attrs: { href: '#/queue?history' } }, el('span', { text: tr('Historia pobrań') }))),
     el('div', { class: 'lib-bar' }, search, els.filters),
     els.scan,
     els.listBox);
@@ -693,7 +639,7 @@ function openFromHash() {
   openAlbum(Number(m[1]));
 }
 
-// The screen is rendered once and kept, so the grid (and history) would keep the albums from the
+// The screen is rendered once and kept, so the grid would keep the albums from the
 // first visit: rebuild it on every later visit, and while it is shown, whenever a job ends
 // (fewer running jobs on the "queue" topic) and the list is scrolled near the top, because a finished job adds or
 // extends an album.

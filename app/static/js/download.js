@@ -264,34 +264,19 @@ function onPreviewEvent(type, data) {
 }
 
 // ---------------------------------------------------------------- cover
-// The same element for the whole life of the preview: once queued, the grey print regains its
-// colour from the bottom with the progress, which a redrawn element would not animate.
 function createCover() {
-  const layers = ['dl-cover-img', 'dl-cover-img dl-cover-color'].map((cls) => el('img', { class: cls, attrs: { alt: '' } }));
-  const empty = icon('music', 'icon big');
-  const node = el('button', { class: 'dl-cover', attrs: { type: 'button' } }, empty, ...layers);
-  let shown;
-  function show(cover) {
-    const label = cover ? tr('Okładka {width}×{height}', { width: cover.width, height: cover.height }) : tr('Brak okładki');
-    node.disabled = !cover;
+  const cover = ui.risingCover();
+  const node = el('button', { class: 'dl-cover', attrs: { type: 'button' } }, cover.el);
+  function show(c) {
+    const label = c ? tr('Okładka {width}×{height}', { width: c.width, height: c.height }) : tr('Brak okładki');
+    node.disabled = !c;
     node.title = label;
     node.setAttribute('aria-label', label);
-    const id = cover ? cover.id : null;
-    if (id === shown) return;
-    shown = id;
-    const use = (url) => { for (const img of layers) { img.hidden = !url; if (url) img.src = url; } };
-    use(cover && ui.safeUrl(cover.thumb_url));
-    empty.classList.toggle('hidden', !!cover);
-    const full = cover && ui.safeUrl(cover.full_url);
-    if (!full) return;
-    const loader = new Image();
-    loader.onload = () => { if (shown === id) use(full); };
-    loader.src = full;
+    cover.show(c && c.thumb_url, c && c.full_url);
   }
   function progress(job) {
     node.classList.toggle('on', !!job);
-    const percent = !job ? 0 : job.state === 'done' ? 100 : (job.progress && job.progress.percent) || 0;
-    layers[1].style.clipPath = `inset(${100 - percent}% 0 0 0)`;
+    cover.progress(!job ? null : job.state === 'done' ? 100 : (job.progress && job.progress.percent) || 0);
   }
   progress(null);
   return { el: node, show, progress };
@@ -393,7 +378,7 @@ function renderFailure(entry) {
 }
 
 function warnLine(text, cls = '') {
-  return el('p', { class: `dl-warn ${cls}`.trim() }, icon('alert'), el('span', { text }));
+  return el('p', { class: `warn-line ${cls}`.trim() }, icon('alert'), el('span', { text }));
 }
 
 // Grey bars in the shape of the finished preview, so nothing jumps when the data arrives.
@@ -709,7 +694,7 @@ function renderTrack(entry, t, index) {
   }
   if (clash) {
     const answer = ((p.issues || []).find((i) => i.kind === 'collision') || {}).resolved;
-    if (t.selected && !CLASH_NOTES[answer]) main.append(el('span', { class: 'dl-warn small' }, icon('alert'), el('span', { text: clash })));
+    if (t.selected && !CLASH_NOTES[answer]) main.append(el('span', { class: 'warn-line small' }, icon('alert'), el('span', { text: clash })));
     else main.append(el('span', { class: 'small muted', text: (t.selected && CLASH_NOTES[answer]) || clash }));
   }
   const no = trackNo(t);
@@ -764,7 +749,7 @@ function editField(label, value, onSave, { cls = '', key, inputmode = null } = {
   // The title wraps like the heading it is; where the browser cannot size it to the text, it gets two rows.
   const long = cls === 'big';
   const input = keyed(el(long ? 'textarea' : 'input', { class: 'dl-input', attrs: { type: long ? null : 'text', rows: long ? (CSS.supports('field-sizing', 'content') || value.length < 24 ? 1 : 2) : null, spellcheck: 'false', autocomplete: 'off', inputmode } }), key);
-  const error = el('p', { class: 'dl-warn small', attrs: { id: `dl-error-${key}`, role: 'alert', hidden: true } });
+  const error = el('p', { class: 'warn-line small', attrs: { id: `dl-error-${key}`, role: 'alert', hidden: true } });
   input.value = value;
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
   input.addEventListener('change', () => {
@@ -981,7 +966,7 @@ function onJob(entry, job) {
   const title = [job.artist, job.title].filter(Boolean).join(' — ') || 'Album';
   if (job.state === 'done') {
     const count = job.progress ? job.progress.total : (job.tracks || []).length;
-    notify(count === 1 ? tr('Pobrano utwór') : tr('Pobrano album'), title, job.album_id);
+    notify(count === 1 ? tr('Pobrano utwór') : tr('Pobrano album'), title, job);
   } else {
     ui.toast(tr('Błąd pobierania: {title}. {reason}', { title, reason: (job.error && job.error.message_pl) || '' }).trim(), { kind: 'error', timeout: 0 });
   }
@@ -994,19 +979,21 @@ function askNotifications() {
   if (Notification.permission === 'default') Notification.requestPermission().catch(() => {});
 }
 
-function notify(title, body, albumId = null) {
+function notify(title, body, job) {
+  const albumId = job.album_id;
+  const cover = job.cover_thumb;
   if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
     try { new Notification(title, { body, icon: '/static/icons.svg' }); return; } catch { /* fall back to toast */ }
   }
   if (albumId == null) {
-    ui.toast(`${title}: ${body}`, { kind: 'ok' });
+    ui.toast(body, { kind: 'ok', title, cover });
     return;
   }
   const actions = [
-    { label: tr('Biblioteka'), iconName: 'library', onClick: () => showInLibrary(albumId) },
-    { label: tr('Otwórz folder'), iconName: 'folder-open', onClick: () => openAlbumFolder(albumId) },
+    { label: tr('W bibliotece'), onClick: () => showInLibrary(albumId) },
+    { label: tr('Otwórz folder'), onClick: () => openAlbumFolder(albumId) },
   ];
-  ui.toast(`${title}: ${body}`, { kind: 'ok', timeout: 10000, actions });
+  ui.toast(body, { kind: 'ok', timeout: 10000, title, cover, actions });
 }
 
 // ---------------------------------------------------------------- screen

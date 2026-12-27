@@ -72,8 +72,8 @@ def test_settings_api(database) -> None:
         r = client.put("/api/settings", json={"retries": "x"})
         assert r.status_code == 400
         assert r.json()["detail"]["message_pl"]
-        r = client.put("/api/settings", json={"queue_autostart": False})
-        assert r.status_code == 200 and r.json()["queue_autostart"] is False
+        r = client.put("/api/settings", json={"replaygain": False})
+        assert r.status_code == 200 and r.json()["replaygain"] is False
 
 
 # -------------------------------------------------------------------- presets

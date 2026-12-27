@@ -3,7 +3,7 @@
 Run from the repository root:  python tests/ui_mock_t16.py  ->  http://127.0.0.1:8767
 
 Extends tests/ui_mock.py (T15) with: job list with sample jobs in every state, cancel / retry /
-clear / log, autostart and start, the brake (active for 90 s after start; POST
+clear / log, download history, the brake (active for 90 s after start; POST
 /api/_mock/brake turns it on again), settings PUT with the real validation, presets CRUD,
 template preview (a simplified evaluator), cookies upload/delete.
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import os
 import re
 import sys
 import time
@@ -29,7 +30,7 @@ from fastapi.responses import PlainTextResponse  # noqa: E402
 from app import settings as settings_mod  # noqa: E402
 from tests import ui_mock  # noqa: E402
 
-PORT = 8767
+PORT = int(os.environ.get("DLAD_PORT", "8767"))
 JsonBody = Annotated[dict, Body()]
 LIBRARY = "/home/user/Muzyka"
 FOLDERS = [
@@ -55,7 +56,6 @@ def queue_status() -> dict:
     if until and until > time.time():
         brake = {"reason": "YouTube poprosił o potwierdzenie, że nie jesteś botem.", "until": until}
     return {
-        "autostart": mock_settings["queue_autostart"],
         "active": active,
         "queued": queued,
         "brake": brake,
@@ -108,6 +108,12 @@ def _job(title: str, artist: str, state_: str, tracks: list[dict], **extra: Any)
     return job
 
 
+def _list_of(job: dict) -> str:
+    if job["state"] in ("queued", "downloading", "processing", "tagging"):
+        return "active"
+    return "history" if job.get("cleared") else "recent"
+
+
 def seed() -> None:
     names = ["Intro", "Druga", "Trzecia", "Czwarta", "Piąta", "Szósta"]
     _job("Kind of Blue", "Miles Davis", "done", [_track(i, n, "done") for i, n in enumerate(names)])
@@ -129,6 +135,19 @@ def seed() -> None:
         "queued",
         [_track(i, n, "queued") for i, n in enumerate(names)],
     )
+    for i in range(1, 60):
+        state_ = ("done", "cancelled", "error", "done")[i % 4]
+        _job(
+            f"Dawny album {i}",
+            "Wykonawca",
+            state_,
+            [_track(n, t, "done" if n < 3 else "queued") for n, t in enumerate(names)],
+            finished_at=time.time() - i * 86400,
+            error={"code": "network", "message_pl": "Brak połączenia z YouTube."}
+            if state_ == "error"
+            else None,
+            cleared=True,
+        )
     live = [_track(i, n, "queued") for i, n in enumerate(names[:4])]
     _job("A Love Supreme", "John Coltrane", "downloading", live)
 
@@ -212,19 +231,6 @@ def create_app() -> FastAPI:
     async def queue() -> dict:
         return queue_status()
 
-    @router.put("/queue/autostart")
-    async def autostart(body: JsonBody) -> dict:
-        mock_settings["queue_autostart"] = bool(body.get("enabled"))
-        ui_mock.publish("queue", "queue.changed", queue_status())
-        return queue_status()
-
-    @router.post("/queue/start")
-    async def start() -> dict:
-        for job in jobs.values():
-            if job["state"] == "queued":
-                ui_mock._spawn(ui_mock.run_job(job))
-        return {"ok": True}
-
     @router.post("/queue/resume")
     async def resume() -> dict:
         state["brake_until"] = None
@@ -239,24 +245,41 @@ def create_app() -> FastAPI:
         return {"ok": True}
 
     @router.get("/jobs")
-    async def list_jobs(state: str | None = None) -> dict:
+    async def list_jobs(
+        state: str | None = None, q: str = "", cursor: int = 0, limit: int = 50
+    ) -> dict:
         if not animating:
             animating.append(True)
             ui_mock._spawn(animate())
-        items = [j for j in jobs.values() if state is None or j["state"] == state]
-        return {"items": items, "next_cursor": None}
+        items = [
+            j
+            for j in jobs.values()
+            if state in (None, _list_of(j))
+            and q.casefold() in f"{j['title']} {j['artist']}".casefold()
+        ]
+        more = len(items) > cursor + limit
+        return {
+            "items": items[cursor : cursor + limit],
+            "next_cursor": str(cursor + limit) if more else None,
+        }
 
     @router.delete("/jobs")
     async def clear_jobs(state: str) -> dict:
-        gone = [k for k, j in jobs.items() if j["state"] == state]
-        for k in gone:
-            del jobs[k]
+        if state == "history":
+            gone = [k for k, j in jobs.items() if _list_of(j) == "history"]
+            for k in gone:
+                del jobs[k]
+        else:
+            states = ("done", "cancelled") if state == "done" else ("error",)
+            gone = [k for k, j in jobs.items() if _list_of(j) == "recent" and j["state"] in states]
+            for k in gone:
+                jobs[k]["cleared"] = True
         ui_mock.publish("queue", "queue.changed", queue_status())
         return {"deleted": len(gone)}
 
     @router.post("/jobs/retry-failed")
     async def retry_failed() -> dict:
-        failed = [j for j in jobs.values() if j["state"] == "error"]
+        failed = [j for j in jobs.values() if j["state"] == "error" and _list_of(j) == "recent"]
         for job in failed:
             await retry(job["id"])
         return {"retried": len(failed)}
@@ -277,7 +300,7 @@ def create_app() -> FastAPI:
     @router.post("/jobs/{jid}/retry")
     async def retry(jid: str) -> dict:
         job = _get(jid)
-        job.update(state="queued", error=None, tracks=[])
+        job.update(state="queued", error=None, tracks=[], cleared=False)
         job["progress"].update(done=0, percent=0.0)
         ui_mock.publish(f"job:{jid}", "job.state", copy.deepcopy(job))
         ui_mock._spawn(ui_mock.run_job(job))

@@ -103,6 +103,39 @@ export function img(src, alt = '', cls = '') {
   return node;
 }
 
+// A cover on its way to the library: a grey print that regains its colour from the bottom.
+// Keep one element while the progress lasts; a redrawn one would not animate.
+export function risingCover() {
+  const layers = ['rise-img', 'rise-img rise-color'].map((cls) => el('img', { class: cls, attrs: { alt: '', decoding: 'async' } }));
+  const empty = icon('music', 'icon big');
+  const fill = el('span', { class: 'rise-fill' }); // shows the progress when there is no cover
+  const node = el('span', { class: 'rise' }, fill, empty, ...layers);
+  let shown;
+  const use = (url) => { for (const layer of layers) { layer.hidden = !url; if (url) layer.src = url; } };
+  // thumb, full: app URLs; full true = the full image that belongs to the thumbnail (app/covers.py).
+  function show(thumb, full = null) {
+    const url = safeUrl(thumb);
+    if (url === shown) return;
+    shown = url;
+    use(url);
+    empty.classList.toggle('hidden', !!url);
+    fill.hidden = !!url;
+    const large = full === true && url ? url.replace(/\/thumb$/, '/full') : safeUrl(full);
+    if (!url || !large) return;
+    const loader = new Image();
+    loader.onload = () => { if (shown === url) use(large); };
+    loader.src = large;
+  }
+  // null: not on its way, plain colours.
+  function progress(percent) {
+    node.classList.toggle('on', percent !== null);
+    layers[1].style.clipPath = `inset(${100 - (percent || 0)}% 0 0 0)`;
+    fill.style.clipPath = `inset(${percent < 100 ? 100 - (percent || 0) : 100}% 0 0 0)`; // a finished one is plain again
+  }
+  progress(null);
+  return { el: node, show, progress };
+}
+
 // ---------------------------------------------------------------- components
 
 // Row of buttons instead of <select>. options: [{value, label, hint?}].
@@ -322,11 +355,12 @@ export function inlineEdit(value, onSave, { placeholder = '', type = 'text', cls
 
 // Toast notification at the bottom of the screen. kind: '', 'error', 'ok'.
 // Every toast hides on its own: timeout in ms, anything else (0, null) means the kind's default.
-// Hover or focus inside pauses the countdown. actions: [{ label, onClick, iconName? }]; action is the one-button form.
+// Hover or focus inside pauses the countdown. actions: [{ label, onClick }]; action is the one-button form.
 const TOAST_DEFAULT_MS = { error: 10000 };
 const TOAST_ICONS = { ok: 'check', error: 'alert' };
 
-export function toast(message, { kind = '', timeout = null, action = null, actions = [] } = {}) {
+// title: a bold line above the message; cover: thumbnail instead of the kind's icon.
+export function toast(message, { kind = '', timeout = null, action = null, actions = [], title = null, cover = null } = {}) {
   let box = document.getElementById('toasts');
   if (!box) {
     box = el('div', { attrs: { id: 'toasts', role: 'status', 'aria-live': 'polite' } });
@@ -346,12 +380,12 @@ export function toast(message, { kind = '', timeout = null, action = null, actio
   };
 
   const buttons = [...(action ? [action] : []), ...actions].map((a) => button(
-    a.label, () => { a.onClick(); close(); }, { kind: 'ghost small', iconName: a.iconName || null },
+    a.label, () => { a.onClick(); close(); }, { kind: 'link' },
   ));
   node.append(
-    icon(TOAST_ICONS[kind] || 'info', 'icon toast-icon'),
+    safeUrl(cover) ? img(cover, '', 'toast-cover') : icon(TOAST_ICONS[kind] || 'info', 'icon toast-icon'),
     el('div', { class: 'toast-body' },
-      el('span', { class: 'toast-msg', text: message }),
+      el('span', { class: 'toast-msg' }, title ? el('strong', { text: title }) : null, el('span', { text: message })),
       buttons.length ? el('div', { class: 'toast-actions' }, buttons) : null),
     button('', close, { kind: 'ghost icon-only toast-close', iconName: 'x', title: tr('Zamknij') }),
   );

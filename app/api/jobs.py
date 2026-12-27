@@ -32,10 +32,6 @@ class JobCreate(BaseModel):
     overrides: dict[str, Any] = Field(default_factory=dict)
 
 
-class AutostartBody(BaseModel):
-    enabled: bool
-
-
 def _raise(exc: JobError) -> NoReturn:
     raise HTTPException(
         status_code=_STATUS.get(exc.code, 400),
@@ -156,18 +152,6 @@ async def get_jobs_job_id_log(job_id: str) -> PlainTextResponse:
     except JobError as exc:
         _raise(exc)
     return PlainTextResponse(text, media_type="text/plain; charset=utf-8")
-
-
-@router.post("/queue/start")
-async def post_queue_start() -> dict:
-    await get_manager().start_queue()
-    return get_manager().status()
-
-
-@router.put("/queue/autostart")
-async def put_queue_autostart(body: AutostartBody) -> dict:
-    get_manager().set_autostart(body.enabled)
-    return get_manager().status()
 
 
 @router.post("/queue/resume")
