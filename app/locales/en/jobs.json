@@ -82,6 +82,8 @@
  "Przetwarzanie": "Processing",
  "Źródło ma kodek {acodec}, plik zakodowano do {fmt}.": "The source has the {acodec} codec, the file was encoded to {fmt}.",
  "Cięcie rozdziału": "Cutting the chapter",
+ "SponsorBlock wycina cały film, więc zostaje bez cięć.": "SponsorBlock would cut out the whole video, so it stays uncut.",
+ "Wycinanie fragmentów": "Cutting out segments",
  "Rozdział {track_key} w całości wycina SponsorBlock.": "Chapter {track_key} is cut out entirely by SponsorBlock.",
  "nieznany": "unknown",
  "Zapisane dane filmu nie zadziałały, pobieram je od nowa: ": "The saved video data did not work, getting it again: ",

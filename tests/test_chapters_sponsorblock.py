@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from array import array
 from pathlib import Path
 from typing import Any
 
@@ -51,11 +52,9 @@ def _keys(opts: dict) -> list[str]:
 
 def test_sponsorblock_only_for_videos(tmp_dir: Path) -> None:
     opts = download.build_ydl_opts(_payload(tmp_dir))
-    assert _keys(opts) == ["SponsorBlock", "FFmpegExtractAudio", "ModifyChapters"]
+    assert _keys(opts) == ["SponsorBlock", "FFmpegExtractAudio"]  # cut_segments cuts
     sb = opts["postprocessors"][0]
     assert sb["when"] == "after_filter" and sb["categories"] == ["music_offtopic", "sponsor"]
-    assert opts["postprocessors"][2]["remove_sponsor_segments"] == ["music_offtopic", "sponsor"]
-    assert opts["postprocessors"][2]["force_keyframes"] is False
 
     official = _payload(tmp_dir, url=f"https://music.youtube.com/watch?v={VIDEO_ID}")
     assert _keys(download.build_ydl_opts(official)) == ["FFmpegExtractAudio"]
@@ -118,6 +117,56 @@ def test_cut_pieces_without_encoding(sine_files: dict[str, Path], tmp_dir: Path)
     assert sorted(p.name for p in tmp_dir.iterdir()) == ["out.opus", "src.opus"]
 
 
+# Marked audio: 500 Hz is the music, 3 kHz marks the parts that have to go.
+MARKED_CUTS = [(3.3, 5.7), (8.4, 9.9)]
+MARKED_KEPT = [(0.0, 3.3), (5.7, 8.4), (9.9, 12.0)]
+
+
+def _marked_file(target: Path, *codec: str) -> Path:
+    marked = "+".join(f"between(t,{a},{b})" for a, b in MARKED_CUTS)
+    source = f"aevalsrc='0.2*sin(2*PI*t*if({marked},3000,500))':s=48000:d=12"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source, *codec, str(target)],
+        timeout=60,
+        check=True,
+    )
+    return target
+
+
+def _above_2khz(path: Path) -> list[float]:
+    """Peak above 2 kHz (0..1) of every 10 ms of the decoded file."""
+    out = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-af", "highpass=f=2000,highpass=f=2000",
+         "-ac", "1", "-ar", "48000", "-f", "s16le", "-"],
+        capture_output=True,
+        timeout=60,
+        check=True,
+    )  # fmt: skip
+    samples = array("h", out.stdout)
+    return [max(map(abs, samples[i : i + 480])) / 32768 for i in range(0, len(samples), 480)]
+
+
+def _marked_left_s(path: Path) -> float:
+    return sum(0.01 for peak in _above_2khz(path) if peak > 0.05)
+
+
+@pytest.mark.parametrize(
+    ("ext", "codec"), [("opus", ["-c:a", "libopus"]), ("m4a", ["-c:a", "aac", "-b:a", "128k"])]
+)
+def test_cut_pieces_leaves_nothing_of_the_cut_parts(
+    tmp_dir: Path, ext: str, codec: list[str]
+) -> None:
+    src = _marked_file(tmp_dir / f"src.{ext}", *codec)
+    target = tmp_dir / f"out.{ext}"
+    download.cut_pieces(src, MARKED_KEPT, target)
+    assert _marked_left_s(target) < 0.1  # was up to 1 s per join in opus (an Ogg page)
+    assert abs(_duration(target) - 8.1) < 0.1
+    single = tmp_dir / f"single.{ext}"
+    download.cut_pieces(src, [MARKED_KEPT[1]], single)
+    assert _marked_left_s(single) < 0.1
+    assert abs(_duration(single) - 2.7) < 0.1
+
+
 class FakeYDL:
     """yt_dlp.YoutubeDL stand-in: 'downloads' a 3 s sine file with SponsorBlock segments."""
 
@@ -169,6 +218,57 @@ def test_download_chapters_cuts_each_chapter(
     assert abs(_duration(first) - 1.0) < 0.15
     assert not (tmp_dir / f"{VIDEO_ID}-full.opus").exists()  # the whole video is removed
     assert any("w całości" in e.get("message", "") for e in events if e["type"] == "log")
+
+
+class FakeVideoYDL(FakeYDL):
+    """One video with the marked audio; the segments are set per test."""
+
+    segments: list[tuple[float, float]]
+
+    def extract_info(self, url: str, download: bool = True) -> dict:
+        info = super().extract_info(url, download)
+        cuts = [
+            {"category": "music_offtopic", "start_time": a, "end_time": b} for a, b in self.segments
+        ]
+        return {**info, "duration": 12, "sponsorblock_chapters": cuts}
+
+
+@pytest.fixture
+def video(tmp_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[FakeVideoYDL]:
+    import yt_dlp
+
+    FakeVideoYDL.source = _marked_file(tmp_path / "video.opus", "-c:a", "libopus")
+    FakeVideoYDL.segments = MARKED_CUTS
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeVideoYDL)
+    return FakeVideoYDL
+
+
+def test_download_track_cuts_segments(tmp_dir: Path, video: type[FakeVideoYDL]) -> None:
+    result = download.download_track(_payload(tmp_dir), lambda e: None)
+    out = Path(result["path"])
+    assert out == tmp_dir / "k.opus"
+    assert [p.name for p in tmp_dir.iterdir()] == ["k.opus"]  # the uncut file is removed
+    assert _marked_left_s(out) < 0.1
+    assert abs(_duration(out) - 8.1) < 0.1 and abs(result["duration_s"] - 8.1) < 0.001
+
+
+def test_download_track_cuts_first_and_last_segment(
+    tmp_dir: Path, video: type[FakeVideoYDL]
+) -> None:
+    video.segments = [(0.0, 3.0), (10.0, 12.0)]
+    result = download.download_track(_payload(tmp_dir), lambda e: None)
+    assert abs(_duration(Path(result["path"])) - 7.0) < 0.1
+
+
+def test_download_track_without_or_with_only_segments_stays_whole(
+    tmp_dir: Path, video: type[FakeVideoYDL]
+) -> None:
+    for segments, logs in (([], 0), ([(0.0, 12.0)], 1)):
+        video.segments = segments
+        events: list[dict] = []
+        result = download.download_track(_payload(tmp_dir), events.append)
+        assert abs(_duration(Path(result["path"])) - 12.0) < 0.1 and result["duration_s"] == 12
+        assert sum("cały film" in e["message"] for e in events if e["type"] == "log") == logs
 
 
 # ---------------------------------------------------------------- chapter titles

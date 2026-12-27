@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import re
 import shutil
@@ -278,23 +279,14 @@ def build_ydl_opts(payload: dict) -> dict:
         opts["ratelimit"] = int(payload["rate_limit_bps"])
 
     # == T19: sponsorblock ==
-    # Order as in yt-dlp's CLI (yt_dlp/__init__.py, 2026.12.06): SponsorBlock "after_filter"
-    # (only fetches segments), FFmpegExtractAudio, then ModifyChapters cuts them (stream copy,
-    # force_keyframes off). Official audio (music.youtube.com) is never cut. Chapter albums
-    # (payload["chapters"]) only fetch the segments: download_chapters cuts them itself.
+    # As in yt-dlp's CLI (yt_dlp/__init__.py, 2026.12.06) SponsorBlock runs "after_filter" and only
+    # fetches the segments. cut_pieces cuts them, not yt-dlp's ModifyChapters, which leaves up to
+    # 1 s of a segment in opus. Official audio (music.youtube.com) is never cut.
     categories = sponsorblock_categories(payload)
     if categories:
         opts["postprocessors"].insert(
             0, {"key": "SponsorBlock", "categories": categories, "when": "after_filter"}
         )
-        if not payload.get("chapters"):
-            opts["postprocessors"].append(
-                {
-                    "key": "ModifyChapters",
-                    "remove_sponsor_segments": categories,
-                    "force_keyframes": False,
-                }
-            )
     # == end T19 ==
     return opts
 
@@ -443,7 +435,9 @@ def download_track(payload: dict, emit: Callable[[dict], None]) -> dict:
     with ytdlp_errors(logger):
         tmp_dir = paths.ensure_allowed(payload["tmp_dir"])
         tmp_dir.mkdir(parents=True, exist_ok=True)
-        payload = {**payload, "tmp_dir": str(tmp_dir)}
+        categories = sponsorblock_categories(payload)
+        stem = safe_basename(f"{track_key}-full" if categories else track_key)
+        payload = {**payload, "tmp_dir": str(tmp_dir), "track_key": stem}
         _require_ffmpeg()
         opts = build_ydl_opts(payload)
         opts["logger"] = logger
@@ -471,7 +465,12 @@ def download_track(payload: dict, emit: Callable[[dict], None]) -> dict:
                 info = ydl.extract_info(str(payload["url"]), download=True)
         if not isinstance(info, dict):
             raise YtdlpError("unknown", "yt-dlp returned no info")
-        out = _output_path(info, tmp_dir, safe_basename(track_key), fmt)
+        out = _output_path(info, tmp_dir, stem, fmt)
+        duration = info.get("duration")
+        duration = float(duration) if isinstance(duration, (int, float)) else None
+        if categories:
+            target = tmp_dir / f"{safe_basename(track_key)}.{fmt}"
+            out, duration = cut_segments(out, target, info, categories, track_key, emit)
 
     acodec = info.get("acodec")
     acodec = str(acodec) if acodec and acodec != "none" else None
@@ -487,11 +486,10 @@ def download_track(payload: dict, emit: Callable[[dict], None]) -> dict:
                 ),
             }
         )
-    duration = info.get("duration")
     return {
         "path": str(out),
         "reencoded": reencoded,
-        "duration_s": float(duration) if isinstance(duration, (int, float)) else None,
+        "duration_s": duration,
         "acodec": acodec,
     }
 
@@ -504,8 +502,7 @@ def _emit_if(emit: Callable[[dict], None], event: dict | None) -> None:
 # == T19: chapters ==
 # Album in one video: the whole audio is downloaded once (FFmpegExtractAudio as for a track,
 # SponsorBlock only fetches the segments), then every requested chapter is cut out with
-# ffmpeg ("-ss/-to" input seeking, "-c copy": no encoding; several pieces joined with the
-# concat demuxer). SponsorBlock segments inside a chapter are left out of its
+# ffmpeg (cut_pieces). SponsorBlock segments inside a chapter are left out of its
 # pieces, so the chapter times from the preview stay valid. Checked on 2026-12-10 in
 # yt-dlp 2026.12.06 (postprocessor/modify_chapters.py, sponsorblock.py: info key
 # "sponsorblock_chapters" with start_time/end_time/category) and
@@ -570,43 +567,93 @@ def _concat_quote(path: str) -> str:
     return "'" + path.replace("'", "'\\''") + "'"
 
 
+def cut_segments(
+    source: Path,
+    target: Path,
+    info: dict,
+    categories: list[str],
+    track_key: str,
+    emit: Callable[[dict], None],
+) -> tuple[Path, float | None]:
+    """Cut the SponsorBlock segments out of one video: (finished file, its duration)."""
+    raw = info.get("duration")
+    duration = float(raw) if isinstance(raw, int | float) else None
+    end = duration if duration is not None else math.inf
+    removed = removed_ranges(info.get("sponsorblock_chapters"), categories)
+    pieces = keep_pieces(0.0, end, removed)
+    kept = sum(e - s for s, e in pieces)
+    if kept < MIN_CHAPTER_S:
+        emit(
+            {"type": "log", "message": tr("SponsorBlock wycina cały film, więc zostaje bez cięć.")}
+        )
+        removed = []
+    if not removed:
+        return source, duration
+    if pieces[-1][1] == end:  # YouTube rounds the duration: keep the last fraction of a second
+        pieces[-1] = (pieces[-1][0], math.inf)
+    emit(_postprocess_progress(track_key, tr("Wycinanie fragmentów")))
+    cut_pieces(source, pieces, target)
+    paths.safe_unlink(source)
+    return target, kept if duration is not None else None
+
+
 def cut_pieces(source: Path, pieces: list[tuple[float, float]], target: Path) -> None:
     """Write the pieces of `source` to `target` without encoding (ffmpeg, stream copy).
 
-    Every piece is cut with input seeking (-ss/-to before -i: accurate for audio, where
-    every packet is a keyframe); several pieces are then joined with the concat demuxer.
-    The concat demuxer's own inpoint is not used: with Ogg it starts up to a page early.
+    Every piece is cut with input seeking (-ss/-to before -i); several pieces are then joined
+    with the concat demuxer (without its inpoint: with Ogg it starts up to a page early). A piece
+    that ends at infinity runs to the end of the file.
     """
+    # Ogg can only seek to the start of a page (up to 1 s early) and a stream copy keeps those
+    # packets; -copypriorss 0 drops them. The parts are Matroska, which keeps packet times.
+    # https://ffmpeg.org/ffmpeg.html#Advanced-options (checked 2026-12-27, ffmpeg 9.1)
+    is_ogg = source.suffix == ".opus"
+    copy = ["-c", "copy", *(["-copypriorss:a", "0"] if is_ogg else [])]
     if len(pieces) == 1:
-        _ffmpeg_copy(["-ss", f"{pieces[0][0]:.3f}", "-to", f"{pieces[0][1]:.3f}"], source, target)
+        _ffmpeg_cut([*_seek(*pieces[0]), "-i", str(source), "-map", "0:a", *copy], target)
         return
-    parts = [target.with_name(f".{target.stem}.part{i}{target.suffix}") for i in range(len(pieces))]
+    suffix = ".mka" if is_ogg else target.suffix
+    parts = [target.with_name(f".{target.stem}.part{i}{suffix}") for i in range(len(pieces))]
     listfile = target.with_name(f".{target.stem}.ffconcat")
     try:
-        for (start, end), part in zip(pieces, parts, strict=True):
-            _ffmpeg_copy(["-ss", f"{start:.3f}", "-to", f"{end:.3f}"], source, part)
+        for piece, part in zip(pieces, parts, strict=True):
+            _ffmpeg_cut([*_seek(*piece), "-i", str(source), "-map", "0:a", *copy], part)
         lines = ["ffconcat version 1.0", *(f"file {_concat_quote(str(p))}" for p in parts)]
         listfile.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        _ffmpeg_copy(["-f", "concat", "-safe", "0"], listfile, target)
+        concat = ["-f", "concat", "-safe", "0", "-i", str(listfile)]
+        _ffmpeg_cut([*concat, "-map", "0:a", "-c", "copy"], target)
     finally:
         for leftover in (*parts, listfile):
             paths.safe_unlink(leftover)
 
 
-def _ffmpeg_copy(input_args: list[str], source: Path, target: Path) -> None:
+def _seek(start: float, end: float) -> list[str]:
+    return ["-ss", f"{start:.3f}", *(["-to", f"{end:.3f}"] if math.isfinite(end) else [])]
+
+
+def _ffmpeg_cut(args: list[str], target: Path) -> None:
     import subprocess
 
-    cmd = [
-        "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-        *input_args, "-i", str(source), "-map", "0:a", "-c", "copy", str(target),
-    ]  # fmt: skip
+    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *args, str(target)]
     result = subprocess.run(
         cmd, capture_output=True, text=True, timeout=FFMPEG_CUT_TIMEOUT_S, check=False
     )
     if result.returncode != 0 or not target.is_file():
         tail = (result.stderr or "").strip().splitlines()[-1:] or ["?"]
         paths.safe_unlink(target)
-        raise YtdlpError("unknown", f"ffmpeg could not cut a chapter: {redact(tail[0])}")
+        raise YtdlpError("unknown", f"ffmpeg could not cut the audio: {redact(tail[0])}")
+
+
+def _postprocess_progress(track_key: str, message: str) -> dict:
+    return {
+        "type": "progress",
+        "track_key": track_key,
+        "stage": "postprocess",
+        "percent": None,
+        "speed_bps": None,
+        "eta_s": None,
+        "message": message,
+    }
 
 
 def _chapter_specs(payload: dict) -> list[dict]:
@@ -679,18 +726,8 @@ def download_chapters(payload: dict, emit: Callable[[dict], None]) -> dict:
                     }
                 )
                 continue
-            target = tmp_dir / f"{safe_basename(ch['track_key'])}.{source.suffix.lstrip('.')}"
-            emit(
-                {
-                    "type": "progress",
-                    "track_key": ch["track_key"],
-                    "stage": "postprocess",
-                    "percent": None,
-                    "speed_bps": None,
-                    "eta_s": None,
-                    "message": tr("Cięcie rozdziału"),
-                }
-            )
+            target = tmp_dir / f"{safe_basename(ch['track_key'])}.{fmt}"
+            emit(_postprocess_progress(ch["track_key"], tr("Cięcie rozdziału")))
             cut_pieces(source, pieces, target)
             out[ch["track_key"]] = str(target)
         paths.safe_unlink(source)
