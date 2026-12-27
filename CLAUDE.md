@@ -107,7 +107,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 
 Uzupełnienie zasad ogólnych z `~/.claude/CLAUDE.md` (te działają tu w całości).
 
-- Przed zmianą wyglądu lub działania, która dotyka kilku miejsc: krótki plan bez ścieżek plików i żargonu (co zobaczę na ekranie, kroki, jak sprawdzisz, czego nie ruszasz, „Podagenci: które kroki równolegle”), start po moim „ok”. Przed większą funkcją najpierw `/wypytaj`.
+- Przed zmianą wyglądu lub działania, która dotyka kilku miejsc: krótki plan bez ścieżek plików i żargonu (co zobaczę na ekranie, kroki, jak sprawdzisz, czego nie ruszasz, „Podagenci: które kroki równolegle”), start po moim „ok”. Po „dalej” albo „działaj”, gdy wygląd i działanie kroku są już ustalone (wypytanie, decyzje, plan projektu): pokazujesz ten plan i od razu zaczynasz, jakby „ok” już padło; na „ok” czekasz tylko, gdy plan wnosi nową decyzję. Przed większą funkcją najpierw `/wypytaj`.
 - Moje „ok” na plan to wyraźna prośba o podagentów z punktu „Podagenci”. Po „ok” kroki idą jeden po drugim bez stawania. Przerwa tylko na kartę decyzji, sprawdzenie na telefonie albo błąd.
 - Pod koniec kroku usuwasz własne pliki robocze (szkice, makiety po wyborze, stare kopie i wersje) i wymieniasz je w raporcie.
 - `HANDOVER.md` skillem `przekazanie` piszesz też po sesji zakończonej decyzjami, planem albo wynikami testów bez commita. Jest w `.gitignore`: nie dodajesz go do commita.
