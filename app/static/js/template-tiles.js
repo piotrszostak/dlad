@@ -133,8 +133,8 @@ export function tileEditor(initialKeys, onChange) {
       b.setAttribute('aria-pressed', it.id === selected ? 'true' : 'false');
       b.classList.toggle('tt-sel', it.id === selected);
       const x = el('span', { class: 'tt-x', text: '✕', attrs: { title: tr('Usuń'), 'aria-hidden': 'true' } });
-      x.addEventListener('pointerdown', (e) => e.stopPropagation());
-      x.addEventListener('click', (e) => { e.stopPropagation(); remove(it.id); });
+      // No pointerdown handler here: on narrow tiles ("/") a finger lands on the ✕, and the drag must still start.
+      x.addEventListener('click', (e) => { e.stopPropagation(); if (!dragged) remove(it.id); });
       b.append(x);
       b.addEventListener('pointerdown', (e) => startDrag(e, it, b));
       b.addEventListener('keydown', (e) => onKey(e, it));
@@ -190,7 +190,7 @@ export function tileEditor(initialKeys, onChange) {
 
   // Pointer drag (mouse and touch). In the template a press without movement toggles the selection; from the palette
   // (fromPalette) the new tile joins the template only while the pointer is over it, and a press without movement
-  // is left to the chip's click handler.
+  // is left to the chip's click handler (same for a press on the ✕).
   function startDrag(e, it, node, fromPalette = false) {
     if (e.button !== 0) return;
     const sx = e.clientX;
@@ -240,9 +240,9 @@ export function tileEditor(initialKeys, onChange) {
         ghost.remove();
         draw();
         if (!fromPalette || items.includes(it)) emit();
-        dragged = fromPalette;
+        dragged = true;
         setTimeout(() => { dragged = false; });
-      } else if (!fromPalette) {
+      } else if (!fromPalette && !e.target.closest('.tt-x')) {
         selected = selected === it.id ? null : it.id;
         draw();
         focusItem(it.id);

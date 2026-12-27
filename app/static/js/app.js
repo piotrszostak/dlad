@@ -37,22 +37,51 @@ function setDrawer(open, { focus = false } = {}) {
   if (!isOpen && focus) menuBtn.focus();
 }
 
+const drawerOpen = () => document.body.classList.contains('nav-open');
+
+// The open drawer has its own history entry, so the phone's Back button closes it instead of leaving the screen
+// (user decision 2026-12-27). Not CloseWatcher: Firefox for Android has to work too.
+function openDrawer() {
+  if (!phone.matches) return;
+  history.pushState({ drawer: true }, '');
+  setDrawer(true, { focus: true });
+}
+
+function closeDrawer({ focus = false } = {}) {
+  if (!drawerOpen()) return;
+  setDrawer(false, { focus });
+  if (history.state?.drawer) history.back();
+}
+
+// Replaces the drawer's entry with the chosen screen, so Back from it returns to the previous one in one step.
+function followFromDrawer(e, link) {
+  if (!drawerOpen() || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  if (link.hash === location.hash) { closeDrawer(); return; }
+  setDrawer(false);
+  location.replace(link.hash);
+}
+
 function buildTopbar() {
   menuBadge = ui.el('span', { class: 'badge hidden' });
   menuBtn = ui.el('button', {
     class: 'btn ghost icon-only menu-btn',
     attrs: { type: 'button', 'aria-label': 'Menu', title: 'Menu', 'aria-controls': 'sidebar', 'aria-expanded': 'false' },
   }, ui.el('span', { class: 'nav-icon' }, ui.icon('menu'), menuBadge));
-  menuBtn.addEventListener('click', () => setDrawer(!document.body.classList.contains('nav-open'), { focus: true }));
+  menuBtn.addEventListener('click', () => (drawerOpen() ? closeDrawer({ focus: true }) : openDrawer()));
   document.getElementById('main').prepend(ui.el('header', { class: 'topbar' }, menuBtn, ui.el('span', { class: 'topbar-title', text: 'dlad' })));
   const backdrop = ui.el('div', { class: 'nav-backdrop' });
-  backdrop.addEventListener('click', () => setDrawer(false));
+  backdrop.addEventListener('click', () => closeDrawer());
   document.body.append(backdrop);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && document.body.classList.contains('nav-open')) setDrawer(false, { focus: true });
+    if (e.key === 'Escape') closeDrawer({ focus: true });
   });
-  sidebar.addEventListener('click', (e) => { if (e.target.closest('.nav-link')) setDrawer(false); });
-  phone.addEventListener('change', () => setDrawer(false));
+  sidebar.addEventListener('click', (e) => {
+    const link = e.target.closest('.nav-link');
+    if (link) followFromDrawer(e, link);
+  });
+  window.addEventListener('popstate', () => { if (drawerOpen()) setDrawer(false, { focus: true }); });
+  phone.addEventListener('change', () => closeDrawer());
   setDrawer(false);
 }
 
