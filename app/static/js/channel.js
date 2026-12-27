@@ -1,5 +1,5 @@
-// T19: channel tiles (slot download.link), album in one video (download.preview),
-// SponsorBlock in "Szczegóły" (download.details). External data only via textContent.
+// T19: channel wall (slot download.link), album in one video (download.preview),
+// SponsorBlock in "Popraw" (download.details). External data only via textContent.
 import * as ui from './ui.js';
 import { tr, counted } from './i18n.js';
 
@@ -24,78 +24,78 @@ function openPreviews(urls) {
   return true;
 }
 
+// While a channel is open it takes the whole screen: the link box and the wall step aside (channel.css).
 function renderChannel(container, { url, api }) {
   ui.loadCss('channel');
   const panel = el('section', { class: 'ch-panel', attrs: { 'aria-label': tr('Kanał') } });
-  const close = button('', () => ui.clear(container), { kind: 'ghost icon-only', iconName: 'x', title: tr('Zamknij') });
-  panel.append(el('div', { class: 'ch-head' }, icon('loader', 'icon spin'),
-    el('span', { class: 'ch-title', text: tr('Wczytywanie albumów i singli z kanału…') }), close));
+  const close = () => button(tr('Zamknij kanał'), () => ui.clear(container), { kind: 'link', iconName: 'x' });
+  panel.append(el('p', { class: 'ch-wait muted', attrs: { role: 'status' } }, icon('loader', 'icon spin'),
+    el('span', { text: tr('Wczytywanie albumów i singli z kanału…') })), el('div', {}, close()));
   container.append(panel);
 
   api.post('/channels', { url }).then((data) => {
-    if (panel.isConnected) showItems(container, panel, data);
+    if (panel.isConnected) showItems(container, panel, data, close());
   }).catch((err) => {
     if (!panel.isConnected) return;
-    ui.clear(panel).append(el('div', { class: 'ch-head' }, icon('alert'),
-      el('span', { class: 'ch-title', text: api.errorMessage(err, tr('Nie udało się odczytać kanału.')) }), close));
+    ui.clear(panel).append(el('p', { class: 'dl-warn' }, icon('alert'),
+      el('span', { text: api.errorMessage(err, tr('Nie udało się odczytać kanału.')) })), el('div', {}, close()));
   });
 }
 
-function showItems(container, panel, data) {
+function showItems(container, panel, data, close) {
   const items = data.items || [];
-  const chosen = new Set();
+  const boxes = new Map(); // item id -> checkbox; the tiles stay, a filter only hides them
+  const tiles = new Map();
   const kinds = [...new Set(items.map((i) => i.kind))];
   let filter = 'all';
-
-  const grid = el('div', { class: 'ch-grid' });
-  const go = button('', () => {
-    const urls = items.filter((i) => chosen.has(i.id)).map((i) => i.url);
-    if (urls.length && openPreviews(urls)) ui.clear(container);
-  }, { kind: 'primary', iconName: 'download' });
-  const all = button(tr('Zaznacz widoczne'), () => {
-    const visible = shown();
-    const every = visible.every((i) => chosen.has(i.id));
-    for (const i of visible) { if (every) chosen.delete(i.id); else chosen.add(i.id); }
-    draw();
-  }, { kind: 'ghost small' });
-
   const shown = () => items.filter((i) => filter === 'all' || i.kind === filter);
-  function draw() {
-    ui.clear(grid);
-    for (const item of shown()) {
-      const sub = [KIND_LABELS[item.kind] || tr('Wydanie'), item.year].filter(Boolean).join(' · ');
-      const tile = ui.tile({
-        src: item.cover, title: item.title, subtitle: sub, selected: chosen.has(item.id),
-        onClick: () => {
-          if (chosen.has(item.id)) chosen.delete(item.id); else chosen.add(item.id);
-          draw();
-        },
-      });
-      tile.setAttribute('aria-pressed', chosen.has(item.id) ? 'true' : 'false');
-      tile.title = item.title;
-      grid.append(tile);
-    }
-    go.querySelector('span')?.remove();
-    go.append(el('span', { text: chosen.size ? tr('Otwórz podgląd ({size})', { size: chosen.size }) : tr('Zaznacz albumy') }));
-    go.disabled = chosen.size === 0;
+
+  const go = button('…', () => {
+    const urls = items.filter((i) => boxes.get(i.id).checked).map((i) => i.url);
+    if (urls.length && openPreviews(urls)) ui.clear(container);
+  }, { kind: 'primary ch-go', iconName: 'check' });
+  const all = button('…', () => {
+    const visible = shown();
+    const every = visible.every((i) => boxes.get(i.id).checked);
+    for (const i of visible) boxes.get(i.id).checked = !every;
+    refresh();
+  }, { kind: 'link' });
+
+  function refresh() {
+    const visible = shown();
+    for (const i of items) tiles.get(i.id).hidden = !visible.includes(i);
+    const count = items.filter((i) => boxes.get(i.id).checked).length;
+    go.lastChild.textContent = count ? tr('Otwórz podgląd ({size})', { size: count }) : tr('Zaznacz albumy');
+    go.disabled = count === 0;
+    all.lastChild.textContent = visible.length && visible.every((i) => boxes.get(i.id).checked) ? tr('Odznacz widoczne') : tr('Zaznacz widoczne');
   }
+
+  const grid = el('div', { class: 'ch-grid' }, items.map((item) => {
+    const box = el('input', { attrs: { type: 'checkbox' }, on: { change: refresh } });
+    boxes.set(item.id, box);
+    const tile = el('label', { class: 'ch-tile' },
+      el('span', { class: 'ch-cover' }, item.cover ? ui.img(item.cover) : icon('music', 'icon big')),
+      el('span', { class: 'ch-caption' }, box, el('span', {}, el('strong', { text: item.title }),
+        el('span', { class: 'small muted', text: [KIND_LABELS[item.kind] || tr('Wydanie'), item.year].filter(Boolean).join(', ') }))));
+    tiles.set(item.id, tile);
+    return tile;
+  }));
 
   const tools = el('div', { class: 'ch-tools' });
   if (kinds.length > 1) {
     const options = [{ value: 'all', label: tr('Wszystko') },
       ...kinds.map((k) => ({ value: k, label: k === 'album' ? tr('Albumy') : k === 'single' ? tr('Single') : tr('Wydania') }))];
-    tools.append(ui.buttonRow(options, filter, (v) => { filter = v; draw(); }, { label: tr('Rodzaj') }).el);
+    tools.append(ui.buttonRow(options, filter, (v) => { filter = v; refresh(); }, { label: tr('Rodzaj') }).el);
   }
-  tools.append(all);
+  tools.append(all, go);
 
-  const name = data.name ? `${data.name}: ` : '';
   ui.clear(panel).append(
-    el('div', { class: 'ch-head' }, icon('library'),
-      el('span', { class: 'ch-title', text: `${name}${counted(items.length, 'album lub singiel', 'albumy i single', 'albumów i singli')}` }),
-      ui.info(tr('Zaznacz kafelki. Każdy zaznaczony album otworzy się jako osobny podgląd.'), { label: tr('Jak pobrać z kanału') }).el,
-      button('', () => ui.clear(container), { kind: 'ghost icon-only', iconName: 'x', title: tr('Zamknij') })),
-    tools, grid, el('div', { class: 'ch-actions' }, go));
-  draw();
+    el('div', { class: 'ch-head' }, el('div', {}, el('h1', { class: 'dl-title', text: data.name || tr('Kanał') }),
+      el('p', { class: 'muted', text: counted(items.length, 'album lub singiel', 'albumy i single', 'albumów i singli') })), close),
+    el('p', { class: 'small muted', text: tr('Zaznacz okładki. Każdy zaznaczony album otworzy się jako osobny podgląd.') }),
+    tools, grid);
+  refresh();
+  window.scrollTo(0, 0);
 }
 
 ui.registerSlot('download.link', renderChannel);

@@ -1771,7 +1771,7 @@ def _issues(ctx: _Ctx) -> list[Issue]:
             ),
             actions=[
                 IssueAction("skip", tr("Pomiń")),
-                IssueAction("overwrite", "Nadpisz"),
+                IssueAction("overwrite", tr("Nadpisz")),
                 IssueAction("number", tr("Dodaj numer")),
             ],
         )

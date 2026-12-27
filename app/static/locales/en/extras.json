@@ -22,8 +22,6 @@
  "Wydania": "Releases",
  "Rodzaj": "Type",
  "album lub singiel|albumy i single|albumów i singli": "album or single|albums and singles",
- "Zaznacz kafelki. Każdy zaznaczony album otworzy się jako osobny podgląd.": "Select tiles. Each selected album will open as a separate preview.",
- "Jak pobrać z kanału": "How to download from a channel",
  "Album w jednym filmie: {chapters}, każdy jako osobny utwór.": "Album in one video: {chapters}, each as a separate track.",
  "rozdział|rozdziały|rozdziałów": "chapter|chapters",
  "Film pobiera się raz, a rozdziały są z niego wycinane bez ponownego kodowania, więc jakość się nie zmienia.": "The video is downloaded once and the chapters are cut out of it without re-encoding, so the quality does not change.",

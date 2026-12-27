@@ -128,6 +128,7 @@
  "Tytuł albumu nie może być pusty.": "The album title cannot be empty.",
  "Wykonawca albumu nie może być pusty.": "The album artist cannot be empty.",
  "Wydanie z MusicBrainz wybrane ręcznie.": "MusicBrainz release chosen manually.",
+ "Nadpisz": "Overwrite",
  "Pobierz mimo to": "Download anyway",
  "Anuluj": "Cancel",
  "Nie ma pewności, czy „{artist} – {title}” z YouTube Music to ten sam utwór co film. ": "It is not certain that “{artist} – {title}” from YouTube Music is the same track as the video. ",

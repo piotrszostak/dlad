@@ -123,5 +123,8 @@
  "Co dodać do biblioteki?": "What to add to the library?",
  "Podgląd otworzy się sam po wklejeniu albo po Enterze. Kilka linków: każdy w osobnej linii.": "The preview opens by itself after pasting or pressing Enter. Several links: one per line.",
  "Tu zawiśnie następny": "The next one goes here",
- "Tu zawiśnie pierwszy": "The first one goes here"
+ "Tu zawiśnie pierwszy": "The first one goes here",
+ "Zamknij kanał": "Close channel",
+ "Odznacz widoczne": "Deselect visible",
+ "Zaznacz okładki. Każdy zaznaczony album otworzy się jako osobny podgląd.": "Select covers. Each selected album opens as a separate preview."
 }

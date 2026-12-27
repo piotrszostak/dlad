@@ -1,13 +1,20 @@
-/* T19: channel tiles, album in one video, SponsorBlock in "Szczegóły". */
-.ch-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); min-width: 0; }
-.ch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ch-head .info { display: contents; }
-.ch-head .info-text { flex-basis: 100%; max-width: none; order: 10; }
-.ch-title { flex: 1; min-width: 0; font-weight: 600; }
-.ch-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); gap: 8px; max-height: 60vh; overflow-y: auto; min-width: 0; }
-.ch-grid .tile { width: auto; min-width: 0; }
-.ch-actions { position: sticky; bottom: 0; display: flex; justify-content: flex-end; padding-top: 4px; background: var(--bg-2); }
+/* T19: channel wall, album in one video, SponsorBlock in "Popraw". */
+.dl-paste:has(.ch-panel) :is(.dl-ask, .dl-wall) { display: none; }
+.ch-panel { display: flex; flex-direction: column; gap: var(--gap-14); min-width: 0; }
+.ch-wait { display: flex; align-items: center; gap: var(--gap-8); }
+.ch-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gap-16); }
+/* In reach over a long wall: the choice is made below, the previews open from here. */
+.ch-tools { position: sticky; top: var(--header); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-8) var(--gap-24); padding-block: var(--gap-8); background: var(--bg); box-shadow: -6px 0 var(--bg), 6px 0 var(--bg); }
+.btn.ch-go { min-height: 48px; margin-inline-start: auto; padding-inline: var(--gap-16); }
+.ch-tools .btn-seg { min-height: 40px; }
+.ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--gap-24) var(--gap-14); }
+.ch-tile { min-width: 0; cursor: pointer; }
+.ch-cover { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; background: var(--bg-4); color: var(--fg-2); }
+.ch-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ch-tile:has(:checked) .ch-cover { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--fg); }
+.ch-caption { display: flex; align-items: flex-start; gap: var(--gap-10); padding-block-start: var(--gap-10); overflow-wrap: anywhere; }
+.ch-caption > span { min-width: 0; line-height: 1.3; }
+.ch-caption strong { display: block; font-weight: 650; }
 .ch-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ch-note > span { flex: 1; min-width: 0; }
 .ch-note .info { display: contents; }
@@ -22,5 +29,7 @@
 .sb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (max-width: 640px) {
   .ch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ch-actions .btn { width: 100%; justify-content: center; }
+  .btn.ch-go { flex-basis: 100%; }
+  .ch-tools { column-gap: var(--gap-12); }
+  .ch-tools .btn-seg { padding-inline: var(--gap-8); }
 }
