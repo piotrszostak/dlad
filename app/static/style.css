@@ -21,8 +21,9 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html { height: 100%; }
 body {
+  min-height: 100%; /* not height: a sticky bar would leave with the first screenful */
   margin: 0;
   background: var(--bg);
   color: var(--fg);
