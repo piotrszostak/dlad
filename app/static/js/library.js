@@ -157,6 +157,10 @@ async function refreshTop() {
   try {
     const [data, job] = await Promise.all([api.get(`/library?limit=${TOP}`), activeJob()]);
     if (list !== mine) return;
+    if (!state.tiles.size) {
+      showList(); // the first album replaces the "empty" text too
+      return;
+    }
     state.total = data.total;
     setLibraryStatus(data);
     for (const a of data.items) {
@@ -229,8 +233,10 @@ async function toggleScan() {
   els.scanBtn.disabled = true;
   try {
     if (state.scanning) await api.del('/library/scan');
-    else await api.post('/library/scan', {});
-    await refreshStatus();
+    else {
+      await api.post('/library/scan', {});
+      await pollScan(); // a small scan may be over already, and its result still has to show
+    }
   } catch (err) {
     ui.toast(api.errorMessage(err, tr('Nie udało się uruchomić skanu.')), { kind: 'error' });
   } finally {

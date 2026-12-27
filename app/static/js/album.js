@@ -95,6 +95,11 @@ function createPlayer(onChange) {
     seek.setAttribute('aria-valuetext', clock(now));
     seek.style.setProperty('--done', `${(100 * now) / (Number(seek.max) || 1)}%`);
   };
+  const setLength = (seconds) => {
+    length.textContent = clock(seconds);
+    seek.max = String(Math.max(1, seconds));
+    time();
+  };
   const draw = () => {
     const i = current ? tracks.findIndex((t) => t.id === current.id) : -1;
     const label = audio.paused ? tr('Odtwórz') : tr('Wstrzymaj');
@@ -112,9 +117,7 @@ function createPlayer(onChange) {
     audio.removeAttribute('src');
     audio.load();
     title.textContent = t ? trackTitle(t) : tr('Nie ma czego odtworzyć');
-    length.textContent = clock(t && t.duration_s);
-    seek.max = String(Math.max(1, Math.round((t && t.duration_s) || 0)));
-    time();
+    setLength((t && t.duration_s) || 0);
   };
   const load = () => {
     const src = ui.safeUrl(current.audio_url);
@@ -142,6 +145,8 @@ function createPlayer(onChange) {
     time();
   });
   audio.addEventListener('timeupdate', time);
+  // The stored length comes from YouTube: it may be missing, or longer than a file with parts cut out.
+  audio.addEventListener('durationchange', () => { if (Number.isFinite(audio.duration)) setLength(audio.duration); });
   for (const type of ['play', 'pause']) audio.addEventListener(type, draw);
   audio.addEventListener('ended', () => {
     const i = tracks.findIndex((t) => t.id === current.id);
