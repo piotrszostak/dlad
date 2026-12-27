@@ -54,7 +54,7 @@ function buildHeader() {
 }
 
 function currentId() {
-  const id = location.hash.replace(/^#\/?/, '').split('/')[0];
+  const id = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0]; // "?" too: #/download?preview=<id>
   return NAV.some((n) => n.id === id) ? id : HOME;
 }
 
