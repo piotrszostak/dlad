@@ -69,5 +69,7 @@
  "Co robi „Pobieraj bez klikania”": "What “Download without clicking” does",
  "Wklej link, a podgląd pojawi się tutaj.": "Paste a link and the preview will appear here.",
  "Album, playlista albo film. Kilka linków naraz: każdy w osobnej linii.": "An album, a playlist or a video. Several links at once: one per line.",
- "Opcje pobierania": "Download options"
+ "Opcje pobierania": "Download options",
+ "zamieniono niedozwolone znaki w nazwie folderu": "characters that are not allowed were replaced in the folder name",
+ "Zamieniono znaki niedozwolone w nazwach folderów.": "Characters that are not allowed in folder names were replaced."
 }

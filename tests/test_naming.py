@@ -291,6 +291,30 @@ def test_slash_in_values_never_creates_folders() -> None:
     assert "zamieniono niedozwolone znaki" in path.problems
 
 
+FILE_CHARS = "zamieniono niedozwolone znaki"
+FOLDER_CHARS = "zamieniono niedozwolone znaki w nazwie folderu"
+
+
+@pytest.mark.parametrize(
+    ("album", "title", "expected"),
+    [
+        ("Bach: Goldberg", "Aria", [FOLDER_CHARS]),
+        ("Goldberg", "Aria: da capo", [FILE_CHARS]),
+        ("Bach: Goldberg", "Aria: da capo", [FILE_CHARS, FOLDER_CHARS]),
+        ("Goldberg", "Aria", []),
+    ],
+)
+def test_replaced_characters_say_folder_or_file(album: str, title: str, expected: list) -> None:
+    rel = make_release([track(title, "Kimiko")], album=album, album_artist="Kimiko")
+    assert album_paths(rel)["k1"].problems == expected
+
+
+def test_replaced_characters_outside_the_path_are_not_reported() -> None:
+    # The default template has no track artist, so its slash never reaches the disk.
+    rel = make_release([track("Aria", "AC/DC")], album="Goldberg", album_artist="Kimiko")
+    assert album_paths(rel)["k1"].problems == []
+
+
 @pytest.mark.parametrize("name", ["CON", "nul", "COM1", "LPT9", "aux.txt", "CON "])
 def test_reserved_windows_names(name: str) -> None:
     clean = naming.sanitize_component(name)

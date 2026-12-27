@@ -30,6 +30,7 @@ from yt_dlp.utils import sanitize_filename, sanitize_path
 from app import i18n
 from app.i18n import N_, tr
 from app.models import (
+    FOLDER_CHARS_PROBLEM,
     PLAYLISTS_FOLDERS,
     SINGLES_FOLDER,
     VARIOUS_ARTISTS,
@@ -287,21 +288,34 @@ def _plan_for(
         dir_part = ""
 
     cleaned: dict[str, str | int | None] = {}
-    chars_changed = False
+    file_changed = dirs_changed = False
     for name, value in values.items():
         if isinstance(value, str):
             clean = _clean_value(value)
-            # With an existing folder, only the fields of the file name reach the path.
-            if not folder or f"%({name}" in file_part:
-                chars_changed |= clean != _normalize(value)
+            if clean != _normalize(value):  # a field outside the template changes nothing on disk
+                file_changed |= _uses_field(file_part, name)
+                dirs_changed |= _uses_field(dir_part, name)
             cleaned[name] = clean
         else:
             cleaned[name] = value
-    if chars_changed:
-        problems.append(tr("zamieniono niedozwolone znaki"))
+    _add_chars_problems(problems, file_changed, dirs_changed)
 
     full = f"{dir_part}/{file_part}" if dir_part else file_part
     return _Plan(full, cleaned, order, labels, problems, folder)
+
+
+def _uses_field(template: str, name: str) -> bool:
+    return re.search(rf"%\([^)]*\b{re.escape(name)}\b", template) is not None
+
+
+def _add_chars_problems(problems: list[str], file_changed: bool, dirs_changed: bool) -> None:
+    """The folder has its own text: it is the same for every track, so it is shown once."""
+    for changed, text in (
+        (file_changed, tr("zamieniono niedozwolone znaki")),
+        (dirs_changed, tr(FOLDER_CHARS_PROBLEM)),
+    ):
+        if changed and text not in problems:
+            problems.append(text)
 
 
 def first_artist(artist: str) -> str:
@@ -418,7 +432,8 @@ def _collision_key(path: str) -> str:
 @dataclass
 class _Rendered:
     parts: list[str]
-    chars_changed: bool
+    file_changed: bool
+    dirs_changed: bool
     reserved: bool
 
 
@@ -436,16 +451,17 @@ def _render(plan: _Plan, values: dict[str, str | int | None], suffix: str, ext: 
     raw = raw.replace(_OPEN, "(").replace(_CLOSE, ")")
     pieces = [p for p in raw.split("/") if p.strip() not in ("", ".", "..")] or ["_"]
     parts: list[str] = []
-    chars_changed = reserved = False
+    reserved = False
+    changed: list[bool] = []
     for piece in pieces:
         clean, fixed = _clean_component(piece)
         reserved |= fixed
-        chars_changed |= not fixed and clean != _normalize(piece)
+        changed.append(not fixed and clean != _normalize(piece))
         parts.append(clean)
     parts[-1] += suffix + (f".{ext}" if ext else "")
     if plan.folder:
         parts = [*plan.folder.split("/"), *parts]
-    return _Rendered(parts, chars_changed, reserved)
+    return _Rendered(parts, changed[-1], any(changed[:-1]), reserved)
 
 
 def _excess(parts: list[str]) -> int:
@@ -488,8 +504,7 @@ def _fit(plan: _Plan, suffix: str, ext: str) -> _Fitted:
 
     rendered = _render(plan, values, suffix, ext)
     problems = list(plan.problems)
-    if rendered.chars_changed and tr("zamieniono niedozwolone znaki") not in problems:
-        problems.append(tr("zamieniono niedozwolone znaki"))
+    _add_chars_problems(problems, rendered.file_changed, rendered.dirs_changed)
     if rendered.reserved:
         problems.append(tr("zmieniono nazwę zarezerwowaną w Windows"))
     for name in shortened:

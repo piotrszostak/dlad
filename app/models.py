@@ -138,6 +138,8 @@ VARIOUS_ARTISTS = "Various Artists"
 SINGLES_FOLDER = "Single"
 # By interface language; which one a library has: app/playlists.py.
 PLAYLISTS_FOLDERS = {"pl": "Playlisty", "en": "Playlists"}
+# The one PathResult problem about the folder, not the file; download.js compares the same text.
+FOLDER_CHARS_PROBLEM = N_("zamieniono niedozwolone znaki w nazwie folderu")
 
 # ---------------------------------------------------------------- metadata
 

@@ -62,6 +62,7 @@ from app.i18n import N_, begins_like, localize, tr
 from app.models import (
     BRAKE_CODES,
     ERROR_MESSAGES_PL,
+    FOLDER_CHARS_PROBLEM,
     SINGLES_FOLDER,
     AudioOrigin,
     JobSpec,
@@ -1373,13 +1374,18 @@ class JobManager:
         self._set_meta(job_id, track_titles=db.dumps(self._merged_titles(job_id, titles)))
 
         to_place: list[TrackMeta] = []
+        folders_logged: set[str] = set()
         for track in tracks:
             res = planned.get(track.key)
             if res is None:
                 self._track_error(job_id, track, "unknown", tr("Brak nazwy pliku dla utworu."))
                 continue
             for problem in res.problems:
-                self._log(job_id, f"{track.title}: {problem}")
+                if not begins_like(problem, FOLDER_CHARS_PROBLEM):
+                    self._log(job_id, f"{track.title}: {problem}")
+                elif (parent := _parent(res.rel_path)) not in folders_logged:
+                    folders_logged.add(parent)
+                    self._log(job_id, f"{parent}: {problem}")
             if res.collision and spec.collision_policy == "skip":
                 self._set_track(
                     job_id,

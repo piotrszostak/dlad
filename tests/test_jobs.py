@@ -737,6 +737,20 @@ async def test_manual_start_when_autostart_off(fake_pool: FakePool) -> None:
         await mgr.stop()
 
 
+async def test_replaced_folder_characters_are_logged_once(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(3)
+    assert p.release is not None
+    p.release.album = "Album: X"
+    preview.store_preview(p)
+    job_id = await manager.submit(make_spec(p))
+    await wait_job(manager, job_id)
+    lines = [x for x in manager.job_log(job_id).splitlines() if "niedozwolone znaki" in x]
+    assert len(lines) == 1
+    assert lines[0].endswith("Artist A/Album： X: zamieniono niedozwolone znaki w nazwie folderu")
+
+
 async def test_log_redacts_and_old_logs_removed(fake_pool: FakePool) -> None:
     logs = config.get_config().logs_dir
     logs.mkdir(parents=True, exist_ok=True)

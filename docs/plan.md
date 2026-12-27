@@ -23,7 +23,7 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 | Podman po dodaniu języków; token na wymuszoną prośbę | zrobiony 2026-12-27 |
 | Docker z rootem: cała sekcja „Tryb kontenerowy”, P17, izolacja S-13 | zrobiony 2026-12-27 w jednorazowym kontenerze |
 | Zmiana języka w trakcie pobierania prawdziwej playlisty | zrobiony 2026-12-27 |
-| Docker bez roota | czeka na użytkownika: sprawdzać czy pominąć (Docker nie jest zainstalowany) |
-| Instalacja na koncie użytkownika, prawdziwe wylogowanie, powiadomienie systemowe | czeka na użytkownika: zmienia jego konto |
+| Docker bez roota | pominięty (decyzja użytkownika 2026-12-27) |
+| Instalacja na koncie użytkownika, prawdziwe wylogowanie, powiadomienie systemowe | czeka na użytkownika: umówione na następną sesję |
 | P18 telefon i dotyk, przeciąganie kafelków myszą i palcem | czeka na użytkownika: prawdziwe urządzenie |
-| Znaczek „zamieniono niedozwolone znaki” przy każdym pliku, gdy zamiana dotyczy tylko folderu | czeka na decyzję użytkownika |
+| Znaczek „zamieniono niedozwolone znaki” raz przy folderze | zrobiony 2026-12-27 |

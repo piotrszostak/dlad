@@ -419,6 +419,14 @@ function pickCover(entry, onPick) {
   }
 }
 
+// Problem of the folder, the same for every track (FOLDER_CHARS_PROBLEM in models.py): shown once
+// at the folder field, not in the track rows.
+const folderCharsProblem = () => tr('zamieniono niedozwolone znaki w nazwie folderu');
+
+function folderCharsChanged(p) {
+  return p.tracks.some((t) => p.paths && p.paths[t.key] && (p.paths[t.key].problems || []).includes(folderCharsProblem()));
+}
+
 // Track list with selection (all, Shift range, single) and chosen audio version.
 function renderTracks(entry) {
   const p = entry.preview;
@@ -451,7 +459,9 @@ function renderTracks(entry) {
       const problems = [...(path.problems || [])];
       const clash = path.collision ? (problems.pop() || 'plik istnieje') : null;
       if (clash) name.append(el('span', { class: 'tag warn', text: clash }));
-      for (const text of problems) name.append(el('span', { class: 'tag', text }));
+      for (const text of problems) {
+        if (text !== folderCharsProblem()) name.append(el('span', { class: 'tag', text }));
+      }
     }
     list.append(el('li', { class: `track${t.selected ? '' : ' off'}` },
       el('label', { class: 'track-check' }, box),
@@ -555,7 +565,9 @@ function renderFolderEdit(entry) {
   restore.disabled = !p.folder_override;
   return el('div', { class: 'field' },
     el('div', { class: 'field-head' }, el('h3', {}, icon('folder'), el('span', { text: tr('Folder albumu') })), restore),
-    input, hints);
+    input,
+    folderCharsChanged(p) ? el('div', { class: 'folder-note faint small', text: tr('Zamieniono znaki niedozwolone w nazwach folderów.') }) : null,
+    hints);
 }
 
 async function loadHints(input, hints) {
