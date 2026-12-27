@@ -788,8 +788,10 @@ function renderEdit(entry) {
 
 function renderReleaseEdit(entry) {
   const r = entry.preview.release;
+  // The fields stay on screen while one of them has focus, so `r` may be older than the last save.
   const save = (change) => {
-    patchPreview(entry, { release: { album: r.album, album_artist: r.album_artist, release_year: r.release_year, ...change } }).catch(() => {});
+    const now = Object.assign(entry.preview.release, change);
+    patchPreview(entry, { release: { album: now.album, album_artist: now.album_artist, release_year: now.release_year } }).catch(() => {});
   };
   const required = (key) => (v) => (v ? save({ [key]: v }) : tr('To pole nie może być puste.'));
   const year = (v) => {
@@ -832,10 +834,13 @@ function autoFolder(p) {
 function renderFolderEdit(entry) {
   const p = entry.preview;
   const now = p.folder_override || autoFolder(p);
+  let saved = now; // the field may outlive several saves
   const hints = el('div', { class: 'dl-hints' });
   const save = (v) => {
     hints.replaceChildren();
-    if (v !== now) patchPreview(entry, { folder: v || null }).catch(() => {});
+    if (v === saved) return;
+    saved = v;
+    patchPreview(entry, { folder: v || null }).catch(() => { saved = null; });
   };
   const field = editField(tr('Folder w {root}', { root: entry.opts.target_root || tr('Biblioteka') }), now, save, { key: 'folder' });
   let timer = null;
@@ -878,7 +883,12 @@ function renderNamesEdit(entry) {
     const name = t.name_override || stripExt(file);
     if (entry.nameOpen === t.key) {
       const close = () => { entry.nameOpen = null; renderCard(entry); };
-      const field = editField(tr('Nazwa pliku'), name, (v) => { if (v !== name) patchPreview(entry, { names: { [t.key]: v || null } }).catch(() => {}); }, { key: `name:${t.key}` });
+      let saved = name;
+      const field = editField(tr('Nazwa pliku'), name, (v) => {
+        if (v === saved) return;
+        saved = v;
+        patchPreview(entry, { names: { [t.key]: v || null } }).catch(() => { saved = null; });
+      }, { key: `name:${t.key}` });
       list.append(el('li', { class: 'dl-name open' }, field.el, el('div', { class: 'dl-name-actions' },
         keyed(button(tr('Gotowe'), close, { kind: 'link', iconName: 'check' }), 'name-done'),
         t.name_override ? keyed(button(tr('Nazwa automatyczna'), () => { patchPreview(entry, { names: { [t.key]: null } }).then(close).catch(() => {}); }, { kind: 'link', iconName: 'rotate-ccw' }), 'name-auto') : null)));
