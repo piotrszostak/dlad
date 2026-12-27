@@ -25,12 +25,12 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 | Zmiana języka w trakcie pobierania prawdziwej playlisty | zrobiony 2026-12-27 |
 | Docker bez roota | pominięty (decyzja użytkownika 2026-12-27) |
 | Instalacja na koncie użytkownika, prawdziwe wylogowanie, powiadomienie systemowe | czeka na użytkownika: umówione na następną sesję |
-| P18 telefon i dotyk, przeciąganie kafelków myszą i palcem | zrobiony 2026-12-27 na telefonie przez USB; Firefox Focus i krok 4 sprawdzone, znalezione 3 błędy do poprawy: cięcie opus, trzask w mp3, uciekający pasek menu (`progress/T27.md`) |
+| P18 telefon i dotyk, przeciąganie kafelków myszą i palcem | zrobiony 2026-12-27 na telefonie przez USB; Firefox Focus i krok 4 sprawdzone, znalezione 3 błędy (cięcie opus, trzask w mp3, uciekający pasek menu) poprawione tego samego dnia (`progress/T27.md`) |
 | Znaczek „zamieniono niedozwolone znaki” raz przy folderze | zrobiony 2026-12-27 |
 
 ## Obok: nowy wygląd „Kolekcja w centrum”
 
-Decyzje: `docs/decyzje.md` (2026-12-27). Praca na gałęzi `nowy-wyglad`; `main` zostaje przy starym wyglądzie do końca. Każdy krok sprawdzony w podglądzie w rozmiarze telefonu i komputera, z polskim i angielskim.
+Decyzje: `docs/decyzje.md` (2026-12-27). Scalone z `main` 2026-12-27. Każdy krok sprawdzony w podglądzie w rozmiarze telefonu i komputera, z polskim i angielskim.
 
 | Krok | Stan |
 |---|---|
@@ -43,4 +43,7 @@ Decyzje: `docs/decyzje.md` (2026-12-27). Praca na gałęzi `nowy-wyglad`; `main`
 | 6. Przejście po spisie funkcji z `docs/design/DESIGN-BRIEF.md`, oba języki, telefon, README (zrzuty i „Download screen”) | zrobiony 2026-12-27 |
 | 7. Scalenie gałęzi `nowy-wyglad` z `main` | zrobione 2026-12-27 |
 | 8. Sprawdzenie na prawdziwym telefonie | zrobione 2026-12-27 w Brave (`progress/T27.md`); Brave przyciemniał jasny motyw, poprawione razem z ciemnym motywem |
-| 9. Ciemny motyw (gałąź `ciemny-motyw`) | zrobiony 2026-12-27, czeka na scalenie z `main` i sprawdzenie na telefonie |
+| 9. Ciemny motyw (gałąź `ciemny-motyw`) | zrobiony 2026-12-27, scalony z `main` 2026-12-27; czeka na użytkownika: sprawdzenie na telefonie (musi być podłączony) |
+| 10. Próba w podglądzie: okładka 16:9, dwa albumy naraz | zrobiona 2026-12-27, bez błędów (`progress/T27.md`) |
+| 11. Podgląd okładki 16:9 pokazuje więcej, niż trafia do pliku | czeka na użytkownika (decyzja) |
+| 12. Pytanie o powiadomienia na telefonie, które tam nie działają | czeka na użytkownika (decyzja) |
