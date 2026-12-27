@@ -188,7 +188,7 @@ The switch is a command, there is no button in the interface. `dlad pot status` 
 
 **With Podman:** the same steps with `DLAD_ENGINE=podman dlad install container`; `podman-compose` or `docker-compose` as the compose provider.
 
-`dlad pot off` stops the server and disables the feature; the plugin files stay in `~/.local/share/dlad/pot` but are not loaded. `dlad update` keeps the pinned plugin while the feature is on. The container variants have not yet been checked on every engine; see `TESTY_RECZNE.md`.
+`dlad pot off` stops the server and disables the feature; the plugin files stay in `~/.local/share/dlad/pot` but are not loaded. `dlad update` keeps the pinned plugin while the feature is on. Container mode was checked with rootful Docker and rootless Podman; rootless Docker has not been checked yet.
 
 ## Design decisions
 

@@ -77,8 +77,8 @@ services:
   # Docker isolation chains), so it cannot route to dlad's `front` address.
   # Listening only on `front` does not work: rootless Podman forwards the
   # published port to a random one of dlad's networks on every start.
-  # Checked live on rootless Podman 6.2.1 + podman-compose 1.6.0 (2026-12-20);
-  # not checked on Docker.
+  # Checked live on rootless Podman 6.2.1 + podman-compose 1.6.0 (2026-12-20)
+  # and rootful Docker 29.10.2 (2026-12-27); not checked on rootless Docker.
   # Sources checked 2026-12-13: https://github.com/Brainicism/bgutil-ytdlp-pot-provider
   # (README, server/Dockerfile stage server_deno at tag 2.0.2: user deno,
   # EXPOSE 4416, `docker run --init`), https://hub.docker.com/r/brainicism/bgutil-ytdlp-pot-provider/tags

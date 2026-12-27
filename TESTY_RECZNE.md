@@ -285,7 +285,7 @@ Docker i Podman (osobno dla każdego silnika; `DLAD_ENGINE=docker|podman`):
 2. `docker port dlad-pot` (albo `podman port dlad-pot`) i `ss -ltnp | grep 4416`.
    - Oczekiwane: żadnego opublikowanego portu 4416 na komputerze.
 3. `dlad pot status`, potem pobierz krótki album.
-   - Oczekiwane: serwer „działa”, pobranie kończy się „gotowe”. **Nie sprawdzone dotąd na prawdziwym systemie** (T24): nazwa `pot` w sieci `podman-compose`, `podman compose --profile pot`, start serwera i zapis kontenera `pot` bez `read_only`; jeśli aplikacja nie łączy się z serwerem, w `dlad pot status` pojawi się powód.
+   - Oczekiwane: serwer „działa”, pobranie kończy się „gotowe”. YouTube zwykle nie żąda tokenu, więc cisza w logu serwera jest w porządku; jeśli aplikacja nie łączy się z serwerem, w `dlad pot status` pojawi się powód.
 4. `dlad pot off`.
    - Oczekiwane: kontener `dlad-pot` usunięty, aplikacja dalej działa, status „wyłączone”.
 5. `dlad uninstall` z włączoną funkcją.

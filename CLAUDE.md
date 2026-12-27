@@ -96,7 +96,8 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - `tests/test_paths.py::test_free_space` porównuje wolne miejsce dwa razy z rzędu: gdy podagenci równolegle zapisują na dysk, bramka potrafi paść na nim przypadkiem; ponów commit, zanim zaczniesz szukać błędu.
 - Zanik sieci w teście: serwer z `HTTPS_PROXY` na własne małe proxy, które wyłączasz w trakcie. Działa na yt-dlp i ytmusicapi; `app/fetch.py` pomija proxy (`trust_env=False`).
 - Próba kontenera: `podman compose -p dlad -f packaging/compose.yaml` ze zmiennymi ustawionymi ręcznie (`PUID=0`, `DLAD_*` w folderze tymczasowym), nie `dlad install` (dotyka `~/.local/bin` i konfiguracji). Podman bez roota losuje przy każdym starcie sieć, do której przekazuje opublikowany port: zmianę sieci sprawdzaj kilkoma restartami (`--force-recreate`). Po próbie usuń własne obrazy (`podman rmi`), nie `podman image prune`.
-- Próba `dlad` w kontenerze z XDG w folderze próbnym: `XDG_DATA_HOME` przenosi też magazyn Podmana, więc `podman-restart.service` (autostart) nie widzi kontenera. Gotowy folder próbny `/home/ps/sandbox/dlad-proba-kontener` (skrypt `d`, `CONTAINERS_STORAGE_CONF` na zwykły magazyn) zostaje między sesjami (obraz już zbudowany, więc `./d up` wystarczy; `./d install` zakłada `~/.local/bin/dlad`, usuń go zaraz po nim); nie usuwaj go ani obrazu `dlad:local`, póki zostały niesprawdzone kroki kontenera.
+- Próba skryptu `dlad` bez dotykania konta: skrypt pomocniczy z `HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME` w folderze tymczasowym, `CONTAINERS_STORAGE_CONF` na zwykły magazyn Podmana, `port = 8766` i `library` w `config.toml`. Autostartu tak nie sprawdzisz (`podman-restart.service` jest z prawdziwego konta).
+- `dlad install native`, autostart, `pot on` i Docker sprawdzaj w jednorazowym kontenerze `archlinux` z systemd (`podman run --systemd=always … /sbin/init`); potrzebne obejścia są w `progress/T27.md`, przebieg 3.
 - uvicorn po łagodnym zamknięciu ponawia przechwycony sygnał: kod wyjścia -15 (w kontenerze 143) to sukces; czy sprzątanie z `lifespan` przeszło, mówi linia „Application shutdown complete” w logu.
 - `dlad up` / `./d up` otwiera kartę w przeglądarce użytkownika: w próbach podstaw na początek `PATH` katalog z atrapą `xdg-open` (skrypt `exit 0`).
 - Próba „Odśwież metadane” bez pobierania: pliki z ffmpeg (`-metadata album=…`) w bibliotece próbnej, skan, potem ID wydania wpisane w `library_albums.mb_release_id` bazy próbnej. MusicBrainz potrafi odpowiadać „server is currently busy”: ponawiaj co ~20 s.
@@ -111,7 +112,7 @@ Uzupełnienie zasad ogólnych z `~/.claude/CLAUDE.md` (te działają tu w cało�
 - Moje „ok” na plan to wyraźna prośba o podagentów z punktu „Podagenci”. Po „ok” kroki idą jeden po drugim bez stawania. Przerwa tylko na kartę decyzji, sprawdzenie na telefonie albo błąd.
 - Pod koniec kroku usuwasz własne pliki robocze (szkice, makiety po wyborze, stare kopie i wersje) i wymieniasz je w raporcie.
 - `HANDOVER.md` skillem `przekazanie` piszesz też po sesji zakończonej decyzjami, planem albo wynikami testów bez commita. Jest w `.gitignore`: nie dodajesz go do commita.
-- Zaproponuj w porę także: kopię w prywatnym repozytorium (projekt nie ma zdalnego repozytorium; karta z porównaniem serwisów, konto zakładam sam, wysyłka tylko na moją prośbę); testy głównych ścieżek w przeglądarce (3–5 scenariuszy, uruchamiane przed wydaniem i po większych zmianach, nie przy każdym commicie); `/na-telefonie` po zmianach dotyku, przeciągania, animacji albo wydajności.
+- Zaproponuj w porę także: testy głównych ścieżek w przeglądarce (3–5 scenariuszy, uruchamiane przed wydaniem i po większych zmianach, nie przy każdym commicie); `/na-telefonie` po zmianach dotyku, przeciągania, animacji albo wydajności.
 
 # Praca z kodem
 

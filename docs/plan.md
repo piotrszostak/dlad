@@ -18,7 +18,12 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 |---|---|
 | Kroki [sieć] w folderze próbnym (M1, M2, P4–P16) | zrobiony (przebiegi 1–2 w `progress/T27.md`); poprawki z decyzji 2026-12-21/22 wdrożone |
 | „Odśwież metadane” w podglądzie na albumie z inną pisownią folderu | zrobiony 2026-12-22 (folder zostaje, pliki i tagi z MusicBrainz) |
-| Kontener na Podmanie bez roota (instalacja, `folder add`, `update`, autostart, P17) | zrobiony w folderze próbnym `/home/ps/sandbox/dlad-proba-kontener` |
-| Docker (z rootem i bez), budowanie obrazu S-13 | czeka na użytkownika: Docker na jego komputerze |
-| Prawdziwy system: `dlad install native`, wylogowanie z autostartem, natywne `dlad pot on`, powiadomienie systemowe | czeka na użytkownika: zmienia jego konto |
+| Kontener na Podmanie bez roota (instalacja, `folder add`, `update`, autostart, P17) | zrobiony 2026-12-22 (folderu próbnego już nie ma na dysku, obraz `dlad:local` jest) |
+| Instalacja natywna na czystym Archu: `install native`, `doctor`, `up`, autostart, `update`, `pot on`, `uninstall`, oba języki | zrobiony 2026-12-27 w jednorazowym kontenerze (przebieg 3 w `progress/T27.md`) |
+| Podman po dodaniu języków; token na wymuszoną prośbę | zrobiony 2026-12-27 |
+| Docker z rootem: cała sekcja „Tryb kontenerowy”, P17, izolacja S-13 | zrobiony 2026-12-27 w jednorazowym kontenerze |
+| Zmiana języka w trakcie pobierania prawdziwej playlisty | zrobiony 2026-12-27 |
+| Docker bez roota | czeka na użytkownika: sprawdzać czy pominąć (Docker nie jest zainstalowany) |
+| Instalacja na koncie użytkownika, prawdziwe wylogowanie, powiadomienie systemowe | czeka na użytkownika: zmienia jego konto |
 | P18 telefon i dotyk, przeciąganie kafelków myszą i palcem | czeka na użytkownika: prawdziwe urządzenie |
+| Znaczek „zamieniono niedozwolone znaki” przy każdym pliku, gdy zamiana dotyczy tylko folderu | czeka na decyzję użytkownika |
