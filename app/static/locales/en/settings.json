@@ -32,7 +32,7 @@
  "Nieprawidłowy szablon nazwy.": "Invalid name template.",
  "Automatycznie": "Automatic",
  "Zmienić język?": "Change the language?",
- "Strona wczyta się od nowa, a linki wklejone na ekranie Pobierz znikną. Pobierania w kolejce działają dalej.": "The page will reload and the links pasted on the Download screen will disappear. Downloads in the queue keep running.",
+ "Strona wczyta się od nowa, a wklejone linki znikną. Pobierania w kolejce działają dalej.": "The page will reload and the pasted links will disappear. Downloads in the queue keep running.",
  "Zmień język": "Change language",
  "Anuluj": "Cancel",
  "Język": "Language",

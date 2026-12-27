@@ -112,7 +112,7 @@ function albumsList() {
   return ui.lazyList({
     cls: 'lib-grid',
     empty: q ? tr('Nic nie pasuje do wyszukiwania.')
-      : review ? tr('Nic nie czeka na sprawdzenie.') : tr('Biblioteka jest pusta. Pobrane albumy pojawią się tutaj.'),
+      : review ? tr('Nic nie czeka na sprawdzenie.') : tr('Biblioteka jest pusta. Zacznij od „Wklej link” na górze ekranu, a pobrane albumy pojawią się tutaj.'),
     fetchPage: async (cursor) => {
       const params = new URLSearchParams({ limit: String(PAGE) });
       if (q) params.set('q', q);
@@ -259,7 +259,7 @@ function actions(ctx) {
     }, { kind: 'small', iconName: 'folder-open' });
   const again = album.source_url ? button(tr('Pobierz ponownie'), () => {
     ctx.m.close();
-    openInDownload(album.source_url, tr('Podgląd albumu jest na ekranie Pobierz. Utwory zapisane w archiwum aplikacja pominie; żeby pobrać je od nowa, najpierw użyj „Usuń z archiwum”.'));
+    openInDownload(album.source_url, tr('Oto podgląd albumu. Utwory zapisane w archiwum aplikacja pominie; żeby pobrać je od nowa, najpierw użyj „Usuń z archiwum”.'));
   }, { kind: 'small', iconName: 'download' }) : null;
   return el('div', { class: 'lib-actions' },
     listen,
@@ -506,7 +506,7 @@ async function completeness(ctx) {
       multi ? el('span', { class: 'small faint', text: ` (${formatsLabel(t.formats)})` }) : null,
       el('span', { class: 'small faint lib-track-time', text: clock(t.duration_s) })))),
     fetch ? el('div', { class: 'lib-panel-foot' }, fetch)
-      : el('p', { class: 'faint small', text: tr('Nie wiadomo, skąd pobrano ten album: wklej jego link na ekranie Pobierz.') }));
+      : el('p', { class: 'faint small', text: tr('Nie wiadomo, skąd pobrano ten album: dodaj go przez „Wklej link” na górze ekranu.') }));
 }
 
 // The server builds the preview with only the missing tracks selected; the download screen

@@ -1378,7 +1378,7 @@ async def fetch_missing(album_id: int) -> dict:
     if url is None:
         raise LibraryError(
             "no_source",
-            tr("Nie wiadomo, skąd pobrano ten album. Wklej link na ekranie Pobierz."),
+            tr("Nie wiadomo, skąd pobrano ten album. Dodaj go przez „Wklej link” na górze ekranu."),
             409,
         )
     preview_id = await preview.create_preview(url, allow_duplicate=True)

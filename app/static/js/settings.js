@@ -168,7 +168,7 @@ function languageCard() {
       let confirmed = false;
       const m = ui.modal({
         title: tr('Zmienić język?'),
-        content: el('p', { text: tr('Strona wczyta się od nowa, a linki wklejone na ekranie Pobierz znikną. Pobierania w kolejce działają dalej.') }),
+        content: el('p', { text: tr('Strona wczyta się od nowa, a wklejone linki znikną. Pobierania w kolejce działają dalej.') }),
         actions: [
           { label: tr('Zmień język'), kind: 'primary', onClick: () => { confirmed = true; apply(v); } },
           { label: tr('Anuluj'), onClick: () => {} },

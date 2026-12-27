@@ -300,7 +300,7 @@ function render(root) {
     activeCount: el('span', { class: 'q-n' }),
     finishedCount: el('span', { class: 'q-n' }),
     activeEmpty: el('div', { class: 'q-empty faint' }, el('span', { text: tr('Nic się nie pobiera.') }),
-      ui.info(tr('Albumy dodasz na ekranie Pobierz.')).el),
+      ui.info(tr('Albumy dodasz przez „Wklej link” na górze ekranu.')).el),
     finishedEmpty: el('p', { class: 'faint', text: tr('Brak zakończonych zadań.') }),
     retryAll: button(tr('Ponów'), () => bulk(api.post('/jobs/retry-failed'), tr('Ponowiono nieudane.')),
       { kind: 'small', iconName: 'rotate-ccw', title: tr('Ponów wszystkie nieudane') }),
