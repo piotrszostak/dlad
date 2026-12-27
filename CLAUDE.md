@@ -105,6 +105,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Próba na telefonie przez USB: Chrome jest tam wyłączony, otwieraj w Brave (`am start … -p com.brave.browser`). Stan strony czyta skrypt z `.venv` (biblioteka `websockets`) przez `adb forward tcp:9333 localabstract:chrome_devtools_remote`; bierz tylko kartę z próbnym portem. Przed gestem sprawdź, że element jest widoczny (`offsetParent`): ukryty ma współrzędne 0,0 i gest trafia w cudze miejsce.
 - Firefox (Focus) na telefonie nie daje podglądu stanu strony jak Brave: teksty i współrzędne czytaj przez `adb shell uiautomator dump`, port podaj przez `adb reverse`. Gesty tylko `input swipe` i `input draganddrop` (przytrzymanie); osobne `input motionevent` gubią ruch i udają błąd aplikacji.
 - Cięcie opus w Ogg bez kodowania trafia tylko w początek strony (błąd do 1 s), także z `-ss` przed `-i`: długość z `ffprobe` tego nie pokaże, porównuj zdekodowany dźwięk z plikiem niepociętym.
+- Ocena styków po cięciu dźwięku: miara ostrych trzasków (trzecia różnica próbek) nie widzi chwilowego podbicia głośności; mierz też szczyt w 60 ms wokół styku względem źródła. Czysty ton nie pokaże trzasku mp3, użyj pulsującego szumu.
 - Nagranie od użytkownika (`.webm`, bez dźwięku): klatki co 2 s z czasem (`ffmpeg … fps=1/2,drawtext`) zebrane w arkusze `tile=5x2`, wtedy 2 minuty to 6 obrazów.
 
 # Jak ze mną pracować
