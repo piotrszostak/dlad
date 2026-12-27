@@ -2,7 +2,7 @@
 // Data: Preview = models.to_dict (app/preview.py), job = app/jobs.py, SSE envelope (api.js).
 import * as api from './api.js';
 import * as ui from './ui.js';
-import { openAlbumFolder, showInLibrary } from './albumlinks.js';
+import { libraryAlbumHash, openAlbumFolder, showInLibrary } from './albumlinks.js';
 import { tr, counted } from './i18n.js';
 
 const { el, icon, button } = ui;
@@ -19,6 +19,7 @@ const SOURCE_LABELS = {
   youtube: 'YouTube', user: tr('Ręcznie'), coverartarchive: 'Cover Art Archive',
 };
 const SLOW_MS = 5000; // after that the preview says which source it still waits for
+const WALL_COVERS = 15; // with the empty place: 4 rows of 4
 const COMPARE_FIELDS = [
   ['album', 'Album'], ['album_artist', tr('Wykonawca albumu')], ['release_year', tr('Rok')],
   ['total_tracks', tr('Utwory')], ['total_discs', tr('Płyty')],
@@ -36,6 +37,7 @@ const state = {
 };
 let linksInput;
 let linkArea;
+let wallEl; // newest library covers next to the link box
 let pasteEl; // link box, shown when no preview is active
 let stripEl; // thumbnails of the open previews
 let stageEl; // the active preview
@@ -206,7 +208,10 @@ function setActive(entry, { push = false, edit = false } = {}) {
   const hash = entry ? `#/download?preview=${encodeURIComponent(entry.id)}${edit ? '&edit=1' : ''}` : '#/download';
   if (location.hash !== hash) history[push ? 'pushState' : 'replaceState'](null, '', hash);
   if (changed) window.scrollTo(0, 0);
-  if (!entry) linksInput.focus();
+  if (!entry) {
+    loadWall();
+    linksInput.focus({ preventScroll: true });
+  }
 }
 
 // Thumbnails of the open previews; one preview alone needs none, except to get back to it.
@@ -995,6 +1000,23 @@ function notify(title, body, albumId = null) {
 }
 
 // ---------------------------------------------------------------- screen
+// The wall the next album will join: the newest covers, each opening its album.
+async function loadWall() {
+  let items = [];
+  try {
+    items = (await api.get(`/library?limit=${WALL_COVERS}`)).items || [];
+  } catch (err) {
+    console.warn('library wall', err); // the link box works without it
+  }
+  wallEl.replaceChildren(
+    el('div', { class: 'dl-next' }, icon('plus'), el('strong', { text: items.length ? tr('Tu zawiśnie następny') : tr('Tu zawiśnie pierwszy') })),
+    ...items.map((a) => {
+      const name = [a.album_artist, a.album].filter(Boolean).join(' – ');
+      return el('a', { class: 'dl-wall-cover', attrs: { href: libraryAlbumHash(a.id), title: name, 'aria-label': name } },
+        a.cover_thumb_url ? ui.img(a.cover_thumb_url) : icon('music', 'icon big'));
+    }));
+}
+
 async function loadOptions() {
   const [settings, status] = await Promise.allSettled([api.get('/settings'), api.get('/system/status')]);
   if (settings.status === 'fulfilled' && settings.value) state.settings = settings.value;
@@ -1029,13 +1051,16 @@ function render(container) {
     if (v) for (const entry of state.entries.values()) maybeAutoStart(entry);
   });
   linkArea = el('div', { class: 'link-slot' });
+  wallEl = el('div', { class: 'dl-wall' });
   pasteEl = el('div', { class: 'dl-paste' },
-    el('div', { class: 'link-bar' }, linksInput),
-    el('p', { class: 'muted small', text: tr('Album, playlista albo film. Kilka linków naraz: każdy w osobnej linii.') }),
-    el('div', { class: 'auto-box' }, autoToggle.el,
-      ui.info(tr('Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.'),
-        { label: tr('Co robi „Pobieraj bez klikania”') }).el),
-    linkArea);
+    el('div', { class: 'dl-ask' },
+      el('h1', { class: 'dl-title', text: tr('Co dodać do biblioteki?') }),
+      el('div', { class: 'link-bar' }, linksInput),
+      el('p', { class: 'muted small', text: tr('Podgląd otworzy się sam po wklejeniu albo po Enterze. Kilka linków: każdy w osobnej linii.') }),
+      el('div', { class: 'auto-box' }, autoToggle.el,
+        ui.info(tr('Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.'),
+          { label: tr('Co robi „Pobieraj bez klikania”') }).el)),
+    wallEl, linkArea);
   stripEl = el('nav', { class: 'dl-strip', attrs: { 'aria-label': tr('Otwarte podglądy'), hidden: true } });
   stageEl = el('div', { class: 'dl-stage' });
   container.append(stripEl, pasteEl, stageEl);

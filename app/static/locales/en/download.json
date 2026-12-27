@@ -45,7 +45,6 @@
  "Pobieraj bez klikania": "Download without clicking",
  "Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.": "The album goes to the queue by itself, unless something needs your decision.",
  "Co robi „Pobieraj bez klikania”": "What “Download without clicking” does",
- "Album, playlista albo film. Kilka linków naraz: każdy w osobnej linii.": "An album, a playlist or a video. Several links at once: one per line.",
  "zamieniono niedozwolone znaki w nazwie folderu": "characters that are not allowed were replaced in the folder name",
  "Zamieniono znaki niedozwolone w nazwach folderów.": "Characters that are not allowed in folder names were replaced.",
  "Zamknij podgląd": "Close preview",
@@ -120,5 +119,9 @@
  "Wróć do automatycznego": "Back to automatic",
  "Istniejące foldery": "Existing folders",
  "Nazwa pliku": "File name",
- "Nazwa automatyczna": "Automatic name"
+ "Nazwa automatyczna": "Automatic name",
+ "Co dodać do biblioteki?": "What to add to the library?",
+ "Podgląd otworzy się sam po wklejeniu albo po Enterze. Kilka linków: każdy w osobnej linii.": "The preview opens by itself after pasting or pressing Enter. Several links: one per line.",
+ "Tu zawiśnie następny": "The next one goes here",
+ "Tu zawiśnie pierwszy": "The first one goes here"
 }

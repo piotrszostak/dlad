@@ -1,11 +1,23 @@
 /* Screen "Wklej link" (owner: T15): link box, or one open preview as a gallery label next to its cover. */
-.dl-paste { display: flex; flex-direction: column; gap: var(--gap-10); max-width: 640px; }
+/* Link box on the left, the newest covers of the library on the right, up to the window's edge */
+.dl-paste { display: grid; grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr); gap: var(--gap-24) var(--gap-64); align-items: start; }
+.dl-ask { display: flex; flex-direction: column; gap: var(--gap-10); padding-block-start: var(--gap-10); }
+.dl-ask .dl-title { margin-block-end: var(--gap-14); }
+.dl-wall { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap-8); margin-inline-end: calc(-1 * var(--page-x)); }
+.dl-strip[hidden] ~ .dl-paste .dl-wall { margin-block-start: calc(-1 * var(--page-y)); }
+.dl-next, .dl-wall-cover { aspect-ratio: 1; min-width: 0; }
+.dl-next { display: flex; flex-direction: column; justify-content: space-between; padding: var(--gap-10); border: 1.5px solid var(--fg); border-radius: var(--radius); font-size: 0.9rem; line-height: 1.25; overflow-wrap: anywhere; }
+.dl-next strong { font-weight: 650; }
+.dl-wall-cover { display: flex; align-items: center; justify-content: center; background: var(--bg-4); color: var(--fg-2); }
+.dl-wall-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.link-slot { grid-column: 1 / -1; min-width: 0; }
 .link-bar { display: flex; }
 .link-bar .links { flex: 1; resize: vertical; min-height: 88px; padding: var(--gap-16); border: 1.5px solid var(--fg); font-size: 1.1rem; }
 .auto-box { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-2); }
 /* The info bubble wraps to its own full-width line instead of squeezing under the "i" button. */
 .auto-box .info, .dl-option-head .info { display: contents; }
 .auto-box .info-text, .dl-option-head .info-text { flex-basis: 100%; max-width: none; }
+.link-bar .links:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
 .link-slot:empty { display: none; }
 
 /* Open previews as thumbnails */
@@ -141,15 +153,23 @@ span.dl-version { color: var(--fg-2); font-weight: 500; }
 .tiles { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Beyond the header's own width the cover starts where the content does. */
-@media (min-width: 1441px) { .dl-cover-col { margin-inline-start: 0; } .dl-side:not(:empty) { padding-inline-start: 0; } }
+@media (min-width: 1441px) { .dl-cover-col { margin-inline-start: 0; } .dl-side:not(:empty) { padding-inline-start: 0; } .dl-wall { margin-inline-end: 0; } }
 .dl-editing { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
 .dl-editing .dl-cover-col { position: static; }
 .dl-editing .dl-title { font-size: 1.75rem; }
 @media (max-width: 980px) {
+  .dl-paste { column-gap: var(--gap-36); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .dl-wall { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dl-wall > :nth-child(n + 13) { display: none; }
   .dl-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap-36); }
   .dl-title { font-size: 2rem; }
 }
 @media (max-width: 640px) {
+  .dl-paste { grid-template-columns: minmax(0, 1fr); }
+  .dl-ask { padding: 0; }
+  .dl-ask .dl-title { margin-block-end: var(--gap-4); }
+  .dl-paste .dl-wall { margin: 0 !important; }
+  .dl-wall > :nth-child(n + 10) { display: none; }
   .dl-preview, .dl-editing { grid-template-columns: minmax(0, 1fr); gap: var(--gap-10); }
   .dl-cover-col { position: static; margin-inline: calc(-1 * var(--page-x)); }
   /* While questions wait, a smaller cover keeps them in the first screenful; it grows after the last answer. */
