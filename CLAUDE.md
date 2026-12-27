@@ -74,7 +74,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 
 ## Pułapki
 
-- `PROMPT.md` jest tylko do odczytu; zmianę reguły ze specyfikacji zapisuj w `docs/decyzje.md` (z dopiskiem, którą regułę zmienia).
+- `PROMPT.md` i `ZADANIA.md` są tylko do odczytu; zmianę reguły albo kontraktu zapisuj w `docs/decyzje.md` (z dopiskiem, którą regułę zmienia).
 - Pliki statyczne mają `Cache-Control: no-cache`, więc zwykłe przeładowanie podglądu wczytuje nowe moduły JS. `fetch(url, {cache: 'reload'})` i przeładowanie tylko wtedy, gdy przeglądarka ma pamięć sprzed tej zmiany.
 - Podgląd linku startuje po wklejeniu albo Enterze, nie po samym wpisaniu.
 - Testy na prawdziwej sieci: XDG w folderze tymczasowym z własnym `config.toml` (`library = …`), nigdy w bibliotece użytkownika; przepis w `TESTY_RECZNE.md`.
@@ -85,10 +85,10 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Prototypy trzymaj w `_prototyp/` w katalogu głównym (podgląd: `python3 -m http.server`), nie w `app/static/`: test zakazu `innerHTML` i limitu rozmiaru przegląda też pliki spoza gita i zatrzymuje bramkę.
 - Projekt nie ma narzędzia do testów JS: błąd ekranu odtwarzaj sekwencją kroków w podglądzie (`javascript_tool`: wklejenie linku przez `keydown` Enter, kliknięcia, odczyt `.options-foot`) przed poprawką i po niej, a w commicie opisz tę sekwencję.
 - Przeładowanie strony czyści wklejone podglądy na ekranie Pobierz: uprzedź użytkownika, gdy przeładowujesz w trakcie jego testów.
-- Karta podglądu w tle (albo ukryty panel podglądu) nie doładowuje siatki w Bibliotece ani list z `ui.lazyList`, bo nie dochodzą zdarzenia przewijania: przed testem wysuń kartę na wierzch (`tabs_select`) albo pobierz dane przez `api.js`. Subagenci z podglądem potrafią przestawić wspólną kartę na swój port: po ich pracy sprawdź `tabs_context`.
+- Karta podglądu w tle (albo ukryty panel podglądu) nie doładowuje siatki w Bibliotece ani list z `ui.lazyList`, bo nie dochodzą zdarzenia przewijania: przed testem wysuń kartę na wierzch (`tabs_select`) albo pobierz dane przez `api.js`. Ukryty panel rysuje klatkę dopiero przy zrzucie: zrób zrzut, potem czytaj listę. Subagenci z podglądem potrafią przestawić wspólną kartę na swój port: po ich pracy sprawdź `tabs_context`.
 - Style modułów nie są zamknięte w ekranie: `download.css` ma ogólne `.field`, które łapie każdy element z tą klasą, także w Ustawieniach. Nowy moduł nadaje klasom własny przedrostek (np. `tt-` w `template-tiles.js`).
 - `navigate` na ten sam adres różniący się tylko częścią po `#` nie przeładowuje strony, więc zostają stare JS i CSS: przeładuj przez `javascript_tool` (`location.reload()`).
-- Ekrany Kolejki, Ustawień i podglądu albumu z przykładowymi danymi (bez sieci): `tests/ui_mock_t16.py` jako wpis w `.claude/launch.json`; Biblioteka jest tam pusta z błędem, do niej próbna biblioteka z plikami z ffmpeg. Przy zmianach nawigacji sprawdź też adres z parametrem (`#/download?preview=<id>`, „Dobierz brakujące”).
+- Ekrany Kolejki, Ustawień i podglądu albumu z przykładowymi danymi (bez sieci): `tests/ui_mock_t16.py` jako wpis w `.claude/launch.json` (port z `DLAD_PORT`); Biblioteka jest tam pusta z błędem, do niej próbna biblioteka z plikami z ffmpeg. Przy zmianach nawigacji sprawdź też adres z parametrem (`#/download?preview=<id>`, „Dobierz brakujące”).
 - Podgląd z kodu w worktree: wpis w `.claude/launch.json` z `uvicorn --app-dir <ścieżka worktree>` i własnym portem (`DLAD_PORT`), inaczej serwer wczyta kod z głównej kopii.
 - Serwer podglądu działa bez `--reload`: zmiana w Pythonie wymaga `preview_stop` i `preview_start`, sam JS i CSS wystarczy przeładować.
 - `preview_start` odmawia portu, który ma wpis z innej rozmowy, nawet gdy proces już nie żyje: daj wpisowi nową nazwę i port.
