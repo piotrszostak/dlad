@@ -49,10 +49,13 @@
   --gap-6: 6px;
   --gap-8: 8px;
   --gap-10: 10px;
+  --gap-12: 12px;
   --gap-14: 14px;
   --gap-16: 16px;
   --gap-24: 24px;
   --gap-36: 36px;
+  --gap-64: 64px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --font: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -151,6 +154,10 @@ input, textarea, button { font: inherit; color: inherit; }
 .btn.ghost:hover { background: var(--bg-3); color: var(--fg); }
 .btn.icon-only { padding: 6px; }
 .btn.small { padding: 4px 10px; font-size: 0.85rem; }
+/* Quiet action: underlined words, with an icon in front when it helps. */
+.btn.link { min-height: 44px; padding: 0; gap: var(--gap-10); border: 0; background: transparent; font-weight: 500; }
+.btn.link > span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+@media (hover: hover) { .btn.link:hover > span { text-decoration-thickness: 2px; } }
 .btn-row { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius-s); }
 .btn-seg { padding: 5px 12px; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--fg-2); cursor: pointer; }
 .btn-seg:hover { color: var(--fg); }
@@ -188,6 +195,11 @@ input, textarea, button { font: inherit; color: inherit; }
 .inline-edit:hover { background: var(--bg-3); }
 .inline-edit.empty { color: var(--fg-3); }
 .inline-input { padding: 2px 6px; width: auto; min-width: 12ch; max-width: 100%; }
+
+/* Checkbox: black square with the tick cut out of the wall colour */
+input[type="checkbox"]:not([role="switch"]) { appearance: none; flex: none; display: grid; place-content: center; width: 20px; height: 20px; margin: 0; border: 1.5px solid var(--fg); border-radius: var(--radius-s); background: transparent; cursor: pointer; }
+input[type="checkbox"]:not([role="switch"]):checked { background: var(--accent); }
+input[type="checkbox"]:not([role="switch"]):checked::before { content: ""; width: 12px; height: 12px; background: var(--accent-fg); clip-path: polygon(14% 47%, 0 62%, 38% 100%, 100% 22%, 85% 8%, 37% 70%); }
 
 /* Tile */
 .tile { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 2px solid transparent; border-radius: var(--radius); background: transparent; cursor: pointer; text-align: left; width: 140px; }
