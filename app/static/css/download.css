@@ -13,7 +13,7 @@
 
 .previews { display: flex; flex-direction: column; gap: 18px; }
 .previews .empty-note { display: none; }
-.previews.empty .empty-note { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12vh 0; }
+.previews.empty .empty-note { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12vh 0; text-align: center; }
 
 /* Preview card */
 .pcard { position: relative; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); display: flex; flex-direction: column; gap: 18px; }
@@ -125,9 +125,16 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
   .link-bar { flex-wrap: wrap; }
   .link-bar .links { flex-basis: 100%; }
   .pcard { padding: 14px; }
-  .pcard-head { gap: 14px; }
-  .pcard-cover { width: 96px; height: 96px; }
-  .pcard-info { padding-right: 24px; }
+  /* Chips in rows under the cover; beside it they stack one per line. The 1fr row takes the cover's spare height. */
+  .pcard-head { display: grid; grid-template-columns: 96px minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; gap: var(--gap-4) var(--gap-14); }
+  .pcard-cover { width: 96px; height: 96px; grid-row: 1 / span 4; }
+  .pcard-info { display: contents; }
+  .pcard-info > * { grid-column: 2; min-width: 0; }
+  .pcard-info > h2 { padding-inline-end: var(--gap-24); }
+  .pcard-info > .chips, .pcard-info > .sent-note { grid-column: 1 / -1; }
+  .pcard-info > .chips { grid-row: 5; }
+  .options-body { padding: var(--gap-14); }
+  .options-foot { padding: var(--gap-14); }
   .pcard-info h2, .pcard-info h2 .inline-edit, .pcard-info h2 .inline-input { font-size: 1.2rem; }
   /* Track row: title and duration on the first line, version choice below. */
   .track { grid-template-columns: 24px minmax(0, 1fr) auto auto; row-gap: 2px; }
@@ -142,6 +149,6 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
   .track-version { display: contents; }
   .track-version .version { grid-column: 3; grid-row: 1; }
   .track-dur { grid-column: 4; grid-row: 1; }
-  .track-version .btn { grid-column: 2 / -1; grid-row: 2; justify-self: end; }
+  .track-version .btn { grid-column: 2 / -1; grid-row: 2; justify-self: end; margin-inline-end: calc(-1 * var(--gap-8)); }
   .track-check { grid-row: 1; }
 }

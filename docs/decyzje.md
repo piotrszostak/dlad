@@ -83,3 +83,25 @@ Decyzje projektowe sprzed startu są w `PROMPT.md` → „Decyzje projektowe” 
 - 2026-12-27 — (decyzja użytkownika) Docker bez roota nie będzie sprawdzany w T27: użytkownik nie używa Dockera. README mówi, że ten wariant jest niesprawdzony. Odrzucone: instalacja Dockera do próby.
 - 2026-12-27 — (decyzja użytkownika) Na telefonie „wstecz” Androida przy otwartym bocznym menu zamyka menu i zostawia ten sam ekran. Uzupełnia decyzję z 2026-12-10. (założenie) Przez wpis w historii przeglądarki, nie `CloseWatcher`, żeby działało też w Firefoksie. Odrzucone: „wstecz” cofa ekran pod otwartym menu.
 - 2026-12-27 — (założenie agenta, naprawa błędów z P18) Fragmenty SponsorBlock z pojedynczych filmów wycina ten sam kod co albumy z rozdziałów, a nie `ModifyChapters` z yt-dlp. Powód: w opusie zostawał do 1 s wyciętego fragmentu. Mp3 z cięciem powstaje z pobranego dźwięku: najpierw cięcie, potem jedno kodowanie, na styku 10 ms płynnego przejścia; zmienia „cięcie bez kodowania” z `ZADANIA.md` (T19) tylko dla mp3, które i tak zawsze jest kodowane. Opus i m4a dalej bez kodowania. Odrzucone: kodowanie opus i m4a od nowa (strata jakości).
+- 2026-12-27 — (decyzja użytkownika, wybór ze szkicu) Telefon, wariant „Tylko szersze karty”: wąski margines boczny na wszystkich ekranach, na ekranie Pobierz plakietki w wierszach pod okładką zamiast w słupku obok niej, układ i kolejność bez zmian. Powód: na telefonie treść była ściśnięta marginesem z komputera. Odrzucone: Format i Pobierz przyklejone na dole ekranu; karty od krawędzi do krawędzi bez ramek. (założenie) Margines 12 px jak w górnym pasku, wnętrze kart 14 px jak w karcie podglądu; ścieżka folderu w Ustawieniach pokazana w całości, rola i stan pod nią. Komputer bez zmian.
+
+  ```
+  ┌────────────────────────────┐
+  │ ☰  dlad                    │
+  │┌──────────────────────────┐│
+  ││ Wklej link…              ││
+  │└──────────────────────────┘│
+  │┌──────────────────────────┐│
+  ││┌──────┐ OK Computer    ✕ ││
+  │││okład.│ Radiohead        ││
+  ││└──────┘ 1997             ││
+  ││(Album)(12 z 12)(Deezer)  ││
+  ││ ☑ Airbag           4:48  ││
+  ││ Szczegóły              ⌄ ││
+  │└──────────────────────────┘│
+  │┌──────────────────────────┐│
+  ││ Format [opus][m4a][mp3]  ││
+  ││ [       Pobierz        ] ││
+  │└──────────────────────────┘│
+  └────────────────────────────┘
+  ```

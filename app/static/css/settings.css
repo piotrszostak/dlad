@@ -44,6 +44,13 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; font-size: 
 @media (max-width: 1000px) {
   .s-cols { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 640px) {
+  .s-card { padding: var(--gap-14); }
+  /* Folder row: the whole path on its own line, role and state below it. */
+  .s-list li:has(.s-path) { --dot: 9px; flex-wrap: wrap; gap: var(--gap-2) var(--gap-10); }
+  .s-path { flex-basis: calc(100% - var(--dot) - var(--gap-10)); white-space: normal; overflow-wrap: anywhere; }
+  .s-path + span { margin-inline-start: calc(var(--dot) + var(--gap-10)); }
+}
 
 /* Cookies and PO token cards: short facts with icons, links to docs. */
 .s-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; color: var(--fg-2); }

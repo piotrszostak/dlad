@@ -17,6 +17,17 @@
   --radius: 12px;
   --radius-s: 8px;
   --sidebar: 76px;
+  --page-x: 32px; /* side margin of the screen; phones get the top bar's 12px */
+  --page-y: 28px;
+  /* Spacing scale, from the values already in use. */
+  --gap-2: 2px;
+  --gap-4: 4px;
+  --gap-6: 6px;
+  --gap-8: 8px;
+  --gap-10: 10px;
+  --gap-14: 14px;
+  --gap-16: 16px;
+  --gap-24: 24px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -99,7 +110,7 @@ input, textarea, button { font: inherit; color: inherit; }
 /* Main area */
 #main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #banner:empty { display: none; }
-#screen { flex: 1; padding: 28px 32px; }
+#screen { flex: 1; padding: var(--page-y) var(--page-x); }
 .screen { max-width: 1280px; margin: 0 auto; }
 .soon { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 18vh; color: var(--fg-3); }
 .soon h1 { color: var(--fg-2); }
@@ -161,7 +172,7 @@ input, textarea, button { font: inherit; color: inherit; }
 }
 .inline-edit:hover { background: var(--bg-3); }
 .inline-edit.empty { color: var(--fg-3); }
-.inline-input { padding: 2px 6px; width: auto; min-width: 12ch; }
+.inline-input { padding: 2px 6px; width: auto; min-width: 12ch; max-width: 100%; }
 
 /* Tile */
 .tile { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 2px solid transparent; border-radius: var(--radius); background: transparent; cursor: pointer; text-align: left; width: 140px; }
@@ -250,6 +261,7 @@ input, textarea, button { font: inherit; color: inherit; }
 /* Phone: sidebar as a drawer behind the top bar's menu button */
 .topbar, .nav-backdrop { display: none; }
 @media (max-width: 640px) {
+  :root { --page-x: 12px; --page-y: 16px; }
   .topbar {
     display: flex;
     align-items: center;
@@ -257,7 +269,7 @@ input, textarea, button { font: inherit; color: inherit; }
     position: sticky;
     top: 0;
     z-index: 20;
-    padding: 6px 12px;
+    padding: var(--gap-6) var(--page-x);
     background: var(--bg-2);
     border-bottom: 1px solid var(--line);
   }
