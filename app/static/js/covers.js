@@ -1,5 +1,5 @@
 // Cover tiles (T18): grid with source and resolution, full-size view, "Wklej adres obrazka",
-// "Wgraj własny plik". Slot download.cover (the "Popraw" view) for the preview; coverGrid / openCoverPicker
+// "Wgraj własny plik". Slot download.cover (the "Popraw" view) for the preview; coverGrid / coverPicker
 // are exported for the Library ("Zmień okładkę", T21). API: app/api/cover_sources.py.
 import * as api from './api.js';
 import * as ui from './ui.js';
@@ -99,17 +99,13 @@ export function coverGrid({ covers, chosen = null, onUse, onAdded, previewId = n
   return grid;
 }
 
-// Library: search covers of an album and let the user pick one. onChoose(id) -> Promise.
-export function openCoverPicker({ artist, album, mbReleaseId = null, chosen = null, onChoose }) {
+// Library: search covers of an album and let the user pick one with onChoose(id). Returns the node.
+export function coverPicker({ artist, album, mbReleaseId = null, onChoose }) {
   const body = el('div', { class: 'cover-picker' },
     el('p', { class: 'muted' }, icon('loader', 'icon spin'), el('span', { text: tr('Szukam okładek…') })));
-  const m = ui.modal({ title: tr('Zmień okładkę'), content: body, wide: true });
-  const use = (id) => {
-    Promise.resolve(onChoose(id)).then(() => m.close()).catch(() => {});
-  };
   let found = [];
   const show = () => body.replaceChildren(coverGrid({
-    covers: found, chosen, onUse: use, onAdded: (c) => { found = [...found, c]; use(c.id); },
+    covers: found, onUse: onChoose, onAdded: (c) => { found = [...found, c]; show(); onChoose(c.id); },
   }));
   api.post('/covers/search', { artist, album, mb_release_id: mbReleaseId })
     .then((r) => { found = r.covers || []; show(); })
@@ -117,7 +113,7 @@ export function openCoverPicker({ artist, album, mbReleaseId = null, chosen = nu
       ui.toast(api.errorMessage(err, tr('Nie udało się wyszukać okładek.')), { kind: 'error' });
       show();
     });
-  return m;
+  return body;
 }
 
 function renderSlot(container, ctx) {

@@ -63,7 +63,7 @@ function counts(job) {
   return { done, total: p.total || tracks.length };
 }
 
-function countText(job) {
+export function countText(job) {
   const { done, total } = counts(job);
   return tr('{done} z {total}', { done, total });
 }

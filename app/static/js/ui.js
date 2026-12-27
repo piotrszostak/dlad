@@ -262,7 +262,7 @@ export function modal({ title = '', content = null, actions = [], wide = false }
 }
 
 // List loaded page by page when its end scrolls into view.
-// fetchPage(cursor) -> {items, next_cursor}; renderItem(item) -> Node.
+// fetchPage(cursor) -> {items, next_cursor}; renderItem(item) -> Node; empty: text or () => text.
 export function lazyList({ fetchPage, renderItem, empty = tr('Brak pozycji.'), cls = '' }) {
   const list = el('div', { class: `lazy-list ${cls}`.trim() });
   const sentinel = el('div', { class: 'lazy-sentinel' });
@@ -280,7 +280,7 @@ export function lazyList({ fetchPage, renderItem, empty = tr('Brak pozycji.'), c
       for (const item of page.items || []) list.append(renderItem(item));
       cursor = page.next_cursor || null;
       done = !cursor;
-      sentinel.textContent = done && !list.childElementCount ? empty : '';
+      sentinel.textContent = done && !list.childElementCount ? (typeof empty === 'function' ? empty() : empty) : '';
     } catch (err) {
       sentinel.textContent = tr('Nie udało się wczytać listy.');
       done = true;
