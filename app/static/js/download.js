@@ -40,7 +40,6 @@ let stripEl; // thumbnails of the open previews
 let stageEl; // the active preview
 
 // ---------------------------------------------------------------- helpers
-const unresolved = (p) => (p && p.issues ? p.issues.filter((i) => !i.resolved) : []);
 const baseName = (path) => String(path || '').split('/').pop();
 const dirName = (path) => String(path || '').split('/').slice(0, -1).join('/');
 const stripExt = (name) => name.replace(/\.[^./]+$/, '');
@@ -130,6 +129,7 @@ function addEntry(id, url, { manual = false } = {}) {
   const entry = {
     id, url, manual, preview: null, cover: createCover(), body: el('div', { class: 'dl-body' }),
     opts: defaultOptions(), job: null, stopJob: null, submitting: false, lastIndex: null,
+    reopened: new Set(), compareOpen: false,
     showFiles: false, rootsOpen: false, detailsOpen: false, pendingRender: false, slow: false, slowTimer: null,
   };
   entry.card = el('article', { class: 'dl-preview', attrs: { hidden: true } }, el('div', { class: 'dl-cover-col' }, entry.cover.el), entry.body);
@@ -243,7 +243,7 @@ function setPreview(entry, p) {
 function maybeAutoStart(entry) {
   const p = entry.preview;
   if (!state.auto || entry.manual || entry.job || entry.submitting || !p) return;
-  if (p.auto_ready && unresolved(p).length === 0) startJob(entry);
+  if (p.auto_ready && openIssues(entry).length === 0) startJob(entry);
 }
 
 function onPreviewEvent(type, data) {
@@ -312,6 +312,7 @@ function renderCard(entry) {
   entry.cover.progress(entry.job);
   entry.card.classList.toggle('dl-skel', loading);
   entry.card.classList.toggle('dl-failed', failed);
+  entry.card.classList.toggle('dl-waiting', !loading && !failed && !entry.job && openIssues(entry).length > 0);
   entry.card.setAttribute('aria-busy', String(loading));
   entry.body.replaceChildren(...(loading ? renderSkeleton() : failed ? renderFailure(entry) : renderBody(entry)).filter(Boolean));
   if (focusKey) {
@@ -395,9 +396,8 @@ function renderBody(entry) {
     el('div', { class: 'dl-meta' }, el('div', {}, bylineOf(p) ? el('p', { text: bylineOf(p) }) : null, renderWhere(entry))),
     slotBox('download.preview', entry)];
   if (entry.job) return [...head, ...renderJob(entry), dropButton(entry)];
-  const issues = unresolved(p);
   return [...head,
-    issues.length ? renderIssues(entry, issues) : null,
+    renderIssues(entry),
     renderGo(entry),
     renderOptions(entry),
     renderTracks(entry),
@@ -441,10 +441,14 @@ function knownMissing(p) {
 const countedTracks = (n) => counted(n, 'utwór', 'utwory', 'utworów');
 
 function renderGo(entry) {
-  const n = entry.preview.tracks.filter((t) => t.selected).length;
-  const go = keyed(button(n ? tr('Pobierz {what}', { what: countedTracks(n) }) : tr('Zaznacz choć jeden utwór'), () => startJob(entry),
+  const p = entry.preview;
+  const selected = p.tracks.filter((t) => t.selected).length;
+  const skipping = (p.issues || []).some((i) => i.kind === 'collision' && i.resolved === 'skip');
+  const n = selected - (skipping ? clashing(p).length : 0);
+  const waiting = openIssues(entry).length;
+  const go = keyed(button(waiting ? tr('Pobierz czeka na {what}', { what: counted(waiting, 'odpowiedź', 'odpowiedzi', 'odpowiedzi') }) : n ? tr('Pobierz {what}', { what: countedTracks(n) }) : selected ? tr('Wszystkie pliki już masz') : tr('Zaznacz choć jeden utwór'), () => startJob(entry),
     { kind: 'primary dl-go', iconName: n ? 'download' : null }), 'go');
-  go.disabled = !n || entry.submitting;
+  go.disabled = !n || waiting > 0 || entry.submitting;
   return go;
 }
 
@@ -506,51 +510,109 @@ function renderOptions(entry) {
   return box;
 }
 
-// "Do sprawdzenia"
-function renderIssues(entry, issues) {
-  const p = entry.preview;
-  const box = el('section', { class: 'issues' },
-    el('h3', {}, icon('alert'), el('span', { text: tr('Do sprawdzenia ({n})', { n: issues.length }) })));
-  for (const issue of issues) {
-    const track = issue.track_key ? p.tracks.find((t) => t.key === issue.track_key) : null;
-    const actions = el('div', { class: 'issue-actions' });
-    for (const action of issue.actions || []) {
-      actions.append(button(action.label, () => resolveIssue(entry, issue, action), { kind: 'small' }));
+// ---------------------------------------------------------------- issues ("sprawy do sprawdzenia")
+// Every issue is a question with one button per answer. "Pobierz" waits for all of them; an answer
+// folds into one line with "Zmień", which only reopens the question here (entry.reopened).
+const FIELD_QUESTIONS = {
+  album: [tr('Jaki tytuł albumu wpisać?'), 'Album'],
+  album_artist: [tr('Którego wykonawcę wpisać?'), tr('Wykonawca albumu')],
+  release_year: [tr('Który rok wydania wpisać?'), tr('Rok wydania')],
+  total_tracks: [tr('Ile utworów ma album?'), tr('Liczba utworów')],
+};
+
+const openIssues = (entry) => (entry.preview.issues || []).filter((i) => !i.resolved || entry.reopened.has(i.id));
+
+const clashing = (p) => p.tracks.filter((t) => t.selected && p.paths && p.paths[t.key] && p.paths[t.key].collision);
+
+// {title: the question, short: its name once answered, detail, answers: [{id, title, sub}], list: full-width rows}
+function describeIssue(p, issue) {
+  const plain = (subs = {}) => (issue.actions || []).map((a) => ({ id: a.id, title: a.label, sub: subs[a.id] }));
+  const track = p.tracks.find((t) => t.key === issue.track_key);
+  if (issue.kind === 'duplicate') {
+    const at = issue.message.indexOf(': '); // "Ten album jest już w bibliotece: <folder>."
+    return { title: tr('Ten album już masz'), short: tr('Ten album już masz'), detail: at < 0 ? issue.message : issue.message.slice(at + 2).replace(/\.$/, ''),
+      answers: plain({ download: tr('trafi do tego samego folderu'), cancel: tr('nic nie pobieram') }) };
+  }
+  if (issue.kind === 'collision') {
+    const files = clashing(p);
+    const n = files.length;
+    const exist = files.every((t) => (p.paths[t.key].problems || []).includes(tr('plik już istnieje')));
+    return {
+      title: !n ? tr('Pliki już istnieją') : exist ? counted(n, 'plik już istnieje', 'pliki już istnieją', 'plików już istnieje')
+        : counted(n, 'plik ma zajętą nazwę', 'pliki mają zajętą nazwę', 'plików ma zajętą nazwę'),
+      short: tr('Zajęte nazwy plików'), detail: files.map((t) => t.title).join(', ') || issue.message,
+      answers: plain({ skip: n ? tr('pobiorę {n}', { n: p.tracks.filter((t) => t.selected).length - n }) : null, overwrite: tr('stare pliki znikną'), number: tr('zapiszę obok starych') }),
+    };
+  }
+  if (issue.kind === 'mismatch') {
+    const field = issue.id.split(':')[1];
+    const [title, short] = FIELD_QUESTIONS[field] || [issue.message, field];
+    const byValue = new Map(); // sources that agree share one answer
+    for (const a of issue.actions || []) {
+      const source = a.id.split(':')[1];
+      const value = ((p.sources || {})[source] || {})[field];
+      if (value === null || value === undefined) byValue.set(a.label, { id: a.id, title: a.label });
+      else if (byValue.has(String(value))) byValue.get(String(value)).sub += `, ${SOURCE_LABELS[source]}`;
+      else byValue.set(String(value), { id: a.id, title: String(value), sub: SOURCE_LABELS[source] || source });
     }
-    box.append(el('div', { class: 'issue' },
-      el('div', {}, track ? el('span', { class: 'issue-track', text: `${trackNo(track)} ${track.title}` }) : null,
-        el('p', { text: issue.message })),
-      actions));
+    return { title, short, detail: tr('Źródła podają różne wartości.'), answers: [...byValue.values()] };
+  }
+  if (issue.kind === 'release_match') {
+    const candidates = new Map(((p.match && p.match.candidates) || []).map((c) => [`use:${c.ref}`, c]));
+    // "manual" would offer the same candidates once more, so it stays only when none are listed.
+    const answers = plain().filter((a) => a.id !== 'manual' || !candidates.size).map((a) => {
+      const c = candidates.get(a.id);
+      return c ? { id: a.id, title: `${c.album_artist} – ${c.album}`, sub: [SOURCE_LABELS[c.source], c.release_year, countedTracks(c.total_tracks),
+        c.total_discs > 1 ? counted(c.total_discs, 'płyta', 'płyty', 'płyt') : null, ...(c.differences || [])].filter(Boolean).join(', ') } : a;
+    });
+    return { title: issue.id === 'deezer_artist' ? tr('Użyć danych z Deezera?') : tr('Które to wydanie?'), short: tr('Wydanie'), detail: issue.message, answers, list: candidates.size > 0 };
+  }
+  if (issue.kind === 'audio_match') {
+    const name = track ? track.title : '';
+    return { title: (issue.actions || []).length > 1 ? tr('„{title}”: oficjalne audio czy film?', { title: name }) : tr('„{title}” to film', { title: name }),
+      short: name, detail: issue.message, answers: plain() };
+  }
+  if (issue.kind === 'cover_low_res') {
+    return { title: p.covers.length ? tr('Okładka jest mała') : tr('Nie ma okładki'), short: tr('Okładka'), detail: issue.message, answers: plain() };
+  }
+  return { title: issue.message, short: issue.message, answers: plain() };
+}
+
+function renderIssues(entry) {
+  const p = entry.preview;
+  if (!p.issues || !p.issues.length) return null;
+  const open = openIssues(entry);
+  const box = el('section', { class: 'dl-issues' });
+  if (open.length) box.append(warnLine(counted(open.length, 'sprawa do sprawdzenia', 'sprawy do sprawdzenia', 'spraw do sprawdzenia')));
+  // The album being there already decides about the rest, so it goes first.
+  const first = (i) => (i.kind === 'duplicate' ? 0 : 1);
+  for (const issue of [...p.issues].sort((a, b) => first(a) - first(b))) {
+    const d = describeIssue(p, issue);
+    if (open.includes(issue)) {
+      box.append(el('div', { class: 'dl-issue' }, el('h2', { class: 'dl-question', text: d.title }),
+        d.detail ? el('p', { class: 'small muted', text: d.detail }) : null,
+        el('div', { class: `dl-answers${d.list ? ' list' : ''}` }, d.answers.map((a) => keyed(el('button', {
+          class: 'dl-answer', attrs: { type: 'button' }, on: { click: () => answerIssue(entry, issue, a.id) },
+        }, el('strong', { text: a.title }), a.sub ? el('span', { class: 'small muted', text: a.sub }) : null), `answer:${issue.id}:${a.id}`)))));
+    } else {
+      const chosen = d.answers.find((a) => a.id === issue.resolved) || (issue.actions || []).find((a) => a.id === issue.resolved);
+      box.append(el('div', { class: 'dl-answered' }, icon('check'), el('span', {}, `${d.short}: `, el('strong', { text: chosen ? chosen.title || chosen.label : '' })),
+        keyed(button(tr('Zmień'), () => { entry.reopened.add(issue.id); renderCard(entry); }, { kind: 'link', title: tr('Zmień odpowiedź: {short}', { short: d.short }) }), `reopen:${issue.id}`)));
+    }
+  }
+  if (open.some((i) => ['mismatch', 'release_match'].includes(i.kind))) {
+    const table = renderCompare(entry);
+    if (table) box.append(table);
   }
   return box;
 }
 
-const MANUAL_ACTION = /manual|choose|pick|select/i;
-
-function resolveIssue(entry, issue, action) {
-  const p = entry.preview;
-  const send = (value) => patchPreview(entry, { issue: { id: issue.id, action: action.id, value } });
-  if (MANUAL_ACTION.test(action.id)) {
-    if (issue.kind === 'cover_low_res' && p.covers.length) return pickCover(entry, (id) => send(id));
-    const candidates = (p.match && p.match.candidates) || [];
-    if (candidates.length) return pickCandidate(candidates, (ref) => send(ref));
-  }
-  return send(null).catch(() => {});
-}
-
-function pickCandidate(candidates, onPick) {
-  const list = el('div', { class: 'cand-list' });
-  const m = ui.modal({ title: tr('Wybierz wydanie'), content: list });
-  for (const c of candidates) {
-    list.append(el('button', {
-      class: 'cand',
-      attrs: { type: 'button' },
-      on: { click: () => { m.close(); onPick(c.ref).catch(() => {}); } },
-    }, el('strong', { text: `${c.album_artist} — ${c.album}` }),
-    el('span', { class: 'muted small', text: [SOURCE_LABELS[c.source] || c.source, c.release_year,
-      counted(c.total_tracks, 'utwór', 'utwory', 'utworów'), c.total_discs > 1 ? counted(c.total_discs, 'płyta', 'płyty', 'płyt') : null].filter(Boolean).join(' · ') }),
-    c.differences && c.differences.length ? el('span', { class: 'faint small', text: c.differences.join(', ') }) : null));
-  }
+function answerIssue(entry, issue, action) {
+  if (issue.kind === 'duplicate' && action === 'cancel') { removeEntry(entry); return; }
+  const send = (value) => patchPreview(entry, { issue: { id: issue.id, action, value } })
+    .then(() => { entry.reopened.delete(issue.id); renderCard(entry); maybeAutoStart(entry); }).catch(() => {});
+  if (issue.kind === 'cover_low_res' && action === 'choose' && entry.preview.covers.length) pickCover(entry, send);
+  else send(null);
 }
 
 function pickCover(entry, onPick) {
@@ -621,7 +683,11 @@ function renderTrack(entry, t, index) {
     const albumArtist = p.release ? p.release.album_artist : null;
     if (t.artist && t.artist !== albumArtist && p.layout !== 'single') main.append(el('span', { class: 'small muted', text: t.artist }));
   }
-  if (clash) main.append(el('span', { class: 'dl-warn small' }, icon('alert'), el('span', { text: clash })));
+  if (clash) {
+    const answer = ((p.issues || []).find((i) => i.kind === 'collision') || {}).resolved;
+    if (t.selected && !CLASH_NOTES[answer]) main.append(el('span', { class: 'dl-warn small' }, icon('alert'), el('span', { text: clash })));
+    else main.append(el('span', { class: 'small muted', text: (t.selected && CLASH_NOTES[answer]) || clash }));
+  }
   const no = trackNo(t);
   return el('li', { class: `dl-track${t.selected ? '' : ' off'}` },
     el('label', { class: 'dl-track-pick', on: { click: (e) => { if (e.target !== box) shift = e.shiftKey; } } }, box,
@@ -630,6 +696,7 @@ function renderTrack(entry, t, index) {
     entry.showFiles ? renderVersion(entry, t) : null);
 }
 
+const CLASH_NOTES = { skip: tr('plik już masz, pomijam'), overwrite: tr('stary plik zostanie nadpisany') };
 const VERSIONS = { official: ['music', 'Audio'], chapter: ['film', tr('Rozdział')], video: ['film', tr('Film')] };
 
 function renderVersion(entry, t) {
@@ -661,7 +728,7 @@ function renderDetails(entry) {
   const p = entry.preview;
   const root = el('div', { class: 'details' });
   root.append(renderFolderEdit(entry), renderNamesEdit(entry));
-  const sources = renderSources(p);
+  const sources = renderCompare(entry);
   if (sources) root.append(sources);
   const slot = el('div', { class: 'slot' });
   ui.renderSlots('download.details', slot, slotCtx(entry));
@@ -743,18 +810,18 @@ function renderNamesEdit(entry) {
   return el('div', { class: 'field' }, el('h3', {}, icon('file-text'), el('span', { text: tr('Nazwy plików') })), list);
 }
 
-function renderSources(p) {
-  const sources = Object.entries(p.sources || {}).filter(([, v]) => v && typeof v === 'object');
-  if (!sources.length) return null;
-  const head = el('tr', {}, el('th', {}), sources.map(([src]) => el('th', { text: SOURCE_LABELS[src] || src })));
+// "Porównaj źródła": every value side by side, also the differences the app does not ask about.
+function renderCompare(entry) {
+  const sources = Object.entries(entry.preview.sources || {}).filter(([src, v]) => src !== 'user' && v && COMPARE_FIELDS.some(([key]) => v[key] != null));
+  if (sources.length < 2) return null;
   const rows = COMPARE_FIELDS.map(([key, label]) => {
-    const values = sources.map(([, v]) => (v[key] === undefined || v[key] === null ? '' : String(v[key])));
+    const values = sources.map(([, v]) => (v[key] == null ? '' : String(v[key])));
     const differs = new Set(values.filter(Boolean)).size > 1;
-    return el('tr', { class: differs ? 'differs' : '' }, el('th', { text: label }),
-      values.map((v) => el('td', { text: v || '—' })));
+    return el('tr', { class: differs ? 'differs' : '' }, el('th', { attrs: { scope: 'row' }, text: label }), values.map((v) => el('td', { text: v || '—' })));
   });
-  return el('div', { class: 'field' }, el('h3', {}, icon('list-ordered'), el('span', { text: tr('Porównanie źródeł') })),
-    el('div', { class: 'table-wrap' }, el('table', { class: 'compare' }, el('thead', {}, head), el('tbody', {}, rows))));
+  const table = el('div', { class: 'table-wrap', attrs: { tabindex: '0', role: 'group', 'aria-label': tr('Porównaj źródła') } }, el('table', { class: 'compare' },
+    el('thead', {}, el('tr', {}, el('td'), sources.map(([src]) => el('th', { attrs: { scope: 'col' }, text: SOURCE_LABELS[src] || src })))), el('tbody', {}, rows)));
+  return ui.collapsible(tr('Porównaj źródła'), table, { open: entry.compareOpen, onToggle: (open) => { entry.compareOpen = open; } });
 }
 
 // ---------------------------------------------------------------- job

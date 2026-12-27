@@ -86,13 +86,20 @@ span.dl-version { color: var(--fg-2); font-weight: 500; }
 .dl-failed .dl-body { padding-block-start: var(--gap-24); }
 .dl-fail-url { overflow-wrap: anywhere; }
 
-/* Issues */
-.issues { border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); border-radius: var(--radius-s); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
-.issues h3 { display: flex; align-items: center; gap: 8px; color: var(--warn); }
-.issue { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.issue > div:first-child { flex: 1; min-width: min(240px, 100%); overflow-wrap: anywhere; }
-.issue-track { font-size: 0.8rem; color: var(--fg-3); }
-.issue-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Issues: a question and one button per answer; answered ones fold into a line */
+.dl-issues { display: flex; flex-direction: column; border-bottom: 1px solid var(--line); }
+.dl-issues > .dl-warn { padding-block-end: var(--gap-8); }
+.dl-issue { padding-block: var(--gap-10) var(--gap-14); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.dl-question { font-size: 1.1rem; font-stretch: 100%; letter-spacing: 0; }
+.dl-answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); gap: var(--gap-8); margin-block-start: var(--gap-10); }
+.dl-answers.list { grid-template-columns: minmax(0, 1fr); }
+.dl-answer { display: flex; flex-direction: column; justify-content: center; gap: 1px; min-height: 64px; padding: var(--gap-8) var(--gap-10); border: 1.5px solid var(--fg); border-radius: var(--radius); background: transparent; text-align: start; cursor: pointer; }
+.dl-answers.list .dl-answer { min-height: 48px; }
+.dl-answer strong { font-weight: 650; }
+.dl-answer:active { background: var(--bg-4); }
+@media (hover: hover) { .dl-answer:hover { background: var(--bg-3); } }
+.dl-answered { display: flex; align-items: center; gap: var(--gap-8); padding-block: var(--gap-2); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.dl-answered > span { flex: 1; min-width: 0; }
 
 /* Details */
 .details { display: flex; flex-direction: column; gap: 20px; }
@@ -106,10 +113,12 @@ span.dl-version { color: var(--fg-2); font-weight: 500; }
 .names { display: flex; flex-direction: column; gap: 6px; }
 .name-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .table-wrap { overflow-x: auto; }
-.compare { border-collapse: collapse; font-size: 0.88rem; }
-.compare th, .compare td { padding: 5px 14px 5px 0; text-align: left; white-space: nowrap; }
-.compare th { color: var(--fg-3); font-weight: 500; }
-.compare tr.differs td { color: var(--warn); }
+.compare { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.compare th, .compare td { padding: var(--gap-8) var(--gap-10) var(--gap-8) 0; border-top: 1px solid var(--line); text-align: start; vertical-align: top; }
+.compare thead :is(th, td) { border-top: 0; }
+.compare th { color: var(--fg-2); font-weight: 400; }
+.compare tr.differs th { color: var(--warn); font-weight: 600; }
+.compare tr.differs td { font-weight: 700; }
 
 /* Candidate and cover pickers */
 .cand-list { display: flex; flex-direction: column; gap: 6px; }
@@ -126,6 +135,9 @@ span.dl-version { color: var(--fg-2); font-weight: 500; }
 @media (max-width: 640px) {
   .dl-preview { grid-template-columns: minmax(0, 1fr); gap: var(--gap-10); }
   .dl-cover-col { position: static; margin-inline: calc(-1 * var(--page-x)); }
+  /* While questions wait, a smaller cover keeps them in the first screenful; it grows after the last answer. */
+  .dl-cover { transition: width 0.4s var(--ease); }
+  .dl-waiting .dl-cover { width: 232px; }
   .dl-title { font-size: 1.75rem; }
   .name-row { grid-template-columns: minmax(0, 1fr) auto; }
   .name-row .track-no { display: none; }
