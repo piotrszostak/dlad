@@ -170,6 +170,34 @@ def test_first_start_scan_runs_in_background(lib: config.Config, sine_files) -> 
     assert status is not None and status["state"] in ("done", "cancelled")
 
 
+def test_scan_reports_progress_and_stops_on_request(
+    lib: config.Config, sine_files, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("A", "B", "C"):
+        _put(sine_files["opus"], lib.library / "Artist" / name / "01.opus", title="t", album=name)
+    client = api_client()
+    seen: list[dict] = []
+    read_tags = tagging.read_tags
+
+    def read_and_stop(path: Path) -> dict:
+        status = library.scan_status()
+        assert status is not None
+        seen.append(status["progress"])
+        if len(seen) == 2:
+            assert client.delete("/api/library/scan").status_code == 202
+        return read_tags(path)
+
+    monkeypatch.setattr(tagging, "read_tags", read_and_stop)
+    stats = _scan()
+
+    assert seen == [{"done": 0, "total": 3}, {"done": 1, "total": 3}]
+    assert stats["state"] == "cancelled" and stats["added"] == 2
+    assert stats["progress"] is None
+    # Albums read before the stop are complete.
+    formats = [json.loads(r["formats"]) for r in db.query("SELECT formats FROM library_albums")]
+    assert formats == [["opus"], ["opus"]]
+
+
 # ---------------------------------------------------------------- hints, duplicates
 
 
@@ -224,11 +252,15 @@ def test_list_search_filter_cursor_and_cover(lib: config.Config, sine_files) -> 
 
     first = client.get("/api/library", params={"limit": 2}).json()
     assert len(first["items"]) == 2 and first["next_cursor"]
+    assert first["total"] == 4
     second = client.get("/api/library", params={"limit": 2, "cursor": first["next_cursor"]})
     ids = [i["id"] for i in first["items"]] + [i["id"] for i in second.json()["items"]]
     assert len(set(ids)) == 4 and second.json()["next_cursor"] is None
+    assert second.json()["total"] == 4
 
-    found = client.get("/api/library", params={"q": "two"}).json()["items"]
+    page = client.get("/api/library", params={"q": "two"}).json()
+    found = page["items"]
+    assert page["total"] == 1
     assert [i["album"] for i in found] == ["Two Rooms"]
     assert found[0]["cover_thumb_url"].startswith("/api/covers/")
     review = client.get("/api/library", params={"filter": "review"}).json()
@@ -236,6 +268,7 @@ def test_list_search_filter_cursor_and_cover(lib: config.Config, sine_files) -> 
 
     album = client.get(f"/api/library/{found[0]['id']}").json()
     assert len(album["tracks"]) == 3 and all(t["exists"] for t in album["tracks"])
+    assert album["incomplete"] is False  # "Do sprawdzenia" for another reason
     assert client.get("/api/library/999").status_code == 404
 
 
@@ -504,6 +537,7 @@ def test_completeness_lists_missing_tracks_and_marks_review(lib: config.Config, 
     row = db.query_one("SELECT * FROM library_albums WHERE id = ?", (album_id,))
     assert row["needs_review"] == 1
     assert json.loads(row["review_reasons"]) == ["Brakuje 5 utworów z wydania w MusicBrainz."]
+    assert api_client().get(f"/api/library/{album_id}").json()["incomplete"] is True
 
 
 def test_fetch_missing_creates_preview_with_only_missing_selected(

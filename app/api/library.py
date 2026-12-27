@@ -1,8 +1,10 @@
 """Library API (T20). Shapes: see the docstrings in app/library.py.
 
-GET /library?q=&filter=review&cursor=&limit=  -> {"items", "next_cursor", "scan", "review_count"}
+GET /library?q=&filter=review&cursor=&limit=  -> {"items", "next_cursor", "total", "scan",
+                                                  "review_count"}
 GET /library/folders?q=                       -> {"items": [{"path", "kind"}]}
 POST /library/scan {"full"?}                  -> scan status (runs in the background)
+DELETE /library/scan                          -> scan status (stops after the current folder)
 POST /library/{id}/move {"folder", "target_root"?}
 POST /library/{id}/refresh                    -> differences (nothing changes)
 POST /library/{id}/refresh/apply              -> album after writing tags and names
@@ -80,6 +82,11 @@ async def get_library(
 @router.post("/library/scan", status_code=202)
 async def post_library_scan(body: ScanBody | None = None) -> dict:
     return library.start_scan(full=bool(body and body.full))
+
+
+@router.delete("/library/scan", status_code=202)
+async def delete_library_scan() -> dict:
+    return library.cancel_scan()
 
 
 @router.get("/library/{album_id}")

@@ -137,13 +137,18 @@ def _is_audio(path: Path) -> bool:
 
 _scan_task: asyncio.Task | None = None
 _scan_stop = threading.Event()
+_scan_progress: dict[str, int] | None = None  # {"done", "total"} files of the running scan
 
 
 def scan_status() -> dict | None:
+    """Row of `library_scan`; `progress` is {"done", "total"} once a running scan knows its files."""
     row = db.query_one("SELECT * FROM library_scan WHERE id = 1")
     if row is None:
         return None
-    return {k: row[k] for k in row.keys() if k != "id"} | {"full": bool(row["full"])}
+    return {k: row[k] for k in row.keys() if k != "id"} | {
+        "full": bool(row["full"]),
+        "progress": _scan_progress,
+    }
 
 
 def _set_scan(**fields: Any) -> None:
@@ -158,6 +163,7 @@ async def scan(*, full: bool = False) -> dict:
     every file. Files that disappeared are removed, empty albums too. `.dlad-tmp` and
     hidden folders are skipped. Returns the stats row (as in scan_status()).
     """
+    global _scan_progress
     _scan_stop.clear()
     db.execute(
         "INSERT INTO library_scan (id, state, full, started_at) VALUES (1, 'running', ?, ?) "
@@ -172,6 +178,8 @@ async def scan(*, full: bool = False) -> dict:
         log.exception("Library scan failed")
         _set_scan(state="error", finished_at=_now(), error=f"{type(exc).__name__}: {exc}")
         raise
+    finally:
+        _scan_progress = None
     state = "cancelled" if _scan_stop.is_set() else "done"
     _set_scan(state=state, finished_at=_now(), **stats)
     return scan_status() or {}
@@ -192,6 +200,12 @@ async def _scan_quiet(full: bool) -> None:
 
 def scan_running() -> bool:
     return _scan_task is not None and not _scan_task.done()
+
+
+def cancel_scan() -> dict:
+    """Ask a running scan to stop after the folder it is reading. Returns the status."""
+    _scan_stop.set()
+    return scan_status() or {}
 
 
 async def stop_scan() -> None:
@@ -248,31 +262,36 @@ def _most_common(values: Iterable[Any]) -> Any:
 
 
 def _scan_sync(full: bool) -> dict:
+    global _scan_progress
     stats = {"files": 0, "added": 0, "removed": 0, "unreadable": 0}
     roots = [r for r in paths.allowed_roots() if r.is_dir()]
     known = {r["path"]: r for r in db.query("SELECT id, path, album_id FROM library_tracks")}
     seen: set[str] = set()
     touched: set[int] = set()
-    for root in roots:
-        for folder, files in _walk_root(root).items():
-            if _scan_stop.is_set():
-                return stats
-            stats["files"] += len(files)
-            seen.update(str(f) for f in files)
-            todo = [f for f in files if full or str(f) not in known]
-            read: list[tuple[Path, dict]] = []
-            for f in todo:
-                try:
-                    tags = tagging.read_tags(f)
-                except Exception as exc:  # broken file, permission, symlink out
-                    stats["unreadable"] += 1
-                    log.info("Scan: cannot read %s: %s", f, exc)
-                    continue
-                read.append((f, tags))
-            album_id = _scan_store_folder(folder, root, files, read)
-            if album_id is not None:
-                touched.add(album_id)
-                stats["added"] += len(read)
+    folders = [
+        (root, folder, files) for root in roots for folder, files in _walk_root(root).items()
+    ]
+    total = sum(len(files) for _root, _folder, files in folders)
+    for root, folder, files in folders:
+        if _scan_stop.is_set():
+            break
+        _scan_progress = {"done": stats["files"], "total": total}
+        stats["files"] += len(files)
+        seen.update(str(f) for f in files)
+        todo = [f for f in files if full or str(f) not in known]
+        read: list[tuple[Path, dict]] = []
+        for f in todo:
+            try:
+                tags = tagging.read_tags(f)
+            except Exception as exc:  # broken file, permission, symlink out
+                stats["unreadable"] += 1
+                log.info("Scan: cannot read %s: %s", f, exc)
+                continue
+            read.append((f, tags))
+        album_id = _scan_store_folder(folder, root, files, read)
+        if album_id is not None:
+            touched.add(album_id)
+            stats["added"] += len(read)
     # Files that disappeared from the scanned roots.
     gone = [
         r
@@ -546,7 +565,8 @@ def _escape_like(text: str) -> str:
 async def list_albums(
     *, q: str = "", review: bool = False, cursor: str | None = None, limit: int = PAGE_SIZE
 ) -> dict:
-    """{"items": [...], "next_cursor": str|None, "scan": scan_status()} newest first."""
+    """{"items": [...], "next_cursor": str|None, "total": albums matching `q` and `review`,
+    "review_count": int, "scan": scan_status()} newest first."""
     limit = max(1, min(int(limit), MAX_PAGE_SIZE))
     where = ["1 = 1"]
     params: list[Any] = []
@@ -559,6 +579,9 @@ async def list_albums(
         params += [like, like, like]
     if review:
         where.append("needs_review = 1")
+    total = db.query_one(
+        f"SELECT COUNT(*) AS n FROM library_albums WHERE {' AND '.join(where)}", tuple(params)
+    )
     if cursor:
         ts, ident = _decode_cursor(cursor)
         where.append(
@@ -578,6 +601,7 @@ async def list_albums(
     return {
         "items": items,
         "next_cursor": _encode_cursor(last["downloaded_at"], last["id"]) if more and last else None,
+        "total": int(total["n"]) if total else 0,
         "scan": scan_status(),
         "review_count": int(
             (
@@ -591,6 +615,7 @@ async def list_albums(
 async def _album_summary(row: Any) -> dict:
     root = _root_of(Path(row["folder_path"]))
     cover_id = await _cover_id(row)
+    reasons = db.loads(row["review_reasons"], [])
     return {
         "id": row["id"],
         "folder_path": row["folder_path"],
@@ -603,7 +628,8 @@ async def _album_summary(row: Any) -> dict:
         "formats": db.loads(row["formats"], []),
         "origin": row["origin"],
         "needs_review": bool(row["needs_review"]),
-        "review_reasons": [localize(r) for r in db.loads(row["review_reasons"], [])],
+        "review_reasons": [localize(r) for r in reasons],
+        "incomplete": any(begins_like(r, MISSING_REASON) for r in reasons),
         "downloaded_at": row["downloaded_at"],
         "has_mb": bool(row["mb_release_id"]),
         "track_count": row["n"] if "n" in row.keys() else None,
