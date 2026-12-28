@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from app import config
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "dlad"
 BASH = shutil.which("bash") or "/bin/bash"
@@ -221,17 +223,170 @@ def test_install_default_library_and_no_contact(env: Env) -> None:
     assert "mb_contact" not in cfg
 
 
-def test_install_proposes_music_folder_without_config(env: Env) -> None:
+def _write_unchosen(env: Env, extra: str = "") -> None:
+    env.config_file.parent.mkdir(parents=True, exist_ok=True)
+    env.config_file.write_text(
+        f'mode = "native"\nport = 8765\nfolders = []\n{extra}', encoding="utf-8"
+    )
+
+
+def _browser_chooses(env: Env, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the running app does when the folder is chosen in the browser."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(env.config))
+    monkeypatch.setenv("XDG_DATA_HOME", str(env.data))
+    config.reset_config_cache()
+    try:
+        config.save_library(folder)
+    finally:
+        config.reset_config_cache()
+
+
+@pytest.mark.parametrize("music_dir", [None, "muzyka"])
+def test_install_enter_leaves_the_choice_to_the_browser(env: Env, music_dir: str | None) -> None:
+    extra = {"XDG_MUSIC_DIR": str(env.tmp / music_dir)} if music_dir else {}
+    result = env.run("install", "native", stdin="\n\n", **extra)
+    assert result.returncode == 0, result.stderr
+    assert "library" not in env.read_config()
+    assert not (env.home / "Music").exists()
+    assert not (env.tmp / "muzyka").exists()
+    assert "Folder biblioteki muzyki (Enter = wybiorę w przeglądarce): " in result.stderr
+    assert "wybierzesz w przeglądarce" in result.stdout
+
+
+def test_install_enter_prompt_in_english(env: Env) -> None:
+    result = env.run("install", "native", stdin="\n\n", DLAD_LANG="en")
+    assert result.returncode == 0, result.stderr
+    assert "Music library folder (Enter = I will choose it in the browser): " in result.stderr
+
+
+def test_reinstall_enter_shows_and_keeps_the_library(env: Env) -> None:
+    library = env.tmp / "lib"
+    env.write_config(library)
     result = env.run("install", "native", stdin="\n\n")
     assert result.returncode == 0, result.stderr
-    assert env.read_config()["library"] == str(env.home / "Music" / "dlad")
+    assert f"[{library}]" in result.stderr
+    assert env.read_config()["library"] == str(library)
 
 
-def test_install_proposes_xdg_music_dir(env: Env) -> None:
-    music = env.tmp / "muzyka"
-    result = env.run("install", "native", stdin="\n\n", XDG_MUSIC_DIR=str(music))
+def test_reinstall_with_a_path_sets_the_library(env: Env) -> None:
+    _write_unchosen(env)
+    library = env.tmp / "lib"
+    result = env.run("install", "native", stdin=f"{library}\n\n")
     assert result.returncode == 0, result.stderr
-    assert env.read_config()["library"] == str(music / "dlad")
+    assert env.read_config()["library"] == str(library)
+    assert library.is_dir()
+
+
+@pytest.mark.parametrize("before", ["unchosen", "chosen"])
+def test_reinstall_keeps_what_the_browser_chose_during_the_questions(
+    env: Env, monkeypatch: pytest.MonkeyPatch, before: str
+) -> None:
+    if before == "chosen":
+        env.write_config(env.tmp / "old")
+    else:
+        _write_unchosen(env)
+    chosen = env.tmp / 'from "browser" \\ ąę'
+    process = subprocess.Popen(
+        [BASH, str(SCRIPT), "install", "native"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env.vars,
+        cwd=env.tmp,
+    )
+    assert process.stdin and process.stderr
+    try:
+        process.stdin.write(b"\n")
+        process.stdin.flush()
+        seen = b""
+        while b"MusicBrainz" not in seen:  # the library question is behind us
+            chunk = os.read(process.stderr.fileno(), 4096)
+            assert chunk, seen.decode(errors="replace")
+            seen += chunk
+        _browser_chooses(env, chosen, monkeypatch)
+        _, errors = process.communicate(b"\n", timeout=30)
+    finally:
+        process.kill()
+    assert process.returncode == 0, errors.decode(errors="replace")
+    assert env.read_config()["library"] == str(chosen)
+
+
+def test_folder_commands_do_not_choose_the_library(env: Env) -> None:
+    _write_unchosen(env)
+    usb = env.tmp / "usb"
+    usb.mkdir()
+    listing = env.run("folder", "list")
+    assert listing.returncode == 0, listing.stderr
+    assert "Biblioteka: jeszcze nie wybrana (wybierzesz w przeglądarce)" in listing.stdout
+    assert str(env.home / "Music") not in listing.stdout
+    assert env.run("folder", "add", str(usb)).returncode == 0
+    assert env.read_config() == {
+        "mode": "native",
+        "port": 8765,
+        "folders": [str(usb)],
+    }
+    assert env.run("folder", "remove", str(usb)).returncode == 0
+    assert "library" not in env.read_config()
+
+
+def test_folder_commands_keep_the_library_chosen_in_the_browser(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert env.run("install", "native", stdin="\n\n").returncode == 0
+    chosen = env.tmp / "chosen"
+    usb = env.tmp / "usb"
+    usb.mkdir()
+    _browser_chooses(env, chosen, monkeypatch)
+    assert env.run("folder", "add", str(usb)).returncode == 0
+    assert env.read_config()["library"] == str(chosen)
+    assert env.run("folder", "remove", str(usb)).returncode == 0
+    assert env.read_config()["library"] == str(chosen)
+
+
+def test_folder_remove_of_the_library(env: Env) -> None:
+    library = env.tmp / "lib"
+    env.write_config(library)
+    result = env.run("folder", "remove", str(library))
+    assert result.returncode == 1
+    assert "w Ustawieniach aplikacji albo przez dlad install native" in result.stderr
+
+
+def test_doctor_says_the_folder_is_not_chosen_yet(env: Env) -> None:
+    assert env.run("install", "native", stdin="\n\n").returncode == 0
+    result = env.run("doctor")
+    assert result.returncode == 0, result.stdout
+    assert "folder muzyki: jeszcze nie wybrany (wybierzesz w przeglądarce)" in result.stdout
+    assert "[BŁĄD]" not in result.stdout
+    assert str(env.home / "Music") not in result.stdout
+
+
+ENGINE_OK = """case " $* " in
+*" --version "*) echo "Docker version 29.0.0" ;;
+*" info "*) echo '["name=rootless"]' ;;
+*" inspect "*) exit 1 ;;
+esac
+exit 0
+"""
+
+
+@pytest.mark.parametrize("before", ["nothing", "unchosen"])
+def test_install_container_enter_writes_the_default_folder(env: Env, before: str) -> None:
+    if before == "unchosen":
+        _write_unchosen(env)
+    stub = env.fakebin / "docker"
+    stub.write_text(STUB_HEADER.format(bash=BASH) + ENGINE_OK, encoding="utf-8")
+    stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+    found = shutil.which("id")
+    assert found
+    (env.tmp / "sysbin" / "id").symlink_to(found)
+    result = env.run("install", "container", stdin="\n\n")
+    assert result.returncode == 0, result.stderr
+    default = env.home / "Music" / "dlad"
+    assert f"[{default}]" in result.stderr
+    cfg = env.read_config()
+    assert cfg["mode"] == "container"
+    assert cfg["library"] == str(default)
+    assert default.is_dir()
 
 
 # == T23: container mode implemented; the rest is in tests/test_compose.py ==

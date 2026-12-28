@@ -30,7 +30,8 @@ xdg_dir() {
 DATA_HOME=$(xdg_dir "${XDG_DATA_HOME-}" ".local/share")
 CONFIG_HOME=$(xdg_dir "${XDG_CONFIG_HOME-}" ".config")
 readonly DATA_HOME CONFIG_HOME
-# Same rule as app/config.py default_library().
+# Same rule as app/config.py default_library(). Proposed for container mode only:
+# in native mode the folder can be left to the browser.
 DEFAULT_LIBRARY="$(xdg_dir "${XDG_MUSIC_DIR-}" "Music")/dlad"
 readonly DEFAULT_LIBRARY
 readonly DATA_DIR="$DATA_HOME/dlad"
@@ -109,10 +110,15 @@ ask() {
 #
 # The script owns the keys mode, port, library, mb_contact and folders. Other
 # lines (keys added by later features, comments, tables) are kept as they are.
+#
+# No `library` key in native mode means "not chosen yet": the app asks in the
+# browser and writes the key itself (app/config.py save_library), also while this
+# script runs. So cfg_library may be empty, and a command that saves after a
+# question reads the file again first.
 
 cfg_mode="native"
 cfg_port="$DEFAULT_PORT"
-cfg_library="$DEFAULT_LIBRARY"
+cfg_library=""
 cfg_contact=""
 cfg_folders=()
 cfg_other=()
@@ -181,7 +187,7 @@ toml_quote() {
 config_exists() { [[ -f $CONFIG_FILE ]]; }
 
 config_load() {
-	cfg_mode="native" cfg_port="$DEFAULT_PORT" cfg_library="$DEFAULT_LIBRARY"
+	cfg_mode="native" cfg_port="$DEFAULT_PORT" cfg_library=""
 	cfg_contact="" cfg_folders=() cfg_other=()
 	config_exists || return 0
 	local line key value in_folders=0 folders_text="" in_header=1
@@ -227,6 +233,10 @@ config_load() {
 		toml_parse_strings "$folders_text"
 		cfg_folders=("${toml_values[@]}")
 	fi
+	# A container sees only what is mounted at its start: there the default is in use.
+	if [[ $cfg_mode == container && -z $cfg_library ]]; then
+		cfg_library=$DEFAULT_LIBRARY
+	fi
 }
 
 config_save() {
@@ -238,7 +248,9 @@ config_save() {
 			"$(t "plik zapisywany przez skrypt dlad" "file written by the dlad script")"
 		printf 'mode = %s\n' "$(toml_quote "$cfg_mode")"
 		printf 'port = %s\n' "$cfg_port"
-		printf 'library = %s\n' "$(toml_quote "$cfg_library")"
+		if [[ -n $cfg_library ]]; then
+			printf 'library = %s\n' "$(toml_quote "$cfg_library")"
+		fi
 		if [[ -n $cfg_contact ]]; then
 			printf 'mb_contact = %s\n' "$(toml_quote "$cfg_contact")"
 		fi
@@ -695,7 +707,8 @@ ctr_install() {
 		die "Brak polecenia \"$engine compose\". Zainstaluj docker-compose albo podman-compose." \
 			"The \"$engine compose\" command is missing. Install docker-compose or podman-compose."
 	config_load
-	ask_install_settings
+	ask_install_settings container
+	apply_install_settings
 	cfg_mode="container"
 	cfg_extra_set container_engine "$engine"
 	config_save
@@ -906,23 +919,48 @@ ctr_uninstall() {
 
 # ---------------------------------------------------------------- commands
 
-# Library folder and MusicBrainz contact, asked by both install modes.
-ask_install_settings() {
-	local library contact
-	library=$(ask "Folder biblioteki muzyki [$cfg_library]: " "Music library folder [$cfg_library]: " "$cfg_library")
-	library=$(normalize_path "$library")
-	check_plain_text "$(t "Ścieżka" "The path")" "$library"
-	if [[ ! -d $library ]]; then
-		mkdir -p -- "$library" || die "Nie udało się utworzyć folderu $library." \
-			"Could not create the folder $library."
-		info "Utworzono folder $library." "Created the folder $library."
-	fi
-	[[ -w $library ]] || die "Brak prawa zapisu w folderze $library." \
-		"No write permission in the folder $library."
+# Library folder and MusicBrainz contact, asked by both install modes ($1). The
+# answers are left in answer_library and answer_contact; empty = leave the file as it is.
+answer_library="" answer_contact=""
 
-	contact=$(ask "Adres e-mail do User-Agenta MusicBrainz (opcjonalny, Enter = pomiń) [${cfg_contact}]: " "E-mail address for the MusicBrainz User-Agent (optional, Enter = skip) [${cfg_contact}]: " "$cfg_contact")
-	check_plain_text "$(t "Adres e-mail" "The e-mail address")" "$contact"
-	cfg_library=$library cfg_contact=$contact
+ask_install_settings() {
+	local mode=$1 library shown=$cfg_library
+	[[ $mode == container && -z $shown ]] && shown=$DEFAULT_LIBRARY
+	if [[ -n $shown ]]; then
+		answer_library=$(ask "Folder biblioteki muzyki [$shown]: " "Music library folder [$shown]: " "")
+		library=${answer_library:-$shown}
+	else
+		answer_library=$(ask "Folder biblioteki muzyki (Enter = wybiorę w przeglądarce): " \
+			"Music library folder (Enter = I will choose it in the browser): " "")
+		library=$answer_library
+	fi
+	if [[ -n $library ]]; then
+		library=$(normalize_path "$library")
+		check_plain_text "$(t "Ścieżka" "The path")" "$library"
+		if [[ ! -d $library ]]; then
+			mkdir -p -- "$library" || die "Nie udało się utworzyć folderu $library." \
+				"Could not create the folder $library."
+			info "Utworzono folder $library." "Created the folder $library."
+		fi
+		[[ -w $library ]] || die "Brak prawa zapisu w folderze $library." \
+			"No write permission in the folder $library."
+		# Native: Enter leaves the file alone. A container needs the folder written down.
+		[[ $mode == container || -n $answer_library ]] && answer_library=$library
+	else
+		info "Folder muzyki wybierzesz w przeglądarce przy pierwszym otwarciu aplikacji." \
+			"You will choose the music folder in the browser when you first open the app."
+	fi
+
+	answer_contact=$(ask "Adres e-mail do User-Agenta MusicBrainz (opcjonalny, Enter = pomiń) [${cfg_contact}]: " "E-mail address for the MusicBrainz User-Agent (optional, Enter = skip) [${cfg_contact}]: " "")
+	check_plain_text "$(t "Adres e-mail" "The e-mail address")" "$answer_contact"
+}
+
+# Read the file again (the folder may have been chosen in the browser while the
+# questions waited) and put the answers on top.
+apply_install_settings() {
+	config_load
+	[[ -z $answer_library ]] || cfg_library=$answer_library
+	[[ -z $answer_contact ]] || cfg_contact=$answer_contact
 }
 
 cmd_install() {
@@ -938,7 +976,8 @@ cmd_install() {
 
 	check_packages
 	config_load
-	ask_install_settings
+	ask_install_settings native
+	apply_install_settings
 
 	cfg_mode="native"
 	config_save
@@ -1080,7 +1119,7 @@ cmd_doctor() {
 		((failures += 1))
 	fi
 
-	for folder in "$DATA_DIR" "$cfg_library" "${cfg_folders[@]}"; do
+	for folder in "$DATA_DIR" ${cfg_library:+"$cfg_library"} "${cfg_folders[@]}"; do
 		if [[ -d $folder && -w $folder ]]; then
 			status_ok "zapis: $folder" "writable: $folder"
 		elif [[ -d $folder ]]; then
@@ -1091,6 +1130,10 @@ cmd_doctor() {
 			((failures += 1))
 		fi
 	done
+	if [[ -z $cfg_library ]]; then
+		info "  folder muzyki: jeszcze nie wybrany (wybierzesz w przeglądarce)" \
+			"  music folder: not chosen yet (you will choose it in the browser)"
+	fi
 
 	if [[ -f $UNIT_FILE ]]; then
 		if service_active; then
@@ -1114,7 +1157,12 @@ cmd_folder() {
 	case $action in
 	list)
 		require_config
-		info "Biblioteka: $cfg_library" "Library: $cfg_library"
+		if [[ -n $cfg_library ]]; then
+			info "Biblioteka: $cfg_library" "Library: $cfg_library"
+		else
+			info "Biblioteka: jeszcze nie wybrana (wybierzesz w przeglądarce)" \
+				"Library: not chosen yet (you will choose it in the browser)"
+		fi
 		for existing in "${cfg_folders[@]}"; do
 			info "Folder:     $existing" "Folder:  $existing"
 		done
@@ -1159,8 +1207,12 @@ cmd_folder() {
 			fi
 		done
 		if ((!found)); then
-			[[ $path == "$cfg_library" ]] && die "Folderu biblioteki nie da się usunąć z listy (zmień go przez dlad install native)." \
-				"The library folder cannot be removed from the list (change it with dlad install native)."
+			if [[ $path == "$cfg_library" && $cfg_mode == container ]]; then
+				die "Folderu biblioteki nie da się usunąć z listy (zmień go przez dlad install container)." \
+					"The library folder cannot be removed from the list (change it with dlad install container)."
+			fi
+			[[ $path == "$cfg_library" ]] && die "Folderu biblioteki nie da się usunąć z listy (zmień go w Ustawieniach aplikacji albo przez dlad install native)." \
+				"The library folder cannot be removed from the list (change it in the app's Settings or with dlad install native)."
 			die "Folderu nie ma na liście: $path" "The folder is not on the list: $path"
 		fi
 		cfg_folders=("${kept[@]}")
