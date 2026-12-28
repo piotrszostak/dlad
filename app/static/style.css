@@ -335,10 +335,13 @@ input[type="checkbox"]:not([role="switch"]):checked::before { content: ""; width
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-/* ui.info(): "i" button with an explanation unfolding beside it. Its parent is a wrapping flex row, so without room
-   for 22ch the explanation takes the next line. */
+/* ui.info(): "i" button with an explanation shown above the page (a popover placed by ui.js). */
 .info { display: contents; }
 .info-btn { flex: none; width: 44px; height: 44px; color: var(--fg-3); }
 .info-btn[aria-expanded="true"] { color: var(--accent); background: var(--bg-4); }
-.info-text { flex: 1 1 22ch; min-width: 0; max-width: 60ch; margin-block: var(--gap-4); padding: var(--gap-8) var(--gap-10); border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg-3); color: var(--fg-2); }
+.info-text { max-width: 60ch; padding: var(--gap-8) var(--gap-10); border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg-3); color: var(--fg-2); }
+/* The browser's popover defaults are replaced, and nothing comes over from a heading around the "i". */
+.info-text[popover] { --info-gap: var(--gap-8); position: fixed; inset: auto; margin: 0; width: max-content; max-width: min(60ch, 100vw - 2 * var(--info-gap)); height: auto; max-height: calc(100dvh - 2 * var(--info-gap)); overflow-y: auto; box-shadow: var(--shadow); font-weight: 400; font-stretch: 100%; font-style: normal; letter-spacing: normal; line-height: 1.45; text-align: start; text-transform: none; white-space: normal; overflow-wrap: break-word; cursor: auto; user-select: text; }
+.info-text[popover]:popover-open { animation: info-in 0.12s ease-out; }
+@keyframes info-in { from { opacity: 0; } }
 

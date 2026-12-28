@@ -180,31 +180,122 @@ export function toggle(label, checked, onChange) {
   return { el: node, set: (v) => { input.checked = !!v; }, get: () => input.checked };
 }
 
-// Small "i" button that unfolds an explanation below it (works on touch screens, unlike title).
-// more: nodes under the text, e.g. links. Returns {el}: place el where the long hint used to be. Closes on a second
-// click, Escape or a click outside.
+// Small "i" button with an explanation shown above the page, next to it (works on touch screens, unlike title).
+// more: nodes under the text, e.g. links. Returns {el}: place el where the long hint used to be.
+// A mouse opens it by hovering; a click, tap or Enter pins it open until a second one, Escape or a click outside.
+const INFO_OPEN_MS = 120;
+const INFO_CLOSE_MS = 250; // time to carry the pointer across the gap to the bubble
+let closeInfo = () => {}; // one explanation at a time
+let infoCount = 0;
+
 export function info(text, { label = tr('Wyjaśnienie'), more = [] } = {}) {
-  const bubble = el('div', { class: 'info-text small', text }, ...more);
-  bubble.hidden = true;
+  const id = `info-${++infoCount}`;
+  const bubble = el('div', { class: 'info-text small', text, attrs: { id, popover: 'manual' } }, ...more);
   const btn = el('button', {
     class: 'btn ghost icon-only info-btn',
-    attrs: { type: 'button', title: label, 'aria-label': label, 'aria-expanded': 'false' },
+    attrs: { type: 'button', 'aria-label': label, 'aria-expanded': 'false', 'aria-controls': id },
   }, icon('info'));
   const node = el('span', { class: 'info' }, btn, bubble);
-  const set = (open) => {
-    bubble.hidden = !open;
-    btn.setAttribute('aria-expanded', String(open));
-    if (open) {
-      document.addEventListener('click', outside, true);
-      document.addEventListener('keydown', onKey);
+  let pinned = false;
+  let timer = null;
+  const isOpen = () => bubble.matches(':popover-open');
+
+  // Beside the button on the right if there is room, otherwise below or above; always inside the window.
+  const place = () => {
+    const gap = parseFloat(getComputedStyle(bubble).getPropertyValue('--info-gap'));
+    const { clientWidth: vw, clientHeight: vh } = document.documentElement;
+    const at = btn.getBoundingClientRect();
+    bubble.style.maxHeight = '';
+    const width = bubble.offsetWidth;
+    let height = bubble.offsetHeight;
+    const clamp = (v, size, room) => Math.max(gap, Math.min(v, room - size - gap));
+    let left;
+    let top;
+    if (at.right + gap + width <= vw - gap) {
+      left = at.right + gap;
+      top = clamp(at.top, height, vh);
     } else {
-      document.removeEventListener('click', outside, true);
-      document.removeEventListener('keydown', onKey);
+      const below = vh - at.bottom - 2 * gap;
+      const above = at.top - 2 * gap;
+      const under = height <= below || below >= above;
+      if (height > (under ? below : above)) {
+        height = under ? below : above;
+        bubble.style.maxHeight = `${height}px`;
+      }
+      left = clamp(at.left + (at.width - width) / 2, width, vw);
+      top = under ? at.bottom + gap : at.top - gap - height;
     }
+    bubble.style.left = `${left}px`;
+    bubble.style.top = `${top}px`;
   };
-  const outside = (e) => { if (!node.contains(e.target)) set(false); };
-  const onKey = (e) => { if (e.key === 'Escape') { set(false); btn.focus(); } };
-  btn.addEventListener('click', () => set(bubble.hidden));
+
+  const close = () => {
+    clearTimeout(timer);
+    pinned = false;
+    if (isOpen()) bubble.hidePopover();
+    btn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('click', outside, true);
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('scroll', follow, true);
+    window.removeEventListener('resize', follow);
+    window.removeEventListener('hashchange', close);
+  };
+  const open = () => {
+    clearTimeout(timer);
+    if (isOpen() || !node.isConnected) return;
+    closeInfo();
+    closeInfo = close;
+    bubble.showPopover();
+    place();
+    btn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('click', outside, true);
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('scroll', follow, true);
+    window.addEventListener('resize', follow);
+    window.addEventListener('hashchange', close);
+  };
+  const outside = (e) => { if (!node.contains(e.target)) close(); };
+  // Capture phase and preventDefault: Escape closes only the bubble, not the modal around it.
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    if (!isOpen()) { close(); return; } // removed from the page by a redraw
+    e.preventDefault();
+    e.stopPropagation();
+    if (node.contains(document.activeElement)) btn.focus();
+    close();
+  };
+  const follow = (e) => {
+    if (e.target === bubble) return;
+    const at = btn.getBoundingClientRect();
+    if (!isOpen() || at.bottom < 0 || at.top > document.documentElement.clientHeight) close();
+    else place();
+  };
+
+  const enter = (e) => {
+    if (e.pointerType !== 'mouse') return;
+    clearTimeout(timer);
+    if (!isOpen()) timer = setTimeout(open, INFO_OPEN_MS);
+  };
+  const leave = (e) => {
+    if (e.pointerType !== 'mouse') return;
+    clearTimeout(timer);
+    if (isOpen() && !pinned) timer = setTimeout(close, INFO_CLOSE_MS);
+  };
+  for (const part of [btn, bubble]) {
+    part.addEventListener('pointerenter', enter);
+    part.addEventListener('pointerleave', leave);
+  }
+  btn.addEventListener('click', () => {
+    if (isOpen() && pinned) { close(); return; }
+    open();
+    clearTimeout(timer);
+    pinned = true;
+  });
+  // Tabbing on past the links must not leave the bubble over what gets the focus.
+  node.addEventListener('focusout', (e) => {
+    const next = e.relatedTarget;
+    if (next && !node.contains(next) && !next.contains(node)) close();
+  });
   return { el: node };
 }
 
