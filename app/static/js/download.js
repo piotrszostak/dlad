@@ -96,19 +96,32 @@ async function patchPreview(entry, body) {
 }
 
 // ---------------------------------------------------------------- links
+const ADDRESS = /^(https?:\/\/|[\w-]+(\.[\w-]+)+\/)/i;
+
+// Addresses out of any pasted text, also from the middle of a sentence. A single word goes to the server as it is,
+// because its answer says what is wrong with it.
 function parseLinks(text) {
-  return [...new Set(text.split(/\s+/).map((s) => s.trim()).filter(Boolean))];
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 1) return words;
+  return [...new Set(words.map((w) => w.replace(/^\W+|[^\p{L}\p{N}_/=-]+$/gu, '')).filter((w) => ADDRESS.test(w)))];
 }
 
 async function submitLinks(textarea) {
-  const links = parseLinks(textarea.value);
+  const text = textarea.value;
+  const links = parseLinks(text);
   textarea.value = '';
+  if (!links.length && text.trim()) {
+    ui.toast(tr('To nie jest link. Wklej adres z YouTube albo YouTube Music.'), { kind: 'error' });
+    return;
+  }
   if (links.length && !finePointer.matches) textarea.blur(); // the keyboard would cover the preview
   let first = null; // of several links the first one opens, the rest wait in the strip
+  let repeated = false;
+  const errors = []; // one notice for the whole paste
   for (const url of links) {
     let entry = [...state.entries.values()].find((e) => e.url === url);
     if (entry) {
-      ui.toast(tr('Ten link jest już na liście.'));
+      repeated = true;
     } else {
       try {
         const res = await api.post('/preview', { url });
@@ -118,13 +131,18 @@ async function submitLinks(textarea) {
           if (!first) setActive(null, { push: true });
           showChannel(url);
         }
-        else ui.toast(api.errorMessage(err, tr('Nie udało się otworzyć linku.')), { kind: 'error' });
+        else errors.push(api.errorMessage(err, tr('Nie udało się otworzyć linku.')));
         continue;
       }
     }
     if (first) continue;
     first = entry;
     setActive(entry, { push: true });
+  }
+  if (repeated) ui.toast(tr('Ten link jest już na liście.'));
+  if (errors.length) {
+    const reasons = [...new Set(errors)].join(' ');
+    ui.toast(links.length === 1 ? reasons : tr('Nie otwarto: {what}. {reasons}', { what: counted(errors.length, 'link', 'linki', 'linków'), reasons }), { kind: 'error' });
   }
 }
 
