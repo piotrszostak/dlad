@@ -1023,7 +1023,7 @@ function render(container) {
   helpEl = el('div', { class: 'dl-help' },
       el('p', { class: 'muted small', text: tr('Podgląd otworzy się sam po wklejeniu albo po Enterze. Kilka linków: każdy w osobnej linii.') }),
       el('div', { class: 'auto-box' }, autoToggle.el,
-        ui.info(tr('Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.'),
+        ui.info(tr('Pyta tylko wtedy, gdy trzeba coś wybrać.'),
           { label: tr('Co robi „Pobieraj bez klikania”') }).el));
   stripEl = el('nav', { class: 'dl-strip', attrs: { 'aria-label': tr('Otwarte podglądy'), hidden: true } });
   stageEl = el('div', { class: 'dl-stage' });

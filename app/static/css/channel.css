@@ -15,14 +15,12 @@
 .ch-caption { display: flex; align-items: flex-start; gap: var(--gap-10); padding-block-start: var(--gap-10); overflow-wrap: anywhere; }
 .ch-caption > span { min-width: 0; line-height: 1.3; }
 .ch-caption strong { display: block; font-weight: 650; }
-.ch-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ch-note > span { flex: 1; min-width: 0; }
-.ch-note .info { display: contents; }
-.ch-note .info-text { flex-basis: 100%; max-width: none; }
+.ch-note { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+/* The icon and the text stand in the middle of the "i" button's height. */
+.ch-note > .icon { height: 44px; }
+.ch-note > span:not(.info) { min-height: 44px; align-content: center; max-width: calc(100% - 44px - 3 * var(--gap-14)); }
 .sb-box { display: flex; flex-direction: column; gap: 6px; }
-.sb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
-.sb-head .info { display: contents; }
-.sb-head .info-text { flex-basis: 100%; max-width: none; }
+.sb-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px; }
 .sb-box p { margin: 0; }
 .sb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .sb-list li { display: flex; gap: 8px; justify-content: space-between; min-width: 0; }

@@ -7,10 +7,7 @@
 .link-slot { min-width: 0; }
 .link-bar { display: flex; }
 .link-bar .links { flex: 1; resize: vertical; min-height: 88px; padding: var(--gap-16); border: 1.5px solid var(--fg); font-size: 1.1rem; }
-.auto-box { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-2); }
-/* The info bubble wraps to its own full-width line instead of squeezing under the "i" button. */
-.auto-box .info, .dl-option-head .info { display: contents; }
-.auto-box .info-text, .dl-option-head .info-text { flex-basis: 100%; max-width: none; }
+.auto-box { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap-2); }
 .link-bar .links:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
 .link-slot:empty { display: none; }
 
@@ -38,7 +35,8 @@
 /* Format and target folder */
 .dl-options { display: flex; flex-wrap: wrap; gap: var(--gap-10) var(--gap-24); }
 .dl-option.grow { flex: 1; min-width: 130px; }
-.dl-option-head { display: flex; flex-wrap: wrap; align-items: center; min-height: 32px; }
+.dl-option-head { display: flex; flex-wrap: wrap; align-items: flex-start; min-height: 32px; }
+.dl-option-head > span:first-child { min-height: 32px; align-content: center; }
 .dl-option-head .info-btn { margin-block: calc(-1 * var(--gap-6)); }
 .dl-root { min-height: 44px; border-bottom: 3px solid var(--line); border-radius: 0; font-size: 1.05rem; }
 .dl-root { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-8); width: 100%; padding: 0; border-width: 0 0 3px; border-color: var(--fg); background: transparent; font-weight: 700; text-align: start; cursor: pointer; overflow-wrap: anywhere; }

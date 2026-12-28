@@ -207,7 +207,7 @@ function languageSection() {
       m.el.addEventListener('close', () => { if (!confirmed) row.set(saved); });
     }, { label: tr('Język') });
   return section('Język / Language',
-    tr('Automatycznie: polski, gdy przeglądarka jest po polsku, a w innym wypadku angielski. Wybór dotyczy całej aplikacji i polecenia dlad. Zmiana języka zmienia też nazwę folderu z playlistami (Playlisty albo Playlists). Uwagi, logi i nazwy utworów zapisane wcześniej zostają w języku, w którym powstały.'),
+    tr('Zmienia też nazwę folderu z playlistami (Playlisty / Playlists).'),
     row.el);
 }
 
@@ -215,9 +215,7 @@ function languageSection() {
 function themeSection() {
   const row = ui.buttonRow([{ value: 'auto', label: tr('Automatycznie') }, { value: 'light', label: tr('Jasny') }, { value: 'dark', label: tr('Ciemny') }],
     window.dladTheme.get(), window.dladTheme.set, { label: tr('Motyw') });
-  return section(tr('Motyw'),
-    tr('Automatycznie: taki jak w systemie. Wybór pamięta ta przeglądarka, więc telefon i komputer mogą mieć różne motywy.'),
-    row.el);
+  return section(tr('Motyw'), null, row.el);
 }
 
 function freeSpace(bytes) {
@@ -273,7 +271,7 @@ function foldersSection() {
   }));
   foldersEl = section(tr('Foldery'), null,
     state.status ? list : warnLine(tr('Nie udało się sprawdzić folderów.')),
-    small(tr('Nowy folder dodasz w terminalu. Aplikacja uruchomi się wtedy ponownie.')),
+    small(tr('Nowy folder dodasz w terminalu:')),
     copyCommand(tr('dlad folder add <ścieżka>')));
   return foldersEl;
 }
@@ -292,17 +290,17 @@ function formatSection() {
 }
 
 function nameSection() {
-  return section(tr('Nazwa pliku'), tr('Podgląd na przykładowym albumie. Rozszerzenie dochodzi samo.'),
+  return section(tr('Nazwa pliku'), null,
     templatePicker(state.settings.template, (v) => { if (v !== state.settings.template) save({ template: v }); }));
 }
 
 function habitsSection() {
-  const auto = switchRow(tr('Pobieraj bez klikania'), tr('Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.'),
+  const auto = switchRow(tr('Pobieraj bez klikania'), tr('Pyta tylko wtedy, gdy trzeba coś wybrać.'),
     autodownload.get(state.settings), autodownload.set);
   offAutoChange();
   offAutoChange = autodownload.onChange(auto.set);
   const gain = switchRow(tr('Wyrównanie głośności'),
-    tr('Zapisuje w pliku, jak głośny jest album (tagi ReplayGain). Odtwarzacz, który je czyta, wyrówna głośność, a dźwięk w pliku się nie zmienia.'),
+    tr('Dopisuje do pliku tagi ReplayGain. Dźwięk się nie zmienia.'),
     state.settings.replaygain, async (on) => { if (!(await save({ replaygain: on }))) gain.set(!on); });
   const discs = switchRow(tr('Preferuj wydania wielopłytowe'),
     tr('Gdy album ma kilka wydań z tą samą liczbą utworów. Pliki nazywają się wtedy „1-01 - Tytuł”.'),
@@ -374,8 +372,8 @@ function sponsorFold() {
   });
   const f = fold('SponsorBlock',
     el('div', { class: 's-chips' }, chips.flatMap(([, chip, bubble]) => [chip, bubble])),
-    sentence(tr('Zaznaczone fragmenty są wycinane z filmów.'), 'SponsorBlock',
-      tr('Nie dotyczy oficjalnego audio z YouTube Music. Co znaczy kategoria, pokaże najechanie myszą albo przytrzymanie palcem.')));
+    sentence(tr('Wycina zaznaczone fragmenty z filmów.'), 'SponsorBlock',
+      tr('Opis kategorii: najedź myszą albo przytrzymaj palcem.')));
   function draw() {
     for (const [id, chip] of chips) chip.setAttribute('aria-checked', String(on.has(id)));
     const n = SB_CATEGORIES.filter(([id]) => on.has(id)).length;
@@ -402,8 +400,7 @@ function paceFold() {
   const f = fold(tr('Tempo pobierania'),
     el('div', { class: 's-pace' },
       el('div', { class: 's-field' }, el('span', { class: 'small muted', text: tr('Albumy naraz') }), albums.el),
-      el('label', { class: 's-field' }, el('span', { class: 'small muted', text: tr('Limit prędkości, kB/s') }), rate)),
-    small(tr('W każdym albumie 3 utwory naraz.')));
+      el('label', { class: 's-field' }, el('span', { class: 'small muted', text: tr('Limit prędkości, kB/s') }), rate)));
   function draw() {
     const kb = kbOf();
     rate.value = kb === null ? '' : String(kb);
@@ -416,7 +413,7 @@ function paceFold() {
 
 function coversFold() {
   const list = el('ol', { class: 's-rows' });
-  const f = fold(tr('Kolejność źródeł okładek'), list, small(tr('Pierwsze źródło ma pierwszeństwo przy wyborze okładki.')));
+  const f = fold(tr('Kolejność źródeł okładek'), list);
   const nameOf = (src) => COVER_LABELS[src] || src;
   const arrow = (src, i, delta) => {
     const b = button('', () => move(i, delta), { kind: 'ghost icon-only s-square', iconName: delta < 0 ? 'arrow-up' : 'arrow-down', title: delta < 0 ? tr('W górę') : tr('W dół') });
@@ -455,8 +452,8 @@ function cookiesFold() {
   const f = fold(tr('Plik cookies'),
     actions, file,
     warnLine(tr('Używa Twojego konta YouTube. Przy nadużyciu blokada może dotknąć konto.')),
-    sentence(tr('Potrzebny tylko przy treściach 18+, dla członków kanału albo gdy YouTube pisze „Sign in to confirm you’re not a bot”.'), tr('Plik cookies'),
-      tr('cookies.txt to zapis Twojej zalogowanej sesji YouTube, wyeksportowany z przeglądarki. Eksportuj z okna prywatnego (incognito) i zamknij je, żeby YouTube nie unieważnił sesji. Plik zostaje na tym komputerze; aplikacja przekazuje go tylko do yt-dlp.'), [
+    sentence(tr('Do treści 18+, dla członków kanału albo gdy YouTube bierze Cię za bota.'), tr('Plik cookies'),
+      tr('Wyeksportuj plik z okna prywatnego i zamknij je. Trafia tylko do yt-dlp.'), [
       // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies
       docLink(tr('Jak wyeksportować cookies z YouTube'), 'https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies'),
       // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp
@@ -490,13 +487,12 @@ function cookiesFold() {
 
 function potFold() {
   const pot = state.status && state.status.pot;
-  const plugin = pot && pot.plugin ? `${pot.plugin}${pot.version ? ` ${pot.version}` : ''}` : 'bgutil-ytdlp-pot-provider';
   const f = fold(tr('Tokeny PO'),
     // == T24: real status from GET /system/status (pot) ==
     pot && pot.problem ? warnLine(tr('Włączone poleceniem, ale nieczynne: {problem}. Uruchom ponownie polecenie poniżej.', { problem: pot.problem })) : null,
     copyCommand('dlad pot on'),
-    sentence(tr('Włącz, gdy pobieranie kończy się błędem 403 albo komunikatem o tokenie PO, a aktualizacja yt-dlp nie pomogła.'), tr('Tokeny PO'),
-      tr('Token PO (Proof of Origin) to dowód, że zapytanie wysyła prawdziwa aplikacja YouTube. YouTube może go żądać przy pobieraniu. Domyślnie wyłączone. Polecenie w terminalu dodaje wtyczkę {plugin} i uruchamia lokalny serwer tokenów; wyłącza je „dlad pot off”.', { plugin }), [
+    sentence(tr('Gdy pobieranie kończy się błędem 403, a aktualizacja yt-dlp nie pomaga.'), tr('Tokeny PO'),
+      tr('Potwierdzają YouTube, że zapytanie wysyła prawdziwa aplikacja. Wyłączysz je przez „dlad pot off”.'), [
       // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide
       docLink(tr('Poradnik tokenów PO (yt-dlp)'), 'https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide')]));
   if (!pot) f.note(tr('nie udało się sprawdzić'));

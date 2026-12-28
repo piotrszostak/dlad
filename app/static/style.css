@@ -335,9 +335,10 @@ input[type="checkbox"]:not([role="switch"]):checked::before { content: ""; width
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-/* ui.info(): "i" button with an explanation unfolding below. */
-.info { display: inline-flex; flex-direction: column; align-items: flex-start; vertical-align: middle; }
+/* ui.info(): "i" button with an explanation unfolding beside it. Its parent is a wrapping flex row, so without room
+   for 22ch the explanation takes the next line. */
+.info { display: contents; }
 .info-btn { flex: none; width: 44px; height: 44px; color: var(--fg-3); }
 .info-btn[aria-expanded="true"] { color: var(--accent); background: var(--bg-4); }
-.info-text { margin: 4px 0 0; padding: 8px 10px; max-width: 42ch; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg-3); color: var(--fg-2); }
+.info-text { flex: 1 1 22ch; min-width: 0; max-width: 60ch; margin-block: var(--gap-4); padding: var(--gap-8) var(--gap-10); border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg-3); color: var(--fg-2); }
 

@@ -135,8 +135,7 @@ function renderRow(container) {
     if (s.check_error) parts.push(warn(s.check_error));
     if (failed) parts.push(warn(s.error));
     const about = [checked ? tr('Sprawdzono: {checked}', { checked }) : null,
-      tr('YouTube często coś zmienia, a nieaktualny yt-dlp to najczęstsza przyczyna błędów. Aplikacja sprawdza nową wersję przy starcie i raz na dobę, ale niczego nie instaluje sama. Trwające pobierania kończą się na starej wersji.'),
-      tr('ytmusicapi i resztę aplikacji aktualizuje polecenie dlad update.')];
+      tr('Nowa wersja jest sprawdzana raz na dobę, ale instalujesz ją sam. Resztę aktualizuje „dlad update”.')];
     parts.push(el('div', { class: 's-head s-say' },
       el('p', { class: 'muted small' }, tr('Masz'), ' ', nowrap(versionText(s.current)), source,
         ...(latest ? [', ', tr('najnowsza'), ' ', nowrap(ui.formatDateVersion(latest))] : [])),

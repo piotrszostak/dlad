@@ -45,5 +45,4 @@ app/static/style.css: gap: 8px
 app/static/style.css: margin-block-start: calc((var(--toast-row) - 18px) / 2)
 app/static/style.css: inset-inline: 12px
 app/static/style.css: inset-block-end: calc(12px + env(safe-area-inset-bottom))
-app/static/style.css: margin: 4px 0 0
 app/static/style.css: padding: 8px 10px

@@ -79,7 +79,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Podgląd linku startuje po wklejeniu albo Enterze, nie po samym wpisaniu.
 - Testy na prawdziwej sieci: XDG w folderze tymczasowym z własnym `config.toml` (`library = …`), nigdy w bibliotece użytkownika; przepis w `TESTY_RECZNE.md`.
 - Serwer na innym porcie niż 8765 potrzebuje `DLAD_PORT=<port>`, bo kontrola nagłówka Host odrzuca inny port (`bad_host`); dotyczy też portu zastępczego z podglądu.
-- Dymek `ui.info` w wierszu flex (etykieta + „i”): daj rodzicowi `flex-wrap: wrap`, `.info { display: contents }` i `.info-text { flex-basis: 100% }`, inaczej tekst ściska się w wąską kolumnę pod ikoną.
+- Dymek `ui.info` (etykieta + „i”) rozwija się w bok: rodzic musi być `display: flex; flex-wrap: wrap; align-items: flex-start`, a etykieta mieć wysokość przycisku (`min-height: 44px; align-content: center`), inaczej „i” przeskakuje przy otwieraniu. `.info` i `.info-text` mają style w `style.css`, nie nadpisuj ich w module.
 - Ekran sprawdzaj w rozmiarze telefonu (`document.documentElement.scrollWidth` = szerokość okna); siatka z kolumną `1fr` rośnie do najszerszego elementu, używaj `minmax(0, 1fr)`.
 - „Pobieraj bez klikania” pamięta przeglądarka (`localStorage`, klucz `dlad.downloadImmediately`), nie serwer: przed testem w podglądzie ustaw go wprost (`"0"`/`"1"`), bo klik w przełącznik może go wyłączyć, a nowy folder próbny go nie zeruje.
 - Prototypy trzymaj w `_prototyp/` w katalogu głównym (podgląd: `python3 -m http.server`), nie w `app/static/`: test zakazu `innerHTML` i limitu rozmiaru przegląda też pliki spoza gita i zatrzymuje bramkę.

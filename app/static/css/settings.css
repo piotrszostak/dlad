@@ -8,20 +8,21 @@
 :is(.s-section, .s-group) h2 { font-size: 1.5rem; }
 .s-switch .toggle > span:last-child { font-size: 1.05rem; font-weight: 600; }
 
-/* The info bubble wraps to its own full-width line under the heading or label. */
-.s-head, .s-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--gap-8); }
+/* Aligned to the top, so an open explanation does not move the name and the "i". */
+.s-head, .s-switch { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--gap-8); }
 .s-head { min-height: 44px; }
-.s-head .info, .s-switch .info { display: contents; }
+.s-head > :first-child, .s-switch .toggle > span:last-child { min-height: 44px; align-content: center; }
 .btn.s-square { flex: none; width: 44px; height: 44px; }
-.s-head .info-text, .s-switch .info-text { flex-basis: 100%; max-width: none; margin-block-end: var(--gap-8); }
 
 /* The parts of the switch join the row, so the "i" fits between its name and the track. */
 .s-habits { align-items: stretch; gap: var(--gap-8); }
 .s-switch { position: relative; }
 .s-switch .toggle { display: contents; }
 .s-switch .toggle > span:last-child { cursor: pointer; }
-.s-switch .toggle-track { order: 1; margin-inline-start: auto; cursor: pointer; }
-.s-switch .info-text { order: 2; }
+.s-switch .toggle-track { order: 1; margin-block: var(--gap-6) var(--gap-8); margin-inline-start: auto; cursor: pointer; }
+.s-habits { container-type: inline-size; }
+/* Too narrow for the name, the explanation and the track in one row. */
+@container (max-width: 540px) { .s-switch .info-text { order: 2; } }
 
 .s-template, .s-examples { display: flex; flex-direction: column; gap: var(--gap-14); width: 100%; min-width: 0; }
 .s-examples { gap: var(--gap-6); min-height: 1.5em; }
@@ -43,8 +44,10 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; }
 .s-folds { border-bottom: 1px solid var(--line); }
 .s-say { align-self: stretch; }
 .s-say > p { flex: 0 1 auto; max-width: calc(100% - 44px - var(--gap-8)); }
+/* Half of a wide row stays free for the explanation. */
+@container (min-width: 440px) { .s-say > p { max-width: calc(50% - 22px); } }
 .s-say > p:only-child { max-width: 100%; }
-.s-fold { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-12); padding-block-end: var(--gap-10); min-width: 0; }
+.s-fold { container-type: inline-size; display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-12); padding-block-end: var(--gap-10); min-width: 0; }
 .s-fold > * { max-width: 100%; }
 .s-chips { position: relative; display: flex; flex-wrap: wrap; gap: var(--gap-8); }
 .s-chip { display: inline-flex; align-items: center; gap: var(--gap-6); min-height: 44px; padding: 0 var(--gap-12); border: 1.5px solid var(--fg-3); border-radius: var(--radius-s); background: transparent; text-align: start; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
