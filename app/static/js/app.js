@@ -5,7 +5,7 @@ import * as api from './api.js';
 import * as ui from './ui.js';
 import { tr } from './i18n.js';
 
-export const MODULES = ['download', 'queue', 'settings', 'library', 'covers', 'channel', 'update'];
+export const MODULES = ['download', 'queue', 'settings', 'library', 'covers', 'channel', 'update', 'musicfolder'];
 
 // The four places in the header (docs/decyzje.md 2026-12-27). On phones the brand stands for the library.
 const HOME = 'library';

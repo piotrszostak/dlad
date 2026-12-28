@@ -79,5 +79,13 @@
  "Po instalacji brakuje plików yt-dlp lub yt-dlp-ejs.": "yt-dlp or yt-dlp-ejs files are missing after the installation.",
  "Aktualizacja została przerwana.": "The update was interrupted.",
  "Nie udało się połączyć z PyPI.": "Could not connect to PyPI.",
- "Aktualizacja nie powiodła się.": "The update failed."
+ "Aktualizacja nie powiodła się.": "The update failed.",
+ "W kontenerze folder muzyki wybierasz w terminalu: dlad install container": "In a container you choose the music folder in the terminal: dlad install container",
+ "Podaj folder na muzykę.": "Enter a folder for your music.",
+ "Podaj pełną ścieżkę, na przykład /home/ja/Muzyka albo ~/Muzyka.": "Enter the full path, for example /home/me/Music or ~/Music.",
+ "W tym folderze aplikacja trzyma swoje dane. Wybierz inny.": "The app keeps its own data in this folder. Choose another one.",
+ "To plik, a nie folder: {path}": "This is a file, not a folder: {path}",
+ "Nie udało się utworzyć folderu {path}.": "Could not create the folder {path}.",
+ "Aplikacja nie może zapisywać w folderze {path}.": "The app cannot write to the folder {path}.",
+ "Nie udało się zapisać wyboru w pliku {path}.": "Could not save the choice in the file {path}."
 }

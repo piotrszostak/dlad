@@ -16,5 +16,12 @@
  "Nie udało się otworzyć folderu.": "Could not open the folder.",
  "Nie udało się odczytać folderu albumu.": "Could not read the album folder.",
  "Skopiowano ścieżkę folderu.": "Folder path copied.",
- "Skopiuj ścieżkę": "Copy the path"
+ "Skopiuj ścieżkę": "Copy the path",
+ "Gdzie zapisywać muzykę?": "Where should music be saved?",
+ "Tu trafią pobrane albumy. Muzyka, która już jest w tym folderze, pokaże się w Bibliotece.": "Downloaded albums will go here. Music already in this folder will show up in the Library.",
+ "Folder na muzykę": "Music folder",
+ "Jeśli folderu nie ma, aplikacja go utworzy.": "If the folder does not exist, the app will create it.",
+ "Zapisuj tutaj": "Save here",
+ "Nie udało się zapisać folderu.": "Could not save the folder.",
+ "Muzyka będzie zapisywana w wybranym folderze.": "Music will be saved in the chosen folder."
 }

@@ -16,10 +16,13 @@ are refused; compose sets the token server's address, S-13).
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
+import re
+import tempfile
 import tomllib
-from dataclasses import dataclass, field
-from functools import lru_cache
+from contextlib import suppress
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -36,7 +39,7 @@ def _xdg(var: str, fallback: str) -> Path:
 
 
 def default_library() -> Path:
-    """Library used without `library` in config.toml; `dlad install` proposes the same."""
+    """Library until one is chosen; the first question in the browser proposes it."""
     return _xdg("XDG_MUSIC_DIR", "Music") / APP_NAME
 
 
@@ -60,6 +63,8 @@ class Config:
     bind_host: str = "127.0.0.1"
     blocked_peers: tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, ...] = ()
     extra: dict = field(default_factory=dict)
+    # False: native mode without `library` in config.toml, so the browser asks for the folder.
+    library_chosen: bool = True
 
     @property
     def allowed_roots(self) -> list[Path]:
@@ -137,15 +142,78 @@ def load_config() -> Config:
         bind_host=bind,
         blocked_peers=_blocked_peers(os.environ.get("DLAD_BLOCKED_PEERS", "")),
         extra={k: v for k, v in raw.items() if k not in known},
+        library_chosen=bool(raw.get("library")) or mode == "container",
     )
 
 
-@lru_cache(maxsize=1)
+_current: Config | None = None
+
+
 def get_config() -> Config:
-    """Process-wide configuration (read once at startup)."""
-    return load_config()
+    """Process-wide configuration: read once at startup, changed only by save_library()."""
+    global _current
+    if _current is None:
+        _current = load_config()
+    return _current
 
 
 def reset_config_cache() -> None:
     """For tests: forget the cached configuration."""
-    get_config.cache_clear()
+    global _current
+    _current = None
+
+
+# ---------------------------------------------------------------- choosing the library
+
+_LIBRARY_LINE = re.compile(r"""^[ \t]*(?:library|"library"|'library')[ \t]*=.*$""", re.M)
+_TABLE_OR_KEY = re.compile(r"^[ \t]*[^#\s]", re.M)
+
+
+def save_library(folder: Path) -> None:
+    """Write `library` to config.toml and use it from now on, without a restart.
+
+    Everything else in the file stays as it is. The running app takes over only the folder:
+    other values edited by hand meanwhile (e.g. the port) still wait for a restart.
+    Raises OSError or ValueError when the file cannot be changed safely.
+    """
+    global _current
+    cfg = get_config()
+    target = cfg.config_file.resolve()  # a linked file (dotfiles) stays a link
+    text = target.read_text(encoding="utf-8") if target.is_file() else ""
+    _write_text(target, _with_library(text, str(folder)))
+    _current = replace(cfg, library=folder, library_chosen=True)
+
+
+def _with_library(text: str, value: str) -> str:
+    wanted = {**tomllib.loads(text), "library": value}
+    # A JSON string is a valid TOML basic string, except for DEL, which callers refuse.
+    line = f"library = {json.dumps(value, ensure_ascii=False)}"
+    spots = [(m.start(), m.end(), line) for m in _LIBRARY_LINE.finditer(text)]
+    first = _TABLE_OR_KEY.search(text)  # above any table, below the opening comments
+    at = first.start() if first else len(text)
+    lead = "\n" if at and text[at - 1] != "\n" else ""
+    spots.append((at, at, f"{lead}{line}\n"))
+    for start, end, new in spots:
+        candidate = text[:start] + new + text[end:]
+        # The same words may stand in a table or in a multi-line text: parsing tells.
+        with suppress(tomllib.TOMLDecodeError):
+            if tomllib.loads(candidate) == wanted:
+                return candidate
+    raise ValueError("cannot change `library` in config.toml")
+
+
+def _write_text(target: Path, text: str) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".config.toml.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if target.exists():
+            os.chmod(tmp, target.stat().st_mode & 0o777)
+        os.replace(tmp, target)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(tmp)
+        raise

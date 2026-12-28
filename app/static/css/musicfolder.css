@@ -1,0 +1,7 @@
+/* Window "Gdzie zapisywać muzykę?" (musicfolder.js); the field looks like the one in "Zmień folder" of an album. */
+.mf-body { display: flex; flex-direction: column; gap: var(--gap-14); }
+.mf-field { display: flex; flex-direction: column; width: 100%; }
+.mf-input { width: 100%; min-height: 48px; padding: 0; border: 0; border-bottom: 1.5px solid var(--fg); border-radius: 0; background: transparent; font-size: 1.1rem; font-weight: 500; }
+.mf-input:focus { outline: none; border-color: var(--focus); box-shadow: 0 1.5px 0 var(--focus); }
+.mf-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--gap-10); }
+.btn.mf-big { min-height: 44px; }
