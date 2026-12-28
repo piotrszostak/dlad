@@ -42,7 +42,7 @@ Same drobne zmiany, żadna nie dotyczy izolacji, ustawień ani hooków i żadna 
 ## 3. Po akceptacji
 
 1. Nanieś zmiany.
-2. Sprawdź: testy i sprawdzenie projektu przechodzą jak przed zmianą; fragment JSON w propozycji ustawień parsuje się jako JSON.
-3. Przenieś `.centrala-aktualizacja/wersja` do `.claude/centrala-wersja`; dawny plik `.claude/starter-wersja` (sprzed zmiany nazwy na „centrala”) usuń (`git rm`). Usuń `.centrala-aktualizacja/` i wymień to w raporcie.
+2. Przenieś `.centrala-aktualizacja/wersja` do `.claude/centrala-wersja`; dawny plik `.claude/starter-wersja` (sprzed zmiany nazwy na „centrala”) usuń (`git rm`). Usuń `.centrala-aktualizacja/` i wymień to w raporcie.
+3. Dopiero teraz sprawdź (narzędzia projektu, np. ESLint, zgłaszałyby też błędy w `.centrala-aktualizacja/`): testy i sprawdzenie projektu przechodzą jak przed zmianą; fragment JSON w propozycji ustawień parsuje się jako JSON.
 4. Wpis w `docs/decyzje.md` (wersja centrali przed i po, pominięte zmiany z powodem), wiersze w `.claude/MOJA-KONFIGURACJA.md`, gdy zmieniło się coś z mapy. Commit według zasad projektu.
 5. Gdy zmieniły się ustawienia albo hooki: powiedz, że zadziałają po restarcie Claude Code w tym folderze, a potem, gdy `.claude/poziom` to `izolacja`, warto wpisać `/sprawdz-izolacje`.
