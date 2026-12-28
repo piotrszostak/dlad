@@ -96,7 +96,7 @@ Nic z tego nie jest jeszcze zrobione. Każdy krok kończy się testami, sprawdze
 | Krok | Co widać po kroku | Jak sprawdzić | Stan |
 |---|---|---|---|
 | 1. Wklejenie czegoś innego niż link | Jedno powiadomienie zamiast wielu. Przyczyna z kodu: pole dzieli tekst po spacjach i każde słowo wysyła jako osobny link, a każde daje własny błąd | Najpierw odtworzyć: zdanie z kilkunastu słów; potem zdanie, sam zły adres, dobry link w środku zdania, kilka dobrych linków, dobre razem ze złymi | zrobione |
-| 2. Bez tekstu pod polem | Znika cały opis „Podgląd otworzy się sam po wklejeniu albo po Enterze. Kilka linków: każdy w osobnej linii.” (założenie: oba zdania) | Odstęp między polem a „Pobieraj bez klikania”; `tests/test_i18n.py` | do zrobienia |
+| 2. Bez tekstu pod polem | Znika cały opis „Podgląd otworzy się sam po wklejeniu albo po Enterze. Kilka linków: każdy w osobnej linii.” (założenie: oba zdania) | Odstęp między polem a „Pobieraj bez klikania”; `tests/test_i18n.py` | zrobione |
 | 3. „Historia” zamiast „Gotowe i błędy” | Jedna część „Historia” i jedno „Wyczyść historię” zamiast „Wyczyść gotowe” i „Wyczyść błędy” | Gotowe, błąd, anulowane, album z częścią nieudanych utworów, wyszukiwanie, link do historii z Biblioteki | czeka na pytania 1 i 2 |
 | 4. „i” po najechaniu myszą | Wyjaśnienie otwiera się po najechaniu, w całej aplikacji; na dotyku i z klawiatury jak dotąd | Mysz: da się wejść na tekst i kliknąć link (cookies, tokeny PO); kliknięcie po najechaniu nie zamyka od razu; dotyk, Tab, Enter, Esc | czeka na pytanie 3 |
 
