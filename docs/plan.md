@@ -43,8 +43,8 @@ Decyzje: `docs/decyzje.md` (2026-12-27). Scalone z `main` 2026-12-27. Każdy kro
 | 6. Przejście po spisie funkcji z `docs/design/DESIGN-BRIEF.md`, oba języki, telefon, README (zrzuty i „Download screen”) | zrobiony 2026-12-27 |
 | 7. Scalenie gałęzi `nowy-wyglad` z `main` | zrobione 2026-12-27 |
 | 8. Sprawdzenie na prawdziwym telefonie | zrobione 2026-12-27 w Brave (`progress/T27.md`); Brave przyciemniał jasny motyw, poprawione razem z ciemnym motywem |
-| 9. Ciemny motyw (gałąź `ciemny-motyw`) | zrobiony 2026-12-27, scalony z `main` 2026-12-27; czeka na użytkownika: sprawdzenie na telefonie (musi być podłączony) |
+| 9. Ciemny motyw (gałąź `ciemny-motyw`) | zrobiony 2026-12-27, scalony z `main` 2026-12-27; sprawdzony na telefonie 2026-12-28 |
 | 10. Próba w podglądzie: okładka 16:9, dwa albumy naraz | zrobiona 2026-12-27, bez błędów (`progress/T27.md`) |
 | 11. Okładka 16:9 w podglądzie przycięta tak jak w pliku | zrobiony 2026-12-28 |
-| 12. Bez pytania o powiadomienia na telefonie | zrobiony 2026-12-28; na prawdziwym telefonie sprawdzić razem z krokiem 9 |
+| 12. Bez pytania o powiadomienia na telefonie | zrobiony 2026-12-28; sprawdzony na telefonie 2026-12-28 |
 | 13. Skreślenie nieaktualnych wpisów z `narzedzia/style-wyjatki.txt` | zrobiony 2026-12-28 |
