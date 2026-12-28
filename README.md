@@ -2,7 +2,7 @@
 
 Paste a YouTube Music link, get a clean album: consistent file names, tags, cover art and ReplayGain. A local web app on top of [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/), with metadata from MusicBrainz and Deezer.
 
-![Album preview after pasting a link: large cover, title, artist and year, one Download button, format choice and the track list](docs/img/download-preview.png)
+![Downloads screen: on the left the link box and an album preview with cover, title, one Download button, format choice and track list; on the right an album being downloaded](docs/img/download-preview.png)
 
 | Pick albums from an artist's channel | Browse your library |
 |---|---|

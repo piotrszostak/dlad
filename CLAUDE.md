@@ -114,6 +114,8 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Nagranie od użytkownika (`.webm`, bez dźwięku): klatki co 2 s z czasem (`ffmpeg … fps=1/2,drawtext`) zebrane w arkusze `tile=5x2`, wtedy 2 minuty to 6 obrazów.
 - Atrapa serwera (`StaticFiles` bez nagłówków) nie wysyła `Cache-Control: no-cache`, więc przeglądarka zostawia stary JS albo CSS, także dla prawdziwego serwera uruchomionego potem na tym samym porcie. Dodaj nagłówek w atrapie i daj prawdziwemu serwerowi inny port; objaw: nowy styl ze starym układem.
 - Zrzuty wielu kart naraz (Chromium bez okna, sterowanie przez CDP): każda karta we własnym profilu (`Target.createBrowserContext`). Strumień `/api/events` trzyma połączenie, a przeglądarka ma ich 6 na serwer, więc we wspólnym profilu podglądy nie dochodzą i udają błąd aplikacji.
+- Zapytanie zmieniające stan z `javascript_tool` wysyłaj przez moduł aplikacji (`(await import('/static/js/api.js')).post(…)`): zwykły `fetch` nie ma tokenu CSRF i dostaje 403, także w atrapie, co wygląda jak niedziałający ekran.
+- Lista `ui.lazyList` w ukrytym elemencie nie wczyta się sama (nie dochodzi zdarzenie widoczności): wywołaj jej `more()`.
 - Obrazy z domeny publicznej do prób: API Met Museum (v1) zwraca 410, Art Institute of Chicago 403, a Wikimedia Commons szybko 429 (2026-12-27). Do zrzutów używaj jednolitych kolorów i albumu CC0 `MPREb_7EHRRsL6kQG` (The Open Goldberg Variations).
 
 # Jak ze mną pracować

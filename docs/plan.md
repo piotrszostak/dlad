@@ -73,7 +73,7 @@ Decyzje: `docs/decyzje.md` (2026-12-28, ostatnie wpisy). Każdy krok kończy si�
 | 2. Trzy grupy w Ustawieniach | „Pobieranie”, „Dostęp do YouTube”, „Aktualizacje i narzędzia”; stan po prawej, krótka treść, reszta pod „i” | Każdy wiersz zwinięty i rozwinięty; ostrzeżenie przy cookies widoczne; wiersz yt-dlp otwiera się sam przy nowej wersji | zrobione |
 | 3. Jeden ekran „Pobieranie” | Trzy miejsca w nagłówku; link i podgląd obok pobieranych, błędów i historii | Stare adresy, wstecz, kilka podglądów, kanał, „Pobieraj bez klikania”, „Dobierz brakujące”, link do historii z Biblioteki, przerwa narzucona przez YouTube | zrobione |
 | 4. Przejście albumu i puste części | Po „Pobierz” album przechodzi do „Pobiera się”; puste części, okładka i liczba w nagłówku znikają | Sekwencja z prawdziwym albumem w folderze próbnym: od linku do gotowego, także z błędem i anulowaniem | zrobione |
-| 5. Teksty i README | Napisy „Wklej link na górze ekranu” i zrzuty zgodne z nowym ekranem | `tests/test_i18n.py`, przeszukanie starych nazw | do zrobienia |
+| 5. Teksty i README | Napisy „Wklej link na górze ekranu” i zrzuty zgodne z nowym ekranem | `tests/test_i18n.py`, przeszukanie starych nazw | zrobione |
 
 Nazwy kategorii SponsorBlock (sprawdzone 2026-12-28; angielskie: https://wiki.sponsor.ajay.app/w/Segment_Categories, polskie: https://github.com/ajayyy/ExtensionTranslations, `pl/messages.json`):
 
