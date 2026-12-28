@@ -45,7 +45,7 @@ function openWindow(state) {
       go.disabled = false;
     }
     m.close();
-    ui.toast(tr('Muzyka będzie zapisywana w wybranym folderze.'), { kind: 'ok' });
+    ui.toast(tr('Muzyka będzie zapisywana w folderze {folder}', { folder: saved }), { kind: 'ok' });
     for (const fn of listeners) fn(saved);
   };
   const folders = el('div', { attrs: { id: 'mf-folders', hidden: true } });
