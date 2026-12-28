@@ -1,11 +1,11 @@
-/* Screen "Ustawienia" (owner: T16): common choices on the left, rare ones folded on the right. */
+/* Screen "Ustawienia" (owner: T16): common choices on the left, three groups of folded rows on the right. */
 .s-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--gap-36) var(--gap-64); align-items: start; padding-block-end: var(--gap-36); }
 .s-main { display: flex; flex-direction: column; gap: var(--gap-36); min-width: 0; }
 .screen-settings h1 { font-size: 2.75rem; line-height: 1.12; letter-spacing: -0.025em; }
 .s-main > header { display: flex; flex-direction: column; gap: var(--gap-6); }
 .s-section { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-10); min-width: 0; }
 .s-section > * { max-width: 100%; }
-.s-section h2 { font-size: 1.5rem; }
+:is(.s-section, .s-group) h2 { font-size: 1.5rem; }
 .s-name, .s-switch .toggle > span:last-child { font-size: 1.05rem; font-weight: 600; }
 
 /* The info bubble wraps to its own full-width line under the heading or label. */
@@ -37,9 +37,13 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; }
 .s-cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .s-cmd .btn:hover { background: var(--bg-4); }
 
-/* Rarely needed */
-.s-rare { min-width: 0; border-bottom: 1px solid var(--line); }
-.s-rare-title { padding-block: var(--gap-14) var(--gap-10); font-size: 1.05rem; font-weight: 500; font-stretch: 100%; letter-spacing: 0; }
+/* Groups of folded rows */
+.s-groups { display: flex; flex-direction: column; gap: var(--gap-36); min-width: 0; }
+.s-group { display: flex; flex-direction: column; gap: var(--gap-10); min-width: 0; }
+.s-folds { border-bottom: 1px solid var(--line); }
+.s-say { align-self: stretch; }
+.s-say > p { flex: 0 1 auto; max-width: calc(100% - 44px - var(--gap-8)); }
+.s-say > p:only-child { max-width: 100%; }
 .s-fold { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-12); padding-block-end: var(--gap-10); min-width: 0; }
 .s-fold > * { max-width: 100%; }
 .s-chips { position: relative; display: flex; flex-wrap: wrap; gap: var(--gap-8); }
@@ -59,9 +63,9 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; }
 .s-rows li { display: flex; align-items: center; gap: var(--gap-4); min-height: 48px; border-top: 1px solid var(--line); }
 .s-grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .s-rows .btn:disabled { visibility: hidden; }
-.s-actions, .s-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-4) var(--gap-24); }
+.s-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-4) var(--gap-24); }
 .btn.s-big { min-height: 48px; padding-inline: var(--gap-16); gap: var(--gap-10); font-weight: 600; }
-.s-doc { display: inline-flex; align-items: center; gap: var(--gap-6); min-height: 44px; }
+.s-doc { display: flex; width: fit-content; align-items: center; gap: var(--gap-6); min-height: 44px; }
 .s-doc .icon { width: 14px; height: 14px; }
 
 @media (max-width: 980px) {
@@ -70,5 +74,5 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; }
 }
 @media (max-width: 640px) {
   .screen-settings h1 { font-size: 1.75rem; }
-  .s-section h2 { font-size: 1.25rem; }
+  :is(.s-section, .s-group) h2 { font-size: 1.25rem; }
 }

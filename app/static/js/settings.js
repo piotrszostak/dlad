@@ -1,6 +1,6 @@
 // Screen "Ustawienia" (owner: T16). Settings: app/settings.py (presets are not shown, docs/decyzje.md); folders, tools and
-// cookies: GET /system/status (app/api/system.py). Left: what is changed now and then; right: rare things, folded, with
-// their state readable without opening. Extra folded rows via slot "settings.sections".
+// cookies: GET /system/status (app/api/system.py). Left: what is changed now and then; right: three groups of folded
+// rows, with their state readable without opening. Slot "settings.sections" adds rows to the last group.
 import * as api from './api.js';
 import * as ui from './ui.js';
 import * as autodownload from './autodownload.js';
@@ -63,8 +63,8 @@ async function send(patch) {
 }
 
 // The hint is folded behind an "i" button (ui.info) next to the heading or label.
-function hintButton(hint, about) {
-  return hint ? ui.info(hint, { label: tr('Wyjaśnienie: {about}', { about }) }).el : null;
+function hintButton(hint, about, more = []) {
+  return hint ? ui.info(hint, { label: tr('Wyjaśnienie: {about}', { about }), more }).el : null;
 }
 
 function section(title, hint, ...children) {
@@ -72,7 +72,12 @@ function section(title, hint, ...children) {
     el('div', { class: 's-head' }, el('h2', { text: title }), hintButton(hint, title)), ...children);
 }
 
-// A folded row; note(text, bad) sets the state under its name.
+// The one sentence of a folded row; the rest is behind its "i".
+function sentence(text, about, hint = null, more = []) {
+  return el('div', { class: 's-head s-say' }, small(text), hintButton(hint, about, more));
+}
+
+// A folded row; note(text, bad) sets the state at the end of its line.
 function fold(title, ...children) {
   const line = el('span', { class: 'collapsible-note' });
   return {
@@ -309,7 +314,7 @@ function habitsSection() {
       discs.el));
 }
 
-// ---------------------------------------------------------------- rarely needed
+// ---------------------------------------------------------------- folded rows: the control, one sentence, the rest behind "i"
 // A short description of a chip: on hover, keyboard focus or a long press, which does not click the chip.
 // The nearest positioned ancestor of the chip has to be its row.
 let hideTip = () => {}; // one tip at a time
@@ -371,8 +376,9 @@ function sponsorFold() {
     return [id, chip, bubble];
   });
   const f = fold('SponsorBlock',
-    small(tr('Wycinane fragmenty filmów. Nie dotyczy oficjalnego audio z YouTube Music.')),
-    el('div', { class: 's-chips' }, chips.flatMap(([, chip, bubble]) => [chip, bubble])));
+    el('div', { class: 's-chips' }, chips.flatMap(([, chip, bubble]) => [chip, bubble])),
+    sentence(tr('Zaznaczone fragmenty są wycinane z filmów.'), 'SponsorBlock',
+      tr('Nie dotyczy oficjalnego audio z YouTube Music. Co znaczy kategoria, pokaże najechanie myszą albo przytrzymanie palcem.')));
   function draw() {
     for (const [id, chip] of chips) chip.setAttribute('aria-checked', String(on.has(id)));
     const n = SB_CATEGORIES.filter(([id]) => on.has(id)).length;
@@ -413,7 +419,7 @@ function paceFold() {
 
 function coversFold() {
   const list = el('ol', { class: 's-rows' });
-  const f = fold(tr('Kolejność źródeł okładek'), small(tr('Pierwsze źródło ma pierwszeństwo przy wyborze okładki.')), list);
+  const f = fold(tr('Kolejność źródeł okładek'), list, small(tr('Pierwsze źródło ma pierwszeństwo przy wyborze okładki.')));
   const nameOf = (src) => COVER_LABELS[src] || src;
   const arrow = (src, i, delta) => {
     const b = button('', () => move(i, delta), { kind: 'ghost icon-only s-square', iconName: delta < 0 ? 'arrow-up' : 'arrow-down', title: delta < 0 ? tr('W górę') : tr('W dół') });
@@ -450,17 +456,14 @@ function cookiesFold() {
   const file = el('input', { class: 'hidden', attrs: { type: 'file', accept: '.txt,text/plain' } });
   const actions = el('div', { class: 's-actions' });
   const f = fold(tr('Plik cookies'),
-    el('p', { text: tr('Potrzebny tylko przy treściach 18+, dla członków kanału albo gdy YouTube pisze „Sign in to confirm you’re not a bot”.') }),
-    warnLine(tr('Używa Twojego konta YouTube. Przy nadużyciu blokada może dotknąć konto.')),
     actions, file,
-    small(tr('cookies.txt to zapis Twojej zalogowanej sesji YouTube, wyeksportowany z przeglądarki.')),
-    small(tr('Eksportuj z okna prywatnego (incognito) i zamknij je, żeby YouTube nie unieważnił sesji.')),
-    small(tr('Plik zostaje na tym komputerze; aplikacja przekazuje go tylko do yt-dlp.')),
-    el('div', { class: 's-links' },
+    warnLine(tr('Używa Twojego konta YouTube. Przy nadużyciu blokada może dotknąć konto.')),
+    sentence(tr('Potrzebny tylko przy treściach 18+, dla członków kanału albo gdy YouTube pisze „Sign in to confirm you’re not a bot”.'), tr('Plik cookies'),
+      tr('cookies.txt to zapis Twojej zalogowanej sesji YouTube, wyeksportowany z przeglądarki. Eksportuj z okna prywatnego (incognito) i zamknij je, żeby YouTube nie unieważnił sesji. Plik zostaje na tym komputerze; aplikacja przekazuje go tylko do yt-dlp.'), [
       // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies
       docLink(tr('Jak wyeksportować cookies z YouTube'), 'https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies'),
       // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp
-      docLink(tr('Format pliku i dodatki do przeglądarek'), 'https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp')));
+      docLink(tr('Format pliku i dodatki do przeglądarek'), 'https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp')]));
   file.addEventListener('change', async () => {
     const chosen = file.files[0];
     file.value = '';
@@ -494,13 +497,11 @@ function potFold() {
   const f = fold(tr('Tokeny PO'),
     // == T24: real status from GET /system/status (pot) ==
     pot && pot.problem ? warnLine(tr('Włączone poleceniem, ale nieczynne: {problem}. Uruchom ponownie polecenie poniżej.', { problem: pot.problem })) : null,
-    el('p', { text: tr('Włącz, gdy pobieranie kończy się błędem 403 albo komunikatem o tokenie PO, a aktualizacja yt-dlp nie pomogła.') }),
     copyCommand('dlad pot on'),
-    small(tr('Token PO (Proof of Origin) to dowód, że zapytanie wysyła prawdziwa aplikacja YouTube. YouTube może go żądać przy pobieraniu.')),
-    small(tr('Domyślnie wyłączone. Polecenie w terminalu dodaje wtyczkę {plugin} i uruchamia lokalny serwer tokenów; wyłącza je „dlad pot off”.', { plugin })),
-    el('div', { class: 's-links' },
+    sentence(tr('Włącz, gdy pobieranie kończy się błędem 403 albo komunikatem o tokenie PO, a aktualizacja yt-dlp nie pomogła.'), tr('Tokeny PO'),
+      tr('Token PO (Proof of Origin) to dowód, że zapytanie wysyła prawdziwa aplikacja YouTube. YouTube może go żądać przy pobieraniu. Domyślnie wyłączone. Polecenie w terminalu dodaje wtyczkę {plugin} i uruchamia lokalny serwer tokenów; wyłącza je „dlad pot off”.', { plugin }), [
       // Checked 2026-12-10: https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide
-      docLink(tr('Poradnik tokenów PO (yt-dlp)'), 'https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide')));
+      docLink(tr('Poradnik tokenów PO (yt-dlp)'), 'https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide')]));
   if (!pot) f.note(tr('nie udało się sprawdzić'));
   else if (pot.problem) f.note(tr('włączone, ale nie działa'), true);
   else f.note(pot.enabled ? tr('włączone') : tr('wyłączone'));
@@ -538,6 +539,8 @@ function toolsFold() {
 }
 
 // ---------------------------------------------------------------- screen
+const group = (title, ...folds) => el('section', { class: 's-group' }, el('h2', { text: title }), el('div', { class: 's-folds' }, ...folds));
+
 async function load() {
   root.replaceChildren(el('h1', { text: tr('Ustawienia') }), el('p', { class: 'muted', text: tr('Wczytywanie…') }));
   try {
@@ -555,9 +558,10 @@ async function load() {
     el('div', { class: 's-main' },
       el('header', {}, el('h1', { text: tr('Ustawienia') }), small(tr('Zmiany zapisują się od razu.'))),
       formatSection(), nameSection(), foldersSection(), languageSection(), themeSection(), habitsSection()),
-    el('section', { class: 's-rare' },
-      el('h2', { class: 's-rare-title muted', text: tr('Rzadziej potrzebne') }),
-      slot, sponsorFold(), paceFold(), coversFold(), cookiesFold(), potFold(), toolsFold())));
+    el('div', { class: 's-groups' },
+      group(tr('Pobieranie'), sponsorFold(), paceFold(), coversFold()),
+      group(tr('Dostęp do YouTube'), cookiesFold(), potFold()),
+      group(tr('Aktualizacje i narzędzia'), slot, toolsFold()))));
   ui.renderSlots('settings.sections', slot, { api, ui, settings: state.settings, status: state.status });
 }
 

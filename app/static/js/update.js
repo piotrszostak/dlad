@@ -112,7 +112,7 @@ function renderRow(container) {
   container.append(row);
   // Until the first state arrives (or when it cannot be read).
   note.textContent = tr('jeszcze nie sprawdzono');
-  body.append(button(tr('Sprawdź teraz'), check, { kind: 'link' }));
+  body.append(button(tr('Sprawdź teraz'), check, { kind: 'outline s-big' }));
   let offered = null; // version the row has opened itself for; closing it then stays closed
   unwatchRow();
   unwatchRow = watch(() => {
@@ -129,18 +129,18 @@ function renderRow(container) {
       ? (s.current.source === 'pylib' ? ` (${tr('zaktualizowany w aplikacji')})` : ` (${tr('z obrazu')})`) : '';
     const checked = when(s.checked_at);
     const warn = (text) => el('p', { class: 'warn-line' }, icon('alert'), el('span', { text }));
-    const parts = [el('p', {}, tr('Masz'), ' ', nowrap(versionText(s.current)), source,
-      ...(latest ? [', ', tr('najnowsza'), ' ', nowrap(ui.formatDateVersion(latest))] : []))];
+    const parts = [busy ? installing() : el('div', { class: 's-actions' },
+      s.update_available ? button(failed ? tr('Spróbuj ponownie') : tr('Aktualizuj'), install, { kind: 'primary s-big' }) : null,
+      button(tr('Sprawdź teraz'), check, { kind: s.update_available ? 'link' : 'outline s-big' }))];
     if (s.check_error) parts.push(warn(s.check_error));
     if (failed) parts.push(warn(s.error));
-    parts.push(busy ? installing() : el('div', { class: 's-actions' },
-      s.update_available ? button(failed ? tr('Spróbuj ponownie') : tr('Aktualizuj'), install, { kind: 'primary s-big' }) : null,
-      button(tr('Sprawdź teraz'), check, { kind: 'link' })));
-    const small = (text) => el('p', { class: 'muted small', text });
-    if (checked) parts.push(small(tr('Sprawdzono: {checked}', { checked })));
-    parts.push(
-      small(tr('YouTube często coś zmienia, a nieaktualny yt-dlp to najczęstsza przyczyna błędów. Aplikacja sprawdza nową wersję przy starcie i raz na dobę, ale niczego nie instaluje sama. Trwające pobierania kończą się na starej wersji.')),
-      small(tr('ytmusicapi i resztę aplikacji aktualizuje polecenie dlad update.')));
+    const about = [checked ? tr('Sprawdzono: {checked}', { checked }) : null,
+      tr('YouTube często coś zmienia, a nieaktualny yt-dlp to najczęstsza przyczyna błędów. Aplikacja sprawdza nową wersję przy starcie i raz na dobę, ale niczego nie instaluje sama. Trwające pobierania kończą się na starej wersji.'),
+      tr('ytmusicapi i resztę aplikacji aktualizuje polecenie dlad update.')];
+    parts.push(el('div', { class: 's-head s-say' },
+      el('p', { class: 'muted small' }, tr('Masz'), ' ', nowrap(versionText(s.current)), source,
+        ...(latest ? [', ', tr('najnowsza'), ' ', nowrap(ui.formatDateVersion(latest))] : [])),
+      ui.info(null, { label: tr('Jak działa aktualizacja yt-dlp'), more: about.map((text) => text && el('p', { text })) }).el));
     body.replaceChildren(...parts);
   });
 }

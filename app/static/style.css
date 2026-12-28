@@ -242,9 +242,9 @@ input[type="checkbox"]:not([role="switch"]):checked::before { content: ""; width
 .collapsible > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; padding: 12px 0; cursor: pointer; color: var(--fg-2); font-weight: 600; }
 .collapsible > summary::-webkit-details-marker { display: none; }
 .collapsible > summary:hover { color: var(--fg); }
-/* With a note: a name and its state, readable without opening */
-.collapsible-name { display: flex; flex-direction: column; min-width: 0; color: var(--fg); font-size: 1.05rem; overflow-wrap: anywhere; }
-.collapsible-note { color: var(--fg-2); font-size: 0.9rem; font-weight: 400; }
+/* With a note: a name and at the end of its line the state, readable without opening */
+.collapsible-name { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--gap-16); min-width: 0; margin-inline-end: var(--gap-12); color: var(--fg); font-size: 1.05rem; overflow-wrap: anywhere; }
+.collapsible-note { margin-inline-start: auto; color: var(--fg-2); text-align: end; font-size: 0.9rem; font-weight: 400; }
 .collapsible-note.bad { color: var(--warn); font-weight: 500; }
 .collapsible .chevron { transition: transform 0.15s; }
 .collapsible[open] .chevron { transform: rotate(180deg); }

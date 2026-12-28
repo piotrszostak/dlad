@@ -181,9 +181,10 @@ export function toggle(label, checked, onChange) {
 }
 
 // Small "i" button that unfolds an explanation below it (works on touch screens, unlike title).
-// Returns {el}: place el where the long hint used to be. Closes on a second click, Escape or a click outside.
-export function info(text, { label = tr('Wyjaśnienie') } = {}) {
-  const bubble = el('p', { class: 'info-text small', text });
+// more: nodes under the text, e.g. links. Returns {el}: place el where the long hint used to be. Closes on a second
+// click, Escape or a click outside.
+export function info(text, { label = tr('Wyjaśnienie'), more = [] } = {}) {
+  const bubble = el('div', { class: 'info-text small', text }, ...more);
   bubble.hidden = true;
   const btn = el('button', {
     class: 'btn ghost icon-only info-btn',
@@ -219,7 +220,7 @@ export function tile({ src = null, title = '', subtitle = '', selected = false, 
 }
 
 // Collapsible panel built on <details>. content: Node or () => Node (built on first open).
-// note: Node with the current state, shown under the title also when closed (class collapsible-note).
+// note: Node with the current state, shown at the end of the title's line also when closed (class collapsible-note).
 export function collapsible(title, content, { open = false, onToggle = null, note = null } = {}) {
   const body = el('div', { class: 'collapsible-body' });
   const node = el('details', { class: 'collapsible' },
