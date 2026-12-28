@@ -60,7 +60,9 @@ To remove the app later: `dlad uninstall` (your music stays; it asks whether to 
 
 Keep the cloned folder: the `dlad` command is a link to the script in it, and in native mode the service runs the code from it. Run `dlad` as a normal user, never with `sudo`: the script refuses to work as root.
 
-`dlad install` checks the required programs (on Arch it prints the `pacman` command for you to run, it never calls `sudo` itself), asks for the music library folder (default: `$XDG_MUSIC_DIR/dlad`, or `~/Music/dlad` without that variable) and optionally for an e-mail address that goes into the MusicBrainz User-Agent. It links the script to `~/.local/bin/dlad`; add that folder to your `PATH` if the script tells you to.
+`dlad install` checks the required programs (on Arch it prints the `pacman` command for you to run, it never calls `sudo` itself), asks for the music library folder and optionally for an e-mail address that goes into the MusicBrainz User-Agent. It links the script to `~/.local/bin/dlad`; add that folder to your `PATH` if the script tells you to.
+
+**The music folder.** In native mode you can simply press Enter and choose the folder in the browser (see [Folders and configuration](#folders-and-configuration)); typing a path sets it right away. If a folder is already set, Enter keeps it. In container mode the folder is chosen in the terminal: Enter takes `$XDG_MUSIC_DIR/dlad`, or `~/Music/dlad` without that variable.
 
 ### Native mode
 
@@ -104,17 +106,21 @@ The choice is stored in `config.toml`, so later commands use the same engine. In
 | Configuration | `${XDG_CONFIG_HOME:-~/.config}/dlad/config.toml` |
 | Music | the library folder, plus folders added with `dlad folder add` |
 
-`config.toml` is written by `dlad install` and `dlad folder`; you can also edit it by hand. Keys the script does not know are kept.
+`config.toml` is written by `dlad install` and `dlad folder`, and the app writes the `library` line when you choose the folder in the browser; you can also edit it by hand. Keys the script does not know are kept.
 
 ```toml
 mode = "native"                       # "native" or "container"
 port = 8765                           # port in the browser address
-library = "/home/me/Music/dlad"       # where albums go
+library = "/home/me/Music/dlad"       # where albums go; native mode: missing = not chosen yet
 folders = ["/run/media/me/USB"]       # more folders the app may write to
 mb_contact = "me@example.com"         # optional, goes into the MusicBrainz User-Agent
 ```
 
-**Pointing the app at your library.** Set `library = "…"` (an absolute path to an existing folder), then run `dlad down` and `dlad up`: the server reads the file only at start. Without a `config.toml` the server falls back to `$XDG_MUSIC_DIR/dlad`, or `~/Music/dlad`. Existing albums in that folder are scanned and shown in the library; the app never changes files it did not download unless you ask for it in the library view.
+**Choosing the library in the browser (native mode).** While no folder is chosen (`dlad doctor` says so), a window asks for it when you first open the app. It proposes `$XDG_MUSIC_DIR/dlad`, or `~/Music/dlad`; **Browse** lists your home folder and mounted disks without hidden folders, and any other path can be typed. **Save here** uses the folder at once. After **Later** the window returns when you click **Download**, and nothing is downloaded until a folder is chosen.
+
+**Changing the library.** Native mode: **Settings** → **Folders** → **Change** opens the same window; it works without a restart, and not while something is downloading or waiting in the queue. Container mode: run `dlad install container` again and type the new path, then `dlad up`. Changing the folder leaves your files on disk: albums from the old folder disappear from the library and come back when you choose it again.
+
+You can also set `library = "…"` (an absolute path to an existing folder) in `config.toml`, then run `dlad down` and `dlad up`: the server reads hand edits only at start. Existing albums in the folder are scanned and shown in the library; the app never changes files it did not download unless you ask for it in the library view.
 
 **Writing outside the library.** The app writes only to the library and to the folders on the list. To save albums somewhere else (a USB stick for the car, a podcast folder), run `dlad folder add /path/to/folder`, then choose it under **Folder** in the album preview (**Paste a link**).
 
@@ -122,7 +128,7 @@ mb_contact = "me@example.com"         # optional, goes into the MusicBrainz User
 
 ## Running
 
-1. `dlad up` starts the app and opens `http://127.0.0.1:8765` (the port from `config.toml`).
+1. `dlad up` starts the app and opens `http://127.0.0.1:8765` (the port from `config.toml`). On the first start it asks for the music folder, unless you typed one during the installation.
 2. Click **Paste a link** at the top and paste the link; the preview opens by itself in a few seconds. If you typed the link, press Enter. Metadata from Deezer and MusicBrainz arrives afterwards without blocking the view. Click **Download** to start.
 3. **Queue** shows progress live and, below, the download history; you can add more links while it works. **Library** lists the albums, **Settings** holds language, format, name template, covers order, SponsorBlock categories, `cookies.txt` and tool versions.
 4. `dlad autostart on` starts the app with your session. For Podman and rootless Docker in container mode this means "after you log in"; to start at boot without logging in, run `loginctl enable-linger "$USER"` once. The same applies to the native user service.
