@@ -4,7 +4,7 @@
 // English: /static/locales/en/<area>.json, key = Polish text (plural: 'plik|pliki|plików' -> 'file|files').
 // The server picks the language and writes it into <html lang>; changing it reloads the page.
 // Write each text as one literal (no '+' inside tr()), so tests/test_i18n.py can find it.
-const AREAS = ['common', 'settings', 'download', 'queue', 'library', 'extras'];
+const AREAS = ['common', 'settings', 'download', 'queue', 'library', 'extras', 'folders'];
 
 export const lang = document.documentElement.lang === 'en' ? 'en' : 'pl';
 

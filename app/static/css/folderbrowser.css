@@ -1,0 +1,21 @@
+/* "Przeglądaj" (folderbrowser.js). The padding keeps focus rings and rows off the frame. */
+.fb { display: flex; flex-direction: column; gap: var(--gap-10); min-width: 0; }
+.fb-places { display: flex; flex-wrap: wrap; gap: var(--gap-10); }
+.btn-seg.fb-place { max-width: 100%; overflow-wrap: anywhere; }
+.btn.link.fb-up { align-self: flex-start; }
+.fb-current { display: flex; flex-direction: column; gap: var(--gap-2); overflow-wrap: anywhere; }
+.fb-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-6);
+  max-height: min(320px, 40vh);
+  margin: 0;
+  padding: var(--gap-6);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  list-style: none;
+}
+.btn.fb-row { justify-content: flex-start; width: 100%; min-height: 44px; color: var(--fg); text-align: left; white-space: normal; }
+.fb-row span { min-width: 0; overflow-wrap: anywhere; }
+.fb-empty { padding: var(--gap-10); }

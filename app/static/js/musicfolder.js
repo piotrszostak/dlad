@@ -2,6 +2,7 @@
 // It opens by itself when no folder is chosen yet.
 import * as api from './api.js';
 import * as ui from './ui.js';
+import { folderBrowser } from './folderbrowser.js';
 import { tr } from './i18n.js';
 
 const { el, icon, button } = ui;
@@ -47,6 +48,19 @@ function openWindow(state) {
     ui.toast(tr('Muzyka będzie zapisywana w wybranym folderze.'), { kind: 'ok' });
     for (const fn of listeners) fn(saved);
   };
+  const folders = el('div', { attrs: { id: 'mf-folders', hidden: true } });
+  const browse = button(tr('Przeglądaj'), () => {
+    folders.hidden = !folders.hidden;
+    browse.setAttribute('aria-expanded', String(!folders.hidden));
+    // Opened again, the list starts from what stands in the field now.
+    folders.replaceChildren(...(folders.hidden ? [] : [folderBrowser({
+      path: input.value,
+      onPick: (path) => { input.value = path; fail(''); },
+      onLoading: (on) => { go.disabled = on; },
+    })]));
+  }, { kind: 'outline mf-big mf-browse', iconName: 'folder' });
+  browse.setAttribute('aria-expanded', 'false');
+  browse.setAttribute('aria-controls', folders.id);
   input.addEventListener('input', () => fail(''));
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
   const go = button(tr('Zapisuj tutaj'), save, { kind: 'primary mf-big' });
@@ -56,7 +70,7 @@ function openWindow(state) {
       el('p', { text: tr('Tu trafią pobrane albumy. Muzyka, która już jest w tym folderze, pokaże się w Bibliotece.') }),
       state.chosen ? el('p', { text: tr('Pliki z obecnego folderu zostaną na dysku, a jego albumy wrócą do Biblioteki, gdy znów go wybierzesz.') }) : null,
       el('label', { class: 'mf-field' }, el('span', { class: 'small muted', text: tr('Folder na muzykę') }), input),
-      error,
+      error, browse, folders,
       el('p', { class: 'small muted', text: tr('Jeśli folderu nie ma, aplikacja go utworzy.') }),
       el('div', { class: 'mf-actions' }, button(state.chosen ? tr('Anuluj') : tr('Później'), () => m.close(), { kind: 'ghost mf-big' }), go)),
   });

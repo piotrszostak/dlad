@@ -1,0 +1,9 @@
+{
+ "Miejsca": "Places",
+ "Folder wyżej": "Up one level",
+ "Nie ma tu folderów.": "There are no folders here.",
+ "Nie udało się wczytać folderów.": "Could not load the folders.",
+ "Takiego folderu jeszcze nie ma. To najbliższy, który jest.": "This folder does not exist yet. This is the nearest one that does.",
+ "Widać tylko pierwsze {n} folderów. Inny wpisz ręcznie.": "Only the first {n} folders are shown. Type any other one by hand.",
+ "Przeglądaj": "Browse"
+}
