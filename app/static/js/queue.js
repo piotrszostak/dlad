@@ -111,6 +111,7 @@ async function loadJobs() {
   // The first visit builds the history anyway; later only when a finished job left the list above.
   if (!loadedOnce || before.some((id) => !jobs.has(id))) showHistory();
   loadedOnce = true;
+  els.failed.hidden = true;
   renderActive();
   renderFinished();
 }
@@ -119,7 +120,6 @@ async function load() {
   try {
     const [queue] = await Promise.all([api.get('/queue'), loadJobs()]);
     setBrake(queue.brake);
-    els.failed.hidden = true;
   } catch (err) {
     els.failed.replaceChildren(el('p', { class: 'warn-line' }, icon('alert'), el('span', { text: api.errorMessage(err, tr('Nie udało się wczytać kolejki.')) })));
     els.failed.hidden = false;
