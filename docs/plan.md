@@ -69,7 +69,7 @@ Decyzje: `docs/decyzje.md` (2026-12-28, ostatnie wpisy). Każdy krok kończy si�
 
 | Krok | Co widać po kroku | Jak sprawdzić | Stan |
 |---|---|---|---|
-| 1. SponsorBlock | Nazwa „SponsorBlock”, kafelki z oficjalnymi nazwami i podpowiedzią | Mysz, fokus z klawiatury, przytrzymanie palcem nie przełącza kafelka, krótkie dotknięcie przełącza | do zrobienia |
+| 1. SponsorBlock | Nazwa „SponsorBlock”, kafelki z oficjalnymi nazwami i podpowiedzią | Mysz, fokus z klawiatury, przytrzymanie palcem nie przełącza kafelka, krótkie dotknięcie przełącza | zrobione |
 | 2. Trzy grupy w Ustawieniach | „Pobieranie”, „Dostęp do YouTube”, „Aktualizacje i narzędzia”; stan po prawej, krótka treść, reszta pod „i” | Każdy wiersz zwinięty i rozwinięty; ostrzeżenie przy cookies widoczne; wiersz yt-dlp otwiera się sam przy nowej wersji | do zrobienia |
 | 3. Jeden ekran „Pobieranie” | Trzy miejsca w nagłówku; link i podgląd obok pobieranych, błędów i historii | Stare adresy, wstecz, kilka podglądów, kanał, „Pobieraj bez klikania”, „Dobierz brakujące”, link do historii z Biblioteki, przerwa narzucona przez YouTube | do zrobienia |
 | 4. Przejście albumu i puste części | Po „Pobierz” album przechodzi do „Pobiera się”; puste części, okładka i liczba w nagłówku znikają | Sekwencja z prawdziwym albumem w folderze próbnym: od linku do gotowego, także z błędem i anulowaniem | do zrobienia |

@@ -25,10 +25,18 @@ const CUSTOM = '__custom';
 const TILES = '__tiles';
 const EXAMPLE_LABELS = ['Album', tr('Album dwupłytowy (płyta 2)'), tr('Album bez roku')];
 const COVER_LABELS = { coverartarchive: 'Cover Art Archive', itunes: 'iTunes', deezer: 'Deezer', youtube: 'YouTube' };
+// Names from the SponsorBlock interface, checked 2026-12-28: https://wiki.sponsor.ajay.app/w/Segment_Categories and
+// https://github.com/ajayyy/ExtensionTranslations (pl/messages.json).
 const SB_CATEGORIES = [
-  ['music_offtopic', tr('Fragmenty bez muzyki')], ['sponsor', 'Sponsor'], ['selfpromo', tr('Autopromocja')],
-  ['intro', tr('Wstęp')], ['outro', tr('Zakończenie')], ['interaction', tr('Prośby o subskrypcję')],
-  ['preview', tr('Zapowiedź')], ['filler', tr('Wypełniacz')], ['hook', tr('Zajawka i powitanie')],
+  ['music_offtopic', tr('Muzyka: Sekcja niemuzyczna'), tr('Części teledysku bez muzyki')],
+  ['sponsor', 'Sponsor', tr('Płatna reklama cudzego produktu')],
+  ['selfpromo', tr('Nieopłacona/Własna promocja'), tr('Własne produkty twórcy i niepłatne polecenia')],
+  ['intro', tr('Przerwa/Animowane intro'), tr('Stała czołówka albo przerwa bez treści')],
+  ['outro', tr('Ekran końcowy/Napisy'), tr('Napisy i plansze na końcu')],
+  ['interaction', tr('Przypomnienie o interakcji (Subskrybuj)'), tr('Prośby o polubienie albo subskrypcję')],
+  ['preview', tr('Zapowiedź/Podsumowanie'), tr('Urywki, które powtarzają się dalej albo w innym odcinku')],
+  ['filler', tr('Wypełniacze/Żarty'), tr('Dygresje i żarty')],
+  ['hook', tr('Zaczepka/Powitanie'), tr('Zajawka filmu, powitania i pożegnania')],
 ];
 const TOOL_LABELS = { ffmpeg: 'ffmpeg', deno: 'Deno', ytmusicapi: 'ytmusicapi' };
 
@@ -302,11 +310,57 @@ function habitsSection() {
 }
 
 // ---------------------------------------------------------------- rarely needed
+// A short description of a chip: on hover, keyboard focus or a long press, which does not click the chip.
+// The nearest positioned ancestor of the chip has to be its row.
+let hideTip = () => {}; // one tip at a time
+function tip(chip, text, id) {
+  const bubble = el('span', { class: 's-tip info-text small', text, attrs: { id, role: 'tooltip' } });
+  bubble.hidden = true;
+  chip.setAttribute('aria-describedby', id);
+  let timer = null;
+  let held = false; // the click that ends a long press is still to come
+  const hide = () => {
+    clearTimeout(timer);
+    bubble.hidden = true;
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('pointerdown', hide, true);
+  };
+  const onKey = (e) => { if (e.key === 'Escape') hide(); };
+  const show = () => {
+    hideTip();
+    hideTip = hide;
+    bubble.hidden = false;
+    const room = chip.offsetParent.clientWidth - bubble.offsetWidth;
+    bubble.style.left = `${Math.max(0, Math.min(chip.offsetLeft, room))}px`;
+    bubble.style.top = `${chip.offsetTop - bubble.offsetHeight}px`; // above, clear of the finger
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', hide, true);
+  };
+  const later = (ms, fn) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+  chip.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') later(300, show); });
+  chip.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); else clearTimeout(timer); });
+  chip.addEventListener('pointerdown', (e) => {
+    held = false;
+    if (e.pointerType !== 'mouse') later(500, () => { held = true; show(); });
+  });
+  chip.addEventListener('pointerup', () => clearTimeout(timer));
+  chip.addEventListener('pointercancel', () => clearTimeout(timer)); // the page scrolls
+  chip.addEventListener('contextmenu', (e) => { if (e.pointerType !== 'mouse') e.preventDefault(); });
+  chip.addEventListener('click', (e) => {
+    if (held && e.detail) e.stopImmediatePropagation(); // detail 0: the keyboard
+    held = false;
+  });
+  chip.addEventListener('focus', () => { if (chip.matches(':focus-visible')) show(); });
+  chip.addEventListener('blur', hide);
+  return bubble;
+}
+
 function sponsorFold() {
   const on = new Set(state.settings.sponsorblock_categories || []); // ahead of the saved list during quick clicks
   const flip = (id) => { if (!on.delete(id)) on.add(id); };
-  const chips = SB_CATEGORIES.map(([id, label]) => {
+  const chips = SB_CATEGORIES.map(([id, label, about]) => {
     const chip = el('button', { class: 's-chip', attrs: { type: 'button', role: 'checkbox' } }, icon('check'), el('span', { text: label }));
+    const bubble = tip(chip, about, `s-tip-${id}`); // before the click below, which it may stop
     chip.addEventListener('click', async () => {
       flip(id);
       draw();
@@ -314,11 +368,11 @@ function sponsorFold() {
       flip(id);
       draw();
     });
-    return [id, chip];
+    return [id, chip, bubble];
   });
-  const f = fold(tr('Wycinanie gadania, SponsorBlock'),
+  const f = fold('SponsorBlock',
     small(tr('Wycinane fragmenty filmów. Nie dotyczy oficjalnego audio z YouTube Music.')),
-    el('div', { class: 's-chips' }, chips.map(([, chip]) => chip)));
+    el('div', { class: 's-chips' }, chips.flatMap(([, chip, bubble]) => [chip, bubble])));
   function draw() {
     for (const [id, chip] of chips) chip.setAttribute('aria-checked', String(on.has(id)));
     const n = SB_CATEGORIES.filter(([id]) => on.has(id)).length;

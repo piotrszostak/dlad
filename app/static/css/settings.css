@@ -42,8 +42,8 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; }
 .s-rare-title { padding-block: var(--gap-14) var(--gap-10); font-size: 1.05rem; font-weight: 500; font-stretch: 100%; letter-spacing: 0; }
 .s-fold { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-12); padding-block-end: var(--gap-10); min-width: 0; }
 .s-fold > * { max-width: 100%; }
-.s-chips { display: flex; flex-wrap: wrap; gap: var(--gap-8); }
-.s-chip { display: inline-flex; align-items: center; gap: var(--gap-6); min-height: 44px; padding: 0 var(--gap-12); border: 1.5px solid var(--fg-3); border-radius: var(--radius-s); background: transparent; cursor: pointer; }
+.s-chips { position: relative; display: flex; flex-wrap: wrap; gap: var(--gap-8); }
+.s-chip { display: inline-flex; align-items: center; gap: var(--gap-6); min-height: 44px; padding: 0 var(--gap-12); border: 1.5px solid var(--fg-3); border-radius: var(--radius-s); background: transparent; text-align: start; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
 .s-chip .icon { display: none; }
 .s-chip[aria-checked="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
 .s-chip[aria-checked="true"] .icon { display: block; }
@@ -51,6 +51,8 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; }
   .s-chip:hover { background: var(--bg-3); }
   .s-chip[aria-checked="true"]:hover { background: var(--accent-hover); }
 }
+/* Taken out of the row and see-through for the pointer, so it blocks no neighbour. */
+.s-tip { position: absolute; z-index: 1; width: max-content; max-width: min(42ch, 100%); margin: 0; translate: 0 calc(-1 * var(--gap-6)); box-shadow: var(--shadow); pointer-events: none; }
 .s-pace { display: flex; flex-wrap: wrap; gap: var(--gap-12) var(--gap-36); }
 .s-field { display: flex; flex-direction: column; gap: var(--gap-4); }
 .s-rows { list-style: none; align-self: stretch; margin: 0; padding: 0; }
