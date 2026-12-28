@@ -136,5 +136,7 @@
  "włączone": "on",
  "włączone, ale nie działa": "on, but not working",
  "{n} GB wolne": "{n} GB free",
- "{n} z {total} kategorii": "{n} of {total} categories"
+ "{n} z {total} kategorii": "{n} of {total} categories",
+ "Zmień": "Change",
+ "Folder zmienisz, gdy skończą się pobierania i opróżni się kolejka.": "You can change the folder once the downloads end and the queue is empty."
 }

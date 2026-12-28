@@ -466,15 +466,20 @@ async def test_new_preview_uses_default_format_from_settings(world: World, app_e
     assert not paths[1].collision
 
 
+def _in_library(rel: str) -> str:
+    """Albums outside the music folders are hidden, so they are no duplicates."""
+    return str(config.get_config().library / rel)
+
+
 async def test_duplicate_issue(world: World) -> None:
     db.execute(
         "INSERT INTO library_albums (folder_path, layout, album_artist, album, origin, formats) "
         "VALUES (?, 'album', ?, ?, 'scan', '[\"mp3\"]')",
-        ("/lib/Radiohead/OK Computer", "RADIOHEAD", "ok computer"),
+        (_in_library("Radiohead/OK Computer"), "RADIOHEAD", "ok computer"),
     )
     p = await settled()
     found = issue(p, "duplicate")
-    assert found is not None and "/lib/Radiohead/OK Computer" in found.message
+    assert found is not None and _in_library("Radiohead/OK Computer") in found.message
     assert [a.id for a in found.actions] == ["download", "cancel"]
     p = await pv.patch_preview(p.id, {"issue": {"id": "duplicate", "action": "cancel"}})
     assert p.auto_ready is False
@@ -528,7 +533,7 @@ async def test_fetch_missing_preview_has_no_duplicate_issue(world: World) -> Non
     db.execute(
         "INSERT INTO library_albums (folder_path, layout, album_artist, album, origin, formats) "
         "VALUES (?, 'album', ?, ?, 'scan', '[\"mp3\"]')",
-        ("/lib/Radiohead/OK Computer", "Radiohead", "OK Computer"),
+        (_in_library("Radiohead/OK Computer"), "Radiohead", "OK Computer"),
     )
     assert issue(await settled(), "duplicate") is not None  # a plain paste still warns
     pid = await pv.create_preview(ALBUM_URL, allow_duplicate=True)
@@ -664,7 +669,8 @@ async def test_duplicate_ignores_article_and_punctuation(world: World) -> None:
     # Same rule as the library (library.find_duplicate): "The X" == "X", punctuation ignored.
     db.execute(
         "INSERT INTO library_albums (folder_path, layout, album_artist, album, origin) "
-        "VALUES ('/lib/y', 'album', 'The Radiohead', 'OK Computer.', 'scan')"
+        "VALUES (?, 'album', 'The Radiohead', 'OK Computer.', 'scan')",
+        (_in_library("y"),),
     )
     p = await settled()
     assert issue(p, "duplicate") is not None
@@ -673,8 +679,8 @@ async def test_duplicate_ignores_article_and_punctuation(world: World) -> None:
 async def test_duplicate_by_musicbrainz_id(world: World) -> None:
     db.execute(
         "INSERT INTO library_albums (folder_path, layout, album_artist, album, mb_release_id, "
-        "origin) VALUES ('/lib/x', 'album', 'Kto inny', 'Inny tytuł', ?, 'dlad')",
-        (MBID,),
+        "origin) VALUES (?, 'album', 'Kto inny', 'Inny tytuł', ?, 'dlad')",
+        (_in_library("x"), MBID),
     )
     p = await settled()
     assert issue(p, "duplicate") is not None

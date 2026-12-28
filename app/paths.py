@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from app import config
 from app.i18n import tr
@@ -56,6 +57,20 @@ def allowed_roots() -> list[Path]:
         if resolved not in roots:
             roots.append(resolved)
     return roots
+
+
+def in_roots_sql(column: str) -> tuple[str, tuple[Any, ...]]:
+    """SQL condition with its parameters: the path in `column` lies in an allowed music folder.
+
+    Rows of a folder that is no longer used stay in the database, but nothing shows them.
+    """
+    parts: list[str] = []
+    params: list[Any] = []
+    for root in allowed_roots():
+        prefix = f"{str(root).rstrip('/')}/"
+        parts.append(f"{column} = ? OR substr({column}, 1, ?) = ?")
+        params += [str(root), len(prefix), prefix]
+    return f"({' OR '.join(parts)})", tuple(params)
 
 
 def _data_dir() -> Path:

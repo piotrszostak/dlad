@@ -32,6 +32,7 @@
 code, .mono { font-family: ui-monospace, "Cascadia Mono", monospace; }
 .s-folders { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gap-12); overflow-wrap: anywhere; }
 .s-folders li { display: flex; flex-direction: column; font-size: 1.05rem; }
+.s-folder-change { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-8) var(--gap-14); padding-block-start: var(--gap-8); }
 .s-cmd { display: flex; align-items: center; gap: var(--gap-8); width: 100%; padding: var(--gap-4) var(--gap-4) var(--gap-4) var(--gap-14); background: var(--bg-3); }
 .s-cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .s-cmd .btn:hover { background: var(--bg-4); }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import io
 import os
 import shutil
@@ -595,6 +596,50 @@ async def test_archive_entry_without_file_downloads_again(
     assert [t["state"] for t in job["tracks"]] == ["skipped", "done"]
     assert gone.is_file()
     assert "zniknął" in manager.job_log(job_id)
+
+
+async def test_track_kept_outside_the_library_downloads_again(
+    manager: jobs.JobManager, fake_pool: FakePool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The user chose another music folder: files left in the old one are not in the Library.
+    p = await make_preview(2)
+    first = await manager.submit(make_spec(p))
+    await wait_job(manager, first)
+    assert manager.get_job(first)["album_id"] is not None
+    new = tmp_path / "new folder"
+    new.mkdir()
+    monkeypatch.setattr(
+        config, "_current", dataclasses.replace(config.get_config(), library=new, folders=())
+    )
+    fake_pool.calls.clear()
+    second = await manager.submit(make_spec(p))
+    job = await wait_job(manager, second)
+    assert sorted(fake_pool.calls) == [vid(1), vid(2)]
+    assert [t["state"] for t in job["tracks"]] == ["done", "done"]
+    assert (new / "Artist A" / "Album X" / "01 - Song 1.opus").is_file()
+    assert "zniknął" not in manager.job_log(second)
+    assert manager.get_job(first)["album_id"] is None  # its album is hidden
+    assert job["album_id"] is not None
+
+
+async def test_retry_after_a_folder_change_uses_the_new_folder(
+    manager: jobs.JobManager, fake_pool: FakePool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    p = await make_preview(2)
+    fake_pool.fail[vid(2)] = "unavailable"
+    job_id = await manager.submit(make_spec(p))
+    await wait_job(manager, job_id)
+    new = tmp_path / "new folder"
+    new.mkdir()
+    monkeypatch.setattr(
+        config, "_current", dataclasses.replace(config.get_config(), library=new, folders=())
+    )
+    fake_pool.fail.clear()
+    await manager.retry(job_id)
+    job = await wait_job(manager, job_id)
+    assert job["state"] == "done"
+    assert job["target_root"] == str(new)
+    assert (new / "Artist A" / "Album X" / "02 - Song 2.opus").is_file()
 
 
 async def test_collision_with_existing_file_skips(

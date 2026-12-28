@@ -24,5 +24,6 @@
  "Zapisuj tutaj": "Save here",
  "Nie udało się zapisać folderu.": "Could not save the folder.",
  "Muzyka będzie zapisywana w wybranym folderze.": "Music will be saved in the chosen folder.",
- "Później": "Later"
+ "Później": "Later",
+ "Pliki z obecnego folderu zostaną na dysku, a jego albumy wrócą do Biblioteki, gdy znów go wybierzesz.": "The files in the current folder stay on the disk, and its albums return to the Library when you choose it again."
 }

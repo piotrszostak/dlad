@@ -13,7 +13,7 @@ export function onChange(fn) {
   listeners.add(fn);
 }
 
-// Resolves to the saved folder, or null after "Później" (or closing the window).
+// Resolves to the saved folder, or null after "Później" / "Anuluj" (or closing the window).
 export async function askFolder(state = null) {
   opened ||= (state ? Promise.resolve(state) : api.get('/music-folder')).then(openWindow).finally(() => { opened = null; });
   return opened;
@@ -54,10 +54,11 @@ function openWindow(state) {
     title: tr('Gdzie zapisywać muzykę?'),
     content: el('div', { class: 'mf-body' },
       el('p', { text: tr('Tu trafią pobrane albumy. Muzyka, która już jest w tym folderze, pokaże się w Bibliotece.') }),
+      state.chosen ? el('p', { text: tr('Pliki z obecnego folderu zostaną na dysku, a jego albumy wrócą do Biblioteki, gdy znów go wybierzesz.') }) : null,
       el('label', { class: 'mf-field' }, el('span', { class: 'small muted', text: tr('Folder na muzykę') }), input),
       error,
       el('p', { class: 'small muted', text: tr('Jeśli folderu nie ma, aplikacja go utworzy.') }),
-      el('div', { class: 'mf-actions' }, button(tr('Później'), () => m.close(), { kind: 'ghost mf-big' }), go)),
+      el('div', { class: 'mf-actions' }, button(state.chosen ? tr('Anuluj') : tr('Później'), () => m.close(), { kind: 'ghost mf-big' }), go)),
   });
   return new Promise((resolve) => { m.el.addEventListener('close', () => resolve(saved)); });
 }

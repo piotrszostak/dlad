@@ -21,6 +21,7 @@ import asyncio
 import base64
 import contextlib
 import dataclasses
+import functools
 import logging
 import os
 import re
@@ -29,7 +30,7 @@ import subprocess
 import threading
 import time
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -114,8 +115,36 @@ def _sorted_formats(formats: Iterable[str]) -> list[str]:
     return [f for f in FORMAT_ORDER if f in found] + sorted(found - set(FORMAT_ORDER))
 
 
+_files_changing = 0
+
+
+@contextlib.contextmanager
+def changing_files() -> Iterator[None]:
+    """Around moving or tagging album files: the music folder cannot change meanwhile."""
+    global _files_changing
+    _files_changing += 1
+    try:
+        yield
+    finally:
+        _files_changing -= 1
+
+
+def files_changing() -> bool:
+    return _files_changing > 0
+
+
+def _changes_files[**P, T](fn: Callable[P, Awaitable[T]]) -> Callable[P, Awaitable[T]]:
+    @functools.wraps(fn)
+    async def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
+        with changing_files():
+            return await fn(*args, **kwargs)
+
+    return wrapper
+
+
 def _album_row(album_id: int) -> Any:
-    row = db.query_one("SELECT * FROM library_albums WHERE id = ?", (album_id,))
+    here, params = paths.in_roots_sql("folder_path")
+    row = db.query_one(f"SELECT * FROM library_albums WHERE id = ? AND {here}", (album_id, *params))
     if row is None:
         raise LibraryError("not_found", tr("Nie ma takiego albumu w Bibliotece."), 404)
     return row
@@ -164,7 +193,8 @@ async def scan(*, full: bool = False) -> dict:
     hidden folders are skipped. Returns the stats row (as in scan_status()).
     """
     global _scan_progress
-    _scan_stop.clear()
+    if not scan_running():  # start_scan() cleared it, and a stop may have come since
+        _scan_stop.clear()
     db.execute(
         "INSERT INTO library_scan (id, state, full, started_at) VALUES (1, 'running', ?, ?) "
         "ON CONFLICT(id) DO UPDATE SET state = 'running', full = excluded.full, "
@@ -189,6 +219,7 @@ def start_scan(*, full: bool = False) -> dict:
     """Start a scan in the background (no-op when one is running). Returns the status."""
     global _scan_task
     if _scan_task is None or _scan_task.done():
+        _scan_stop.clear()
         _scan_task = asyncio.get_running_loop().create_task(_scan_quiet(full))
     return scan_status() or {"state": "running", "full": full}
 
@@ -428,8 +459,11 @@ def folder_suggestions(q: str, limit: int = 20) -> list[dict]:
         return []
     folders: list[str] = []
     artists: dict[str, str] = {}
+    here, params = paths.in_roots_sql("folder_path")
     for row in db.query(
-        "SELECT folder_path, layout FROM library_albums ORDER BY downloaded_at DESC, id DESC"
+        f"SELECT folder_path, layout FROM library_albums WHERE {here} "
+        "ORDER BY downloaded_at DESC, id DESC",
+        params,
     ):
         rel = _rel_folder(row["folder_path"])
         folders.append(rel)
@@ -477,9 +511,11 @@ def find_duplicate(album_artist: str, album: str, mb_release_id: str | None) -> 
     """
     artist_key = _norm_artist(album_artist)
     album_key = _norm(album)
+    here, params = paths.in_roots_sql("folder_path")
     rows = db.query(
         "SELECT id, folder_path, album_artist, album, mb_release_id, formats, origin "
-        "FROM library_albums WHERE layout = 'album' ORDER BY id"
+        f"FROM library_albums WHERE layout = 'album' AND {here} ORDER BY id",
+        params,
     )
 
     if mb_release_id:
@@ -498,11 +534,12 @@ def find_chapter_album(video_id: str | None) -> dict | None:
     """Album cut from this one video (a track per chapter); result as in find_duplicate."""
     if not video_id:
         return None
+    here, params = paths.in_roots_sql("folder_path")
     rows = db.query(
         "SELECT id, folder_path, album_artist, album, formats, origin FROM library_albums "
         "WHERE layout = 'album' AND id IN (SELECT album_id FROM library_tracks "
-        "WHERE video_id = ? AND chapter_index >= 0) ORDER BY id LIMIT 1",
-        (video_id,),
+        f"WHERE video_id = ? AND chapter_index >= 0) AND {here} ORDER BY id LIMIT 1",
+        (video_id, *params),
     )
     return _duplicate_info(rows[0]) if rows else None
 
@@ -568,8 +605,9 @@ async def list_albums(
     """{"items": [...], "next_cursor": str|None, "total": albums matching `q` and `review`,
     "review_count": int, "scan": scan_status()} newest first."""
     limit = max(1, min(int(limit), MAX_PAGE_SIZE))
-    where = ["1 = 1"]
-    params: list[Any] = []
+    here, here_params = paths.in_roots_sql("folder_path")
+    where = [here]
+    params: list[Any] = [*here_params]
     if q.strip():
         like = f"%{_escape_like(q.strip())}%"
         where.append(
@@ -605,7 +643,10 @@ async def list_albums(
         "scan": scan_status(),
         "review_count": int(
             (
-                db.query_one("SELECT COUNT(*) AS n FROM library_albums WHERE needs_review = 1")
+                db.query_one(
+                    f"SELECT COUNT(*) AS n FROM library_albums WHERE needs_review = 1 AND {here}",
+                    here_params,
+                )
                 or {"n": 0}
             )["n"]
         ),
@@ -778,6 +819,7 @@ def _apply_cover_sync(row: Any, tracks: list[Any], jpeg: bytes) -> tuple[str | N
     return cover_path, errors
 
 
+@_changes_files
 async def set_cover(album_id: int, cover_id: str) -> dict:
     """Use a registered cover: cover.jpg (ALBUM only) + embedded in every track."""
     row = _album_row(album_id)
@@ -914,6 +956,7 @@ def _move_sync(row: Any, target_root: Path, rel: str) -> Path:
     return dst
 
 
+@_changes_files
 async def move_album(album_id: int, folder: str, target_root: str | None = None) -> dict:
     """Move every audio file (all formats) and cover.jpg to `folder` (relative to the root)."""
     row = _album_row(album_id)
@@ -1316,6 +1359,7 @@ def _apply_sync(plan: dict) -> dict:
     return {"errors": errors, "renamed": len(moved)}
 
 
+@_changes_files
 async def refresh_apply(album_id: int) -> dict:
     """Write the MusicBrainz data into tags and file names (no new download)."""
     plan = await _plan_refresh(album_id)

@@ -4,6 +4,7 @@
 import * as api from './api.js';
 import * as ui from './ui.js';
 import * as autodownload from './autodownload.js';
+import { askFolder, onChange as onFolderChange } from './musicfolder.js';
 import { DEFAULT_TILES, joinTiles, parseTiles, tileEditor } from './template-tiles.js';
 import { tr, locale } from './i18n.js';
 
@@ -31,7 +32,7 @@ const SB_CATEGORIES = [
 ];
 const TOOL_LABELS = { ffmpeg: 'ffmpeg', deno: 'Deno', ytmusicapi: 'ytmusicapi' };
 
-const state = { settings: null, status: null };
+const state = { settings: null, status: null, folder: null };
 let root;
 let offAutoChange = () => {};
 
@@ -211,6 +212,40 @@ function freeSpace(bytes) {
   return tr('{n} GB wolne', { n: gb.toLocaleString(locale, { maximumFractionDigits: gb < 10 ? 1 : 0 }) });
 }
 
+// "Zmień" under the library: off while something is downloaded or waits in the queue.
+let setFolderBusy = () => {}; // applies the state of the queue to the shown button
+function changeFolder() {
+  const change = button(tr('Zmień'), async () => {
+    change.disabled = true;
+    const current = await api.get('/music-folder').catch((err) => {
+      ui.toast(api.errorMessage(err, tr('Nie udało się sprawdzić folderów.')), { kind: 'error' });
+      return null;
+    });
+    setFolderBusy(current ? current.busy : false);
+    if (current && !current.busy) askFolder(current);
+  }, { kind: 'outline s-big s-change' });
+  const why = small(tr('Folder zmienisz, gdy skończą się pobierania i opróżni się kolejka.'));
+  why.id = 's-change-why';
+  change.setAttribute('aria-describedby', why.id);
+  setFolderBusy = (busy) => {
+    change.disabled = busy;
+    why.hidden = !busy;
+  };
+  setFolderBusy(state.folder.busy);
+  return el('div', { class: 's-folder-change' }, change, why);
+}
+
+let foldersEl = null;
+async function refreshFolders() {
+  if (!foldersEl || !foldersEl.isConnected) return; // the screen reads it all when it opens
+  const [status, folder] = await Promise.all([api.get('/system/status').catch(() => null), api.get('/music-folder').catch(() => null)]);
+  Object.assign(state, { status, folder });
+  const old = foldersEl;
+  const focused = old.contains(document.activeElement) || document.activeElement === document.body;
+  old.replaceWith(foldersSection());
+  if (focused) foldersEl.querySelector('.s-change')?.focus();
+}
+
 function foldersSection() {
   const folders = state.status ? state.status.folders || [] : [];
   const list = el('ul', { class: 's-folders' }, folders.map((f) => {
@@ -220,12 +255,14 @@ function foldersSection() {
     return el('li', {},
       el('span', {}, el('strong', { text: name }), facts.length ? `, ${facts.join(', ')}` : null),
       el('span', { class: 'muted', text: f.path }),
-      ok ? null : warnLine(f.exists ? tr('Aplikacja nie może zapisywać w tym folderze.') : tr('Tego folderu nie ma na dysku.')));
+      ok ? null : warnLine(f.exists ? tr('Aplikacja nie może zapisywać w tym folderze.') : tr('Tego folderu nie ma na dysku.')),
+      f.role === 'library' && state.folder && state.folder.can_change ? changeFolder() : null);
   }));
-  return section(tr('Foldery'), null,
+  foldersEl = section(tr('Foldery'), null,
     state.status ? list : warnLine(tr('Nie udało się sprawdzić folderów.')),
     small(tr('Nowy folder dodasz w terminalu. Aplikacja uruchomi się wtedy ponownie.')),
     copyCommand(tr('dlad folder add <ścieżka>')));
+  return foldersEl;
 }
 
 function formatSection() {
@@ -450,9 +487,9 @@ function toolsFold() {
 async function load() {
   root.replaceChildren(el('h1', { text: tr('Ustawienia') }), el('p', { class: 'muted', text: tr('Wczytywanie…') }));
   try {
-    const [settings, status] = await Promise.all([
-      api.get('/settings'), api.get('/system/status').catch(() => null)]);
-    Object.assign(state, { settings, status });
+    const [settings, status, folder] = await Promise.all([
+      api.get('/settings'), api.get('/system/status').catch(() => null), api.get('/music-folder').catch(() => null)]);
+    Object.assign(state, { settings, status, folder });
   } catch (err) {
     root.replaceChildren(el('h1', { text: tr('Ustawienia') }),
       warnLine(api.errorMessage(err, tr('Nie udało się wczytać ustawień.'))),
@@ -475,5 +512,10 @@ function render(container) {
   root = container;
   load();
 }
+
+onFolderChange(refreshFolders);
+api.subscribe('queue', (type, data) => {
+  if (type === 'queue.changed' && data) setFolderBusy(Boolean(data.active || data.queued));
+});
 
 ui.registerScreen('settings', { render });

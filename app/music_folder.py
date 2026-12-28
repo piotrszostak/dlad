@@ -13,7 +13,7 @@ import os
 import re
 from pathlib import Path
 
-from app import config, jobs, preview
+from app import config, jobs, library, playlists, preview
 from app.i18n import tr
 
 log = logging.getLogger(__name__)
@@ -98,10 +98,54 @@ def _prepare(text: str) -> Path:
     return path
 
 
+def _refuse_busy() -> None:
+    if busy():
+        raise FolderError(
+            "busy",
+            tr("Folder zmienisz, gdy skończą się pobierania i opróżni się kolejka."),
+            409,
+        )
+    if library.files_changing():
+        raise FolderError(
+            "busy",
+            tr("Aplikacja zmienia teraz pliki albumu w Bibliotece. Spróbuj za chwilę."),
+            409,
+        )
+
+
 async def choose(text: str) -> dict:
-    """Use this folder from now on. Returns state(); raises FolderError."""
+    """Use this folder from now on. Returns state(); raises FolderError.
+
+    The files stay where they are. Albums outside the new folder leave the Library, but not
+    the database, so they come back with their folder.
+    """
     _require_native()
+    cfg = config.get_config()
+    wanted = await asyncio.to_thread(_parse, text)
+    same = cfg.library_chosen and wanted == await asyncio.to_thread(cfg.library.resolve)
+    if not same:
+        _refuse_busy()
     folder = await asyncio.to_thread(_prepare, text)
+    if same:
+        return state()
+    interrupted = library.scan_status() if library.scan_running() else None
+    full = bool(interrupted and interrupted["full"])
+    async with playlists.LOCK:  # no renaming of the playlists folder meanwhile
+        while library.scan_running():
+            await library.stop_scan()
+        # No `await` from here to the end: nothing can start between the check and the change.
+        try:
+            _refuse_busy()
+            _switch(folder)
+        except FolderError:
+            if interrupted:
+                library.start_scan(full=full)
+            raise
+        library.start_scan(full=full)
+    return state()
+
+
+def _switch(folder: Path) -> None:
     old = str(config.get_config().library)
     try:
         config.save_library(folder)
@@ -117,4 +161,3 @@ async def choose(text: str) -> dict:
         ) from exc
     log.info("Music folder: %s", folder)
     preview.library_changed(old)
-    return state()
