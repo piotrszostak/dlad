@@ -95,6 +95,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - `preview_start` odmawia portu, który ma wpis z innej rozmowy, nawet gdy proces już nie żyje: daj wpisowi nową nazwę i port.
 - Równoległe gałęzie dopisujące na końcu `docs/decyzje.md` kolidują przy scalaniu: zostaw oba wpisy.
 - Serwer z atrapą źródła (skrypt podmieniający np. `deezer.find_best` i wołający `uvicorn.run`): kod w `if __name__ == "__main__":`, bo pula procesów startuje przez spawn i bez tego proces pomocniczy pada (`build_paths failed: helper crashed`).
+- Worktree podagenta startuje od `origin/main`, więc nie ma niewysłanych commitów: w zleceniu każ mu najpierw zrobić `git merge --ff-only <commit>`. `preview_start` czyta `.claude/launch.json` tylko z głównej kopii, także w sesji w worktree.
 - Bramka uruchamia `.venv/bin/…` ścieżką względną, a worktree nie ma `.venv`: na czas commitu dowiązanie `.venv` do głównej kopii, po commicie usuń.
 - `tests/test_paths.py::test_free_space` porównuje wolne miejsce dwa razy z rzędu: gdy podagenci równolegle zapisują na dysk, bramka potrafi paść na nim przypadkiem; ponów commit, zanim zaczniesz szukać błędu.
 - Zanik sieci w teście: serwer z `HTTPS_PROXY` na własne małe proxy, które wyłączasz w trakcie. Działa na yt-dlp i ytmusicapi; `app/fetch.py` pomija proxy (`trust_env=False`).
