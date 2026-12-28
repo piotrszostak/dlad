@@ -16,7 +16,6 @@
  "Do sprawdzenia: {reasons}": "Needs review: {reasons}",
  "tak": "yes",
  "Bez tytułu": "Untitled",
- "Nic się nie pobiera.": "Nothing is downloading.",
  "Ponowiono nieudane.": "Retrying the failed ones.",
  "Gotowe": "Done",
  "Wyczyść gotowe": "Clear done",
@@ -24,7 +23,6 @@
  "Gotowe i błędy": "Done and errors",
  "Ponowiono pobieranie.": "Download restarted.",
  "Pobierz ponownie nieudane utwory": "Download the failed tracks again",
- "Historia pobrań jest pusta.": "The download history is empty.",
  "czeka w kolejce": "waiting in the queue",
  "wyrównuję głośność": "levelling the volume",
  "przenoszę do biblioteki": "moving to the library",
@@ -47,5 +45,6 @@
  "Ponów nieudane": "Retry failed",
  "Przeniesiono do historii pobrań.": "Moved to the download history.",
  "Szukaj w historii": "Search the history",
- "Następne w kolejce": "Next in the queue"
+ "Następne w kolejce": "Next in the queue",
+ "Pobiera się": "Downloading now"
 }

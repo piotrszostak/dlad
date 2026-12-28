@@ -7,14 +7,14 @@ import { tr } from './i18n.js';
 
 export const MODULES = ['download', 'queue', 'settings', 'library', 'covers', 'channel', 'update', 'musicfolder'];
 
-// The four places in the header (docs/decyzje.md 2026-12-27). On phones the brand stands for the library.
+// The three places in the header (docs/decyzje.md 2026-12-28). On phones the brand stands for the library.
 const HOME = 'library';
 const NAV = [
   { id: 'library', label: tr('Biblioteka'), icon: 'library' },
-  { id: 'queue', label: tr('Kolejka'), icon: 'queue' },
+  { id: 'download', label: tr('Pobieranie'), icon: 'download' },
   { id: 'settings', label: tr('Ustawienia'), icon: 'settings' },
-  { id: 'download', label: tr('Wklej link'), icon: 'plus' },
 ];
+const ALIASES = { queue: 'download' }; // addresses from before the two screens became one
 
 export const loaded = {};
 
@@ -30,10 +30,10 @@ const queueCover = ui.risingCover();
 let queueJob = null; // its job dict
 
 function navLink(item) {
-  const link = ui.el('a', { class: `nav-link ${item.id === 'download' ? 'paste' : item.id}`, attrs: { href: `#/${item.id}` } });
+  const link = ui.el('a', { class: `nav-link ${item.id}`, attrs: { href: `#/${item.id}` } });
   const label = ui.el('span', { class: 'nav-label', text: item.label });
-  if (item.id === 'queue') {
-    queueCount = ui.el('span', { class: 'nav-count', text: '0' });
+  if (item.id === 'download') {
+    queueCount = ui.el('span', { class: 'nav-count' });
     queueTile = ui.el('span', { class: 'nav-tile' }, ui.icon('download'));
     link.append(label, queueTile, queueCount);
   } else if (item.id === 'library') {
@@ -58,7 +58,8 @@ function buildHeader() {
 }
 
 function currentId() {
-  const id = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0]; // "?" too: #/download?preview=<id>
+  const name = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0]; // "?" too: #/download?preview=<id>
+  const id = ALIASES[name] || name;
   return NAV.some((n) => n.id === id) ? id : HOME;
 }
 
@@ -100,11 +101,16 @@ function route() {
   if (def && def.onShow) def.onShow(node);
 }
 
+// The cover and the number are there only while something is downloaded or waits.
 function setQueueCount(status) {
   if (!status) return;
   const n = (Number(status.active) || 0) + (Number(status.queued) || 0);
   queueCount.textContent = n > 99 ? '99+' : String(n);
-  navLinks.get('queue').setAttribute('aria-label', tr('Kolejka, w toku: {n}', { n }));
+  queueCount.hidden = !n;
+  queueTile.hidden = !n;
+  const link = navLinks.get('download');
+  if (n) link.setAttribute('aria-label', tr('Pobieranie, w toku: {n}', { n }));
+  else link.removeAttribute('aria-label');
 }
 
 function showQueueJob(job) {

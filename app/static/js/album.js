@@ -548,7 +548,7 @@ async function completeness(ctx, from) {
   ctx.showPanel(ctx.mbButtons[1], tr('Masz {present} z {total} utworów', { present, total }),
     el('p', {}, el('strong', { text: `${tr('Brakuje')}: ` }), names),
     canFetch && album.source_url ? fetchButton(ctx)
-      : el('p', { class: 'muted small', text: tr('Nie wiadomo, skąd pobrano ten album: dodaj go przez „Wklej link” na górze ekranu.') }));
+      : el('p', { class: 'muted small', text: tr('Nie wiadomo, skąd pobrano ten album: dodaj go na ekranie „Pobieranie”.') }));
 }
 
 // The server builds the preview with only the missing tracks selected; the download screen

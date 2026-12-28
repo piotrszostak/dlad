@@ -73,7 +73,7 @@ function jobLead() {
   const count = el('strong');
   const now = el('span');
   const line = el('span', { class: 'lib-line muted' });
-  const node = el('a', { class: 'lib-lead', attrs: { href: '#/queue' } }, cover.el, el('span', { class: 'lib-caption' }, name, artist, line));
+  const node = el('a', { class: 'lib-lead', attrs: { href: '#/download' } }, cover.el, el('span', { class: 'lib-caption' }, name, artist, line));
   return {
     el: node,
     update(job) {
@@ -116,7 +116,7 @@ function emptyText() {
   if (state.q) return tr('Nic nie pasuje do wyszukiwania.');
   if (state.review) return tr('Nic nie czeka na sprawdzenie.');
   if (state.scanning) return tr('Czytam foldery, albumy zaraz się pojawią.');
-  return tr('Biblioteka jest pusta. Zacznij od „Wklej link” na górze ekranu, a pobrane albumy pojawią się tutaj.');
+  return tr('Biblioteka jest pusta. Wklej link na ekranie „Pobieranie”, a pobrane albumy pojawią się tutaj.');
 }
 
 let list = null; // the shown lazyList; {ready} once its first page is in
@@ -273,7 +273,7 @@ function render(root) {
   els.wall = el('div', { class: 'lib-wall' },
     el('div', { class: 'lib-bar' }, els.title, el('label', { class: 'lib-search-box' }, icon('search'), search), els.review,
       el('div', { class: 'lib-tools' },
-        el('a', { class: 'btn link', attrs: { href: '#/queue?history' } }, icon('clock'), el('span', { text: tr('Historia pobrań') })), els.scanBtn)),
+        el('a', { class: 'btn link', attrs: { href: '#/download?history' } }, icon('clock'), el('span', { text: tr('Historia pobrań') })), els.scanBtn)),
     els.scan, els.lead, els.listBox);
   setScan(null);
   page = albumPage(updateTile);

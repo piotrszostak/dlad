@@ -1,10 +1,12 @@
-// Screen "Pobierz": links, incremental previews, "Do sprawdzenia", options, start (owner: T15).
+// Screen "Pobieranie": links, incremental previews, "Do sprawdzenia", options, start (owner: T15). The albums being
+// downloaded and the history next to them come from queue.js; a started album moves there from its preview.
 // Data: Preview = models.to_dict (app/preview.py), job = app/jobs.py, SSE envelope (api.js).
 import * as api from './api.js';
 import * as ui from './ui.js';
 import * as autodownload from './autodownload.js';
+import * as queue from './queue.js';
 import { askFolder, onChange as onFolderChange } from './musicfolder.js';
-import { libraryAlbumHash, openAlbumFolder, showInLibrary } from './albumlinks.js';
+import { openAlbumFolder, showInLibrary } from './albumlinks.js';
 import { tr, counted } from './i18n.js';
 
 const { el, icon, button } = ui;
@@ -20,11 +22,12 @@ const SOURCE_LABELS = {
   youtube: 'YouTube', user: tr('Ręcznie'), coverartarchive: 'Cover Art Archive',
 };
 const SLOW_MS = 5000; // after that the preview says which source it still waits for
-const WALL_COVERS = 15; // with the empty place: 4 rows of 4
 const COMPARE_FIELDS = [
   ['album', 'Album'], ['album_artist', tr('Wykonawca albumu')], ['release_year', tr('Rok')],
   ['total_tracks', tr('Utwory')], ['total_discs', tr('Płyty')],
 ];
+
+const finePointer = matchMedia('(pointer: fine)'); // touch: focus would open the keyboard
 
 const state = {
   entries: new Map(), // preview id -> entry
@@ -38,8 +41,7 @@ const state = {
 };
 let linksInput;
 let linkArea;
-let wallEl; // newest library covers next to the link box
-let pasteEl; // link box, shown when no preview is active
+let helpEl; // under the link box when no preview is active
 let stripEl; // thumbnails of the open previews
 let stageEl; // the active preview
 
@@ -101,6 +103,7 @@ function parseLinks(text) {
 async function submitLinks(textarea) {
   const links = parseLinks(textarea.value);
   textarea.value = '';
+  if (links.length && !finePointer.matches) textarea.blur(); // the keyboard would cover the preview
   let first = null; // of several links the first one opens, the rest wait in the strip
   for (const url of links) {
     let entry = [...state.entries.values()].find((e) => e.url === url);
@@ -111,7 +114,10 @@ async function submitLinks(textarea) {
         const res = await api.post('/preview', { url });
         entry = addEntry(res.id, url);
       } catch (err) {
-        if (api.errorCode(err) === 'is_channel') showChannel(url);
+        if (api.errorCode(err) === 'is_channel') {
+          if (!first) setActive(null, { push: true });
+          showChannel(url);
+        }
         else ui.toast(api.errorMessage(err, tr('Nie udało się otworzyć linku.')), { kind: 'error' });
         continue;
       }
@@ -132,7 +138,7 @@ function showChannel(url) {
 function addEntry(id, url, { manual = false } = {}) {
   const entry = {
     id, url, manual, preview: null, cover: createCover(), side: el('div', { class: 'dl-side' }), body: el('div', { class: 'dl-body' }),
-    opts: defaultOptions(), job: null, stopJob: null, submitting: false, lastIndex: null,
+    opts: defaultOptions(), submitting: false, lastIndex: null,
     reopened: new Set(), compareOpen: false,
     showFiles: false, rootsOpen: false, editing: false, nameOpen: null, pendingRender: false, slow: false, slowTimer: null,
   };
@@ -155,21 +161,23 @@ function addEntry(id, url, { manual = false } = {}) {
   return entry;
 }
 
-// After a reload the preview comes back by its address; without its job it would offer "Pobierz" again.
+// An old address of a preview that was started already: the album is in the list next to it.
 async function findJob(entry) {
   try {
     const { items } = await api.get('/jobs?limit=200');
     const job = (items || []).find((j) => j.preview_id === entry.id && j.state !== 'cancelled');
-    if (job && !entry.job) watchJob(entry, job);
+    if (!job || !state.entries.has(entry.id)) return;
+    removeEntry(entry);
+    ui.toast(tr('Ten album już się pobiera albo jest w historii pobrań.'));
   } catch (err) {
     console.warn('jobs of the preview', err);
   }
 }
 
-// Every preview has its own address (#/download?preview=<id>), so "Wklej link" and the browser's
-// "Back" lead to the link box and a reload opens the same preview.
+// Every preview has its own address (#/download?preview=<id>), so "Pobieranie" and the browser's
+// "Back" lead to the empty link box and a reload opens the same preview.
 const PREVIEW_ROUTE = /^#\/?download\?(?:.*&)?preview=([^&]+)/;
-const onScreen = () => /^#\/?download(\?|$)/.test(location.hash);
+const onScreen = () => /^#\/?(download|queue)(\?|$)/.test(location.hash);
 
 function openFromHash() {
   const m = location.hash.match(PREVIEW_ROUTE);
@@ -186,7 +194,6 @@ function removeEntry(entry) {
   const all = [...state.entries.values()];
   const at = all.indexOf(entry);
   if (at < 0) return;
-  if (entry.stopJob) entry.stopJob();
   clearTimeout(entry.slowTimer);
   state.entries.delete(entry.id);
   entry.card.remove();
@@ -203,16 +210,14 @@ function setActive(entry, { push = false, edit = false } = {}) {
     renderCard(entry);
   }
   for (const e of state.entries.values()) e.card.hidden = e !== entry;
-  pasteEl.hidden = !!entry;
+  helpEl.hidden = !!entry;
+  linkArea.hidden = !!entry;
   renderStrip();
   if (!onScreen()) return;
   const hash = entry ? `#/download?preview=${encodeURIComponent(entry.id)}${edit ? '&edit=1' : ''}` : '#/download';
   if (location.hash !== hash) history[push ? 'pushState' : 'replaceState'](null, '', hash);
   if (changed) window.scrollTo(0, 0);
-  if (!entry) {
-    loadWall();
-    linksInput.focus({ preventScroll: true });
-  }
+  if (!entry && finePointer.matches) linksInput.focus({ preventScroll: true });
 }
 
 // Thumbnails of the open previews; one preview alone needs none, except to get back to it.
@@ -254,7 +259,7 @@ function setPreview(entry, p) {
 
 function maybeAutoStart(entry) {
   const p = entry.preview;
-  if (!state.auto || entry.manual || entry.folderLater || entry.job || entry.submitting || !p) return;
+  if (!state.auto || entry.manual || entry.folderLater || entry.submitting || !p) return;
   if (p.auto_ready && openIssues(entry).length === 0) startJob(entry);
 }
 
@@ -275,18 +280,13 @@ function createCover() {
     node.setAttribute('aria-label', label);
     cover.show(c && c.thumb_url, c && c.full_url);
   }
-  function progress(job) {
-    node.classList.toggle('on', !!job);
-    cover.progress(!job ? null : job.state === 'done' ? 100 : (job.progress && job.progress.percent) || 0);
-  }
-  progress(null);
-  return { el: node, show, progress };
+  return { el: node, show };
 }
 
 function openCover(entry) {
   const cover = coverOf(entry.preview);
   if (!cover) return;
-  const change = entry.job || entry.editing || entry.preview.layout === 'playlist' ? [] : [{ label: tr('Zmień okładkę'), onClick: () => openEdit(entry) }];
+  const change = entry.editing || entry.preview.layout === 'playlist' ? [] : [{ label: tr('Zmień okładkę'), onClick: () => openEdit(entry) }];
   ui.modal({
     actions: change,
     title: tr('Okładka · {source} · {width}×{height}', { source: SOURCE_LABELS[cover.source] || cover.source, width: cover.width, height: cover.height }),
@@ -319,12 +319,11 @@ function renderCard(entry) {
   const loading = !p || isLoading(p);
   const failed = !loading && isFailed(p);
   entry.cover.show(loading ? null : coverOf(p));
-  entry.cover.progress(entry.job);
   entry.card.classList.toggle('dl-skel', loading);
   entry.card.classList.toggle('dl-failed', failed);
-  const editing = entry.editing && !loading && !failed && !entry.job;
+  const editing = entry.editing && !loading && !failed;
   entry.card.classList.toggle('dl-editing', editing);
-  entry.card.classList.toggle('dl-waiting', !editing && !loading && !failed && !entry.job && openIssues(entry).length > 0);
+  entry.card.classList.toggle('dl-waiting', !editing && !loading && !failed && openIssues(entry).length > 0);
   entry.card.setAttribute('aria-busy', String(loading));
   entry.body.replaceChildren(...(loading ? renderSkeleton() : failed ? renderFailure(entry) : editing ? renderEdit(entry) : renderBody(entry)).filter(Boolean));
   entry.side.replaceChildren(...[editing ? slotBox('download.cover', entry) : null].filter(Boolean));
@@ -371,7 +370,7 @@ function titleOf(p) {
 
 function renderFailure(entry) {
   const reasons = (entry.preview.match && entry.preview.match.reasons) || [];
-  return [el('h1', { class: 'dl-title', text: tr('Nie udało się otworzyć linku') }),
+  return [el('h2', { class: 'dl-title', text: tr('Nie udało się otworzyć linku') }),
     ...(reasons.length ? reasons : [tr('Sprawdź, czy link jest poprawny i czy film jest dostępny.')])
       .map((text) => warnLine(text)),
     el('p', { class: 'faint small dl-fail-url', text: entry.url }),
@@ -400,17 +399,15 @@ function slotBox(name, entry) {
 }
 
 function dropButton(entry) {
-  return keyed(button(entry.job ? tr('Zamknij podgląd') : tr('Odrzuć podgląd'), () => removeEntry(entry), { kind: 'link', iconName: 'x' }), 'drop');
+  return keyed(button(tr('Odrzuć podgląd'), () => removeEntry(entry), { kind: 'link', iconName: 'x' }), 'drop');
 }
 
 function renderBody(entry) {
   const p = entry.preview;
-  const head = [el('h1', { class: 'dl-title', text: titleOf(p) }),
+  return [el('h2', { class: 'dl-title', text: titleOf(p) }),
     el('div', { class: 'dl-meta' }, el('div', {}, bylineOf(p) ? el('p', { text: bylineOf(p) }) : null, renderWhere(entry)),
-      entry.job ? null : keyed(button(tr('Popraw'), () => openEdit(entry), { kind: 'link', iconName: 'pencil', title: tr('Popraw tytuł, okładkę, folder i nazwy plików') }), 'edit')),
-    slotBox('download.preview', entry)];
-  if (entry.job) return [...head, ...renderJob(entry), dropButton(entry)];
-  return [...head,
+      keyed(button(tr('Popraw'), () => openEdit(entry), { kind: 'link', iconName: 'pencil', title: tr('Popraw tytuł, okładkę, folder i nazwy plików') }), 'edit')),
+    slotBox('download.preview', entry),
     renderIssues(entry),
     renderGo(entry),
     renderOptions(entry),
@@ -426,13 +423,6 @@ function bylineOf(p) {
 // One line under the artist: what the preview still waits for, or whether the album is already there.
 function renderWhere(entry) {
   const p = entry.preview;
-  const { job } = entry;
-  if (job) {
-    if (FINAL.includes(job.state)) return null;
-    const { done = 0, total = 0 } = job.progress || {};
-    return el('p', { class: 'muted', text: job.state === 'queued' ? tr('W drodze do biblioteki')
-      : tr('W drodze do biblioteki, {done} z {total}', { done, total }) });
-  }
   const source = pendingSource(p);
   const text = source
     ? (entry.slow ? tr('{source} odpowiada wolno, czekam…', { source: SOURCE_LABELS[source] })
@@ -460,27 +450,6 @@ function renderGo(entry) {
     { kind: 'primary dl-go', iconName: n ? 'download' : null }), 'go');
   go.disabled = !n || waiting > 0 || entry.submitting;
   return go;
-}
-
-function renderJob(entry) {
-  const { job } = entry;
-  const running = !['done', 'error'].includes(job.state);
-  const undo = running ? keyed(button(tr('Cofnij'), () => cancelJob(entry), { kind: 'link' }), 'undo') : null;
-  const label = job.state === 'done' ? tr('W bibliotece') : job.state === 'error' ? tr('Nie udało się pobrać')
-    : job.state === 'queued' ? tr('W kolejce') : tr('Pobieram');
-  const inLibrary = job.state === 'done' && job.album_id != null;
-  const parts = [
-    el('div', { class: `dl-state${job.state === 'error' ? ' error' : ''}`, attrs: { role: 'status' } },
-      icon(job.state === 'error' ? 'alert' : 'check'), el('span', { text: label }), undo),
-    keyed(button(inLibrary ? tr('Zobacz w bibliotece') : tr('Zobacz kolejkę'),
-      () => { if (inLibrary) showInLibrary(job.album_id); else location.hash = '#/queue'; }, { kind: 'primary dl-go' }), 'see')];
-  if (job.state === 'error') parts.push(el('p', { text: (job.error && job.error.message_pl) || tr('Powód znajdziesz w Kolejce.') }));
-  else {
-    parts.push(el('p', {}, tr('{tracks}, {format}, folder {folder}.', {
-      tracks: countedTracks((job.progress && job.progress.total) || 0), format: job.format, folder: rootLabel(job.target_root) }),
-    el('span', { class: 'muted dl-line', text: running ? tr('Okładka nabiera koloru razem z pobieraniem. Możesz wkleić następny link.') : tr('Możesz wkleić następny link.') })));
-  }
-  return parts;
 }
 
 // ---------------------------------------------------------------- format and target folder
@@ -778,7 +747,7 @@ function renderEdit(entry) {
   const p = entry.preview;
   const done = () => keyed(button(tr('Gotowe'), () => closeEdit(entry), { kind: 'primary dl-done', iconName: 'check' }), 'done');
   return [
-    el('div', { class: 'dl-edit-head' }, el('h1', { class: 'dl-title', text: tr('Popraw') }), done()),
+    el('div', { class: 'dl-edit-head' }, el('h2', { class: 'dl-title', text: tr('Popraw') }), done()),
     hasRelease(p) ? renderReleaseEdit(entry) : null,
     el('div', { class: 'dl-edit-rest' }, renderFolderEdit(entry), slotBox('download.details', entry), renderNamesEdit(entry))];
 }
@@ -917,23 +886,23 @@ function renderCompare(entry) {
 }
 
 // ---------------------------------------------------------------- job
+// The album leaves its preview and goes on in the list of downloads.
 async function startJob(entry) {
-  if (entry.job || entry.submitting) return;
+  if (entry.submitting) return;
   entry.submitting = true;
   askNotifications();
   renderCard(entry);
   try {
-    const total = entry.preview.tracks.filter((t) => t.selected).length;
     const res = await sendJob(entry);
     if (!res) return;
-    const { format, target_root } = entry.opts;
-    watchJob(entry, { id: res.id, state: 'queued', format, target_root, progress: { done: 0, total, percent: 0 } });
-    if (state.active === entry && onScreen()) window.scrollTo(0, 0);
+    watchJob(res.id);
+    await queue.refresh();
+    removeEntry(entry);
   } catch (err) {
     ui.toast(api.errorMessage(err, tr('Nie udało się dodać do kolejki.')), { kind: 'error' });
   } finally {
     entry.submitting = false;
-    renderCard(entry);
+    if (state.entries.has(entry.id)) renderCard(entry);
   }
 }
 
@@ -969,53 +938,26 @@ onFolderChange((path) => {
   }
 });
 
-async function cancelJob(entry) {
-  const { job } = entry;
-  try {
-    await api.post(`/jobs/${encodeURIComponent(job.id)}/cancel`);
-    if (entry.job && entry.job.id === job.id) dropJob(entry);
-  } catch (err) {
-    ui.toast(api.errorMessage(err, tr('Nie udało się cofnąć.')), { kind: 'error' });
-  }
-}
-
-function dropJob(entry) {
-  if (entry.stopJob) entry.stopJob();
-  entry.stopJob = null;
-  entry.job = null;
-  entry.manual = true; // cancelled by hand: "Pobieraj bez klikania" must not queue it again
-  renderCard(entry);
-}
-
 const FINAL = ['done', 'error', 'cancelled'];
 
-function watchJob(entry, first) {
-  entry.job = first;
-  renderCard(entry);
-  if (FINAL.includes(first.state)) return;
-  entry.stopJob = api.subscribe(`job:${first.id}`, (type, job) => {
-    if (type === 'job.state' && job) onJob(entry, job);
-  });
-  // The job may have moved on before the subscription was open.
-  api.get(`/jobs/${encodeURIComponent(first.id)}`).then((job) => {
-    if (entry.job && entry.job.id === job.id && !FINAL.includes(entry.job.state)) onJob(entry, job);
-  }).catch((err) => console.warn('job', err));
-}
-
-function onJob(entry, job) {
-  if (job.state === 'cancelled') { dropJob(entry); return; }
-  entry.job = job;
-  renderCard(entry);
-  if (!FINAL.includes(job.state)) return;
-  if (entry.stopJob) entry.stopJob();
-  entry.stopJob = null;
-  const title = [job.artist, job.title].filter(Boolean).join(' — ') || 'Album';
-  if (job.state === 'done') {
-    const count = job.progress ? job.progress.total : (job.tracks || []).length;
-    notify(count === 1 ? tr('Pobrano utwór') : tr('Pobrano album'), title, job);
-  } else {
-    ui.toast(tr('Błąd pobierania: {title}. {reason}', { title, reason: (job.error && job.error.message_pl) || '' }).trim(), { kind: 'error', timeout: 0 });
-  }
+// Says when a job started here ends, whatever screen is open.
+function watchJob(id) {
+  let ended = false;
+  const onJob = (job) => {
+    if (ended || !FINAL.includes(job.state)) return;
+    ended = true;
+    stop();
+    const title = [job.artist, job.title].filter(Boolean).join(' — ') || 'Album';
+    if (job.state === 'done') {
+      const count = job.progress ? job.progress.total : (job.tracks || []).length;
+      notify(count === 1 ? tr('Pobrano utwór') : tr('Pobrano album'), title, job);
+    } else if (job.state === 'error') {
+      ui.toast(tr('Błąd pobierania: {title}. {reason}', { title, reason: (job.error && job.error.message_pl) || '' }).trim(), { kind: 'error', timeout: 0 });
+    }
+  };
+  const stop = api.subscribe(`job:${id}`, (type, job) => { if (type === 'job.state' && job) onJob(job); });
+  // The job may have ended before the subscription was open.
+  api.get(`/jobs/${encodeURIComponent(id)}`).then(onJob, (err) => console.warn('job', err));
 }
 
 // ---------------------------------------------------------------- notifications
@@ -1045,23 +987,6 @@ function notify(title, body, job) {
 }
 
 // ---------------------------------------------------------------- screen
-// The wall the next album will join: the newest covers, each opening its album.
-async function loadWall() {
-  let items = [];
-  try {
-    items = (await api.get(`/library?limit=${WALL_COVERS}`)).items || [];
-  } catch (err) {
-    console.warn('library wall', err); // the link box works without it
-  }
-  wallEl.replaceChildren(
-    el('div', { class: 'dl-next' }, icon('plus'), el('strong', { text: items.length ? tr('Tu zawiśnie następny') : tr('Tu zawiśnie pierwszy') })),
-    ...items.map((a) => {
-      const name = [a.album_artist, a.album].filter(Boolean).join(' – ');
-      return el('a', { class: 'dl-wall-cover', attrs: { href: libraryAlbumHash(a.id), title: name, 'aria-label': name } },
-        a.cover_thumb_url ? ui.img(a.cover_thumb_url) : icon('music', 'icon big'));
-    }));
-}
-
 async function loadOptions() {
   const [settings, status] = await Promise.allSettled([api.get('/settings'), api.get('/system/status')]);
   if (settings.status === 'fulfilled' && settings.value) state.settings = settings.value;
@@ -1095,26 +1020,28 @@ function render(container) {
     if (v) for (const entry of state.entries.values()) maybeAutoStart(entry);
   });
   linkArea = el('div', { class: 'link-slot' });
-  wallEl = el('div', { class: 'dl-wall' });
-  pasteEl = el('div', { class: 'dl-paste' },
-    el('div', { class: 'dl-ask' },
-      el('h1', { class: 'dl-title', text: tr('Co dodać do biblioteki?') }),
-      el('div', { class: 'link-bar' }, linksInput),
+  helpEl = el('div', { class: 'dl-help' },
       el('p', { class: 'muted small', text: tr('Podgląd otworzy się sam po wklejeniu albo po Enterze. Kilka linków: każdy w osobnej linii.') }),
       el('div', { class: 'auto-box' }, autoToggle.el,
         ui.info(tr('Album sam trafia do kolejki, chyba że coś czeka na Twoją decyzję.'),
-          { label: tr('Co robi „Pobieraj bez klikania”') }).el)),
-    wallEl, linkArea);
+          { label: tr('Co robi „Pobieraj bez klikania”') }).el));
   stripEl = el('nav', { class: 'dl-strip', attrs: { 'aria-label': tr('Otwarte podglądy'), hidden: true } });
   stageEl = el('div', { class: 'dl-stage' });
-  container.append(stripEl, pasteEl, stageEl);
+  const downloads = el('div', { class: 'dl-queue' });
+  container.append(el('h1', { class: 'dl-screen-title', text: tr('Pobieranie') }),
+    el('div', { class: 'dl-main' }, el('div', { class: 'dl-ask' }, el('div', { class: 'link-bar' }, linksInput), helpEl), linkArea, stripEl, stageEl),
+    downloads);
+  queue.render(downloads);
   api.subscribe('preview:*', onPreviewEvent);
   loadOptions().then(() => autoToggle.set(state.auto));
 }
 
 // The screen is drawn once, so choices made in Ustawienia (default format) are read again on every return.
 function onShow() {
+  const toHistory = /\?history$/.test(location.hash);
   openFromHash();
+  if (toHistory) queue.openHistory();
+  else queue.refresh();
   api.get('/settings').then((settings) => { state.settings = settings; }, () => {}); // offline: the last known ones stay
 }
 

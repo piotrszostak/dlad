@@ -1,5 +1,5 @@
-// Screen "Kolejka" (owner: T16): the album being fetched as a cover that regains its colour (SSE),
-// waiting jobs, the brake, finished jobs and the download history.
+// Downloads next to the link box (owner: T16; screen "Pobieranie", download.js): albums being fetched as covers that
+// regain their colour (SSE), waiting jobs, the brake, finished jobs and the download history. Empty parts are hidden.
 // Job dict, GET /queue, the "recent" and "history" lists and events: app/jobs.py docstring; SSE envelope: api.js.
 import * as api from './api.js';
 import * as ui from './ui.js';
@@ -119,15 +119,19 @@ async function load() {
   try {
     const [queue] = await Promise.all([api.get('/queue'), loadJobs()]);
     setBrake(queue.brake);
+    els.failed.hidden = true;
   } catch (err) {
-    els.idle.replaceChildren(el('p', { class: 'warn-line' }, icon('alert'), el('span', { text: api.errorMessage(err, tr('Nie udało się wczytać kolejki.')) })));
-    els.idle.hidden = false;
+    els.failed.replaceChildren(el('p', { class: 'warn-line' }, icon('alert'), el('span', { text: api.errorMessage(err, tr('Nie udało się wczytać kolejki.')) })));
+    els.failed.hidden = false;
   }
 }
 
+// For a job just added, so that it shows up before its preview goes away.
+export const refresh = () => loadJobs().catch((err) => console.error(err));
+
 function scheduleReload() {
   clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(() => loadJobs().catch((err) => console.error(err)), 400);
+  reloadTimer = setTimeout(refresh, 400);
 }
 
 // ---------------------------------------------------------------- brake
@@ -187,7 +191,7 @@ function activeCard(first, big) {
   const doing = el('span');
   const rate = el('p', { class: 'muted q-rate' });
   const cancel = button(tr('Anuluj'), () => act(api.post(jobUrl(first, 'cancel'))), { kind: big ? 'outline q-big' : 'link' });
-  const root = el('article', { class: big ? 'q-now' : 'q-row' }, cover.el,
+  const root = el('article', { class: `q-row${big ? ' q-now' : ''}` }, cover.el,
     el('div', { class: 'q-body' }, title,
       el('div', { class: 'q-now-foot' }, el('div', { class: 'q-now-text' }, sub, el('p', {}, count, ', ', doing), rate), cancel)));
   function update(job) {
@@ -205,31 +209,31 @@ function activeCard(first, big) {
   return { root, big, update };
 }
 
+// Only nodes out of place move: moving an element drops the focus inside it.
+function place(list, items) {
+  items.forEach((job, i) => {
+    const node = cards.get(job.id).root;
+    if (list.children[i] !== node) list.insertBefore(node, list.children[i] || null);
+  });
+}
+
 function renderActive() {
   const active = [...jobs.values()].filter((j) => ACTIVE.has(j.state)).sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
-  const now = active.find((j) => j.state !== 'queued') || active[0] || null;
+  const running = active.filter((j) => j.state !== 'queued');
+  const now = running.length ? running : active.slice(0, 1); // the first one starts in a moment, or after the pause
   for (const [id, card] of cards) {
-    if (active.some((j) => j.id === id) && card.big === (id === now.id)) continue;
+    if (active.some((j) => j.id === id) && card.big === now.some((j) => j.id === id)) continue;
     card.root.remove();
     cards.delete(id);
   }
   for (const job of active) {
-    if (!cards.has(job.id)) cards.set(job.id, activeCard(job, job === now));
+    if (!cards.has(job.id)) cards.set(job.id, activeCard(job, now.includes(job)));
     cards.get(job.id).update(job);
   }
-  if (now && !cards.get(now.id).root.isConnected) els.now.replaceChildren(cards.get(now.id).root);
-  // Only nodes out of place move: moving an element drops the focus inside it.
-  active.filter((j) => j !== now).forEach((job, i) => {
-    const node = cards.get(job.id).root;
-    if (els.waiting.children[i] !== node) els.waiting.insertBefore(node, els.waiting.children[i] || null);
-  });
-  els.now.hidden = !now;
-  els.waitingBox.hidden = active.length < 2;
-  els.idle.hidden = !!now;
-  if (!now) {
-    els.idle.replaceChildren(el('p', { class: 'muted', text: tr('Nic się nie pobiera.') }),
-      el('a', { class: 'btn outline q-big', attrs: { href: '#/download' } }, icon('plus'), el('span', { text: tr('Wklej link') })));
-  }
+  place(els.now, now);
+  place(els.waiting, active.filter((j) => !now.includes(j)));
+  els.nowBox.hidden = !now.length;
+  els.waitingBox.hidden = active.length === now.length;
 }
 
 // ---------------------------------------------------------------- finished jobs
@@ -328,22 +332,27 @@ function historyRow(job) {
   return row;
 }
 
+let historyReady = null; // the first page
+
 function showHistory() {
   const q = els.search.value.trim();
   els.clearHistory.hidden = true;
-  els.history.replaceChildren(ui.lazyList({
-    empty: q ? tr('Nic nie pasuje do wyszukiwania.') : tr('Historia pobrań jest pusta.'),
+  const list = ui.lazyList({
+    empty: tr('Nic nie pasuje do wyszukiwania.'),
     fetchPage: async (cursor) => {
       const params = new URLSearchParams({ state: 'history' });
       if (q) params.set('q', q);
       if (cursor) params.set('cursor', cursor);
-      const page = await api.get(`/jobs?${params}`);
+      const page = await api.get(`/jobs?${params}`).catch((err) => { els.historyBox.hidden = false; throw err; }); // to show the error
+      if (!cursor && !q) els.historyBox.hidden = !page.items.length;
       // Only with the whole history in view: next to search results it would delete more than they show.
       if (!els.search.value.trim() && !q && page.items.length) els.clearHistory.hidden = false;
       return page;
     },
     renderItem: historyRow,
-  }).el);
+  });
+  els.history.replaceChildren(list.el);
+  historyReady = list.more(); // a hidden list does not load by itself
 }
 
 function confirmClearHistory() {
@@ -386,21 +395,20 @@ function onQueue(type, data) {
 }
 
 // ---------------------------------------------------------------- screen
-// "#/queue?history" (link in the Library): the lists above load first, or they would push it away.
-async function openHistory() {
-  history.replaceState(null, '', '#/queue');
-  await loadJobs().catch((err) => console.error(err));
+// "#/download?history" (link in the Library): the lists above load first, or they would push it away.
+export async function openHistory() {
+  await refresh();
+  await historyReady;
   els.historyBox.scrollIntoView();
 }
 
-function render(root) {
+export function render(root) {
   ui.loadCss('queue');
   const linkButton = (label, onClick) => button(label, onClick, { kind: 'link' });
   els = {
-    screen: root,
     brake: el('section', { class: 'q-brake', attrs: { 'aria-label': tr('Kolejka wstrzymana') } }),
-    idle: el('div', { class: 'q-idle' }),
-    now: el('div', { class: 'q-now-box' }),
+    failed: el('div'),
+    now: el('div', { class: 'q-list' }),
     waiting: el('div', { class: 'q-list' }),
     finished: el('div', { class: 'q-list' }),
     retryAll: linkButton(tr('Ponów nieudane'), () => bulk(api.post('/jobs/retry-failed'), tr('Ponowiono nieudane.'))),
@@ -414,28 +422,17 @@ function render(root) {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(showHistory, 300);
   });
-  els.waitingBox = el('section', { class: 'q-section q-waiting' }, el('h2', { text: tr('Następne w kolejce') }), els.waiting);
-  els.finishedBox = el('section', { class: 'q-section q-finished' }, el('h2', { text: tr('Gotowe i błędy') }), els.finished,
+  els.nowBox = el('section', { class: 'q-section' }, el('h2', { text: tr('Pobiera się') }), els.now);
+  els.waitingBox = el('section', { class: 'q-section' }, el('h2', { text: tr('Następne w kolejce') }), els.waiting);
+  els.finishedBox = el('section', { class: 'q-section' }, el('h2', { text: tr('Gotowe i błędy') }), els.finished,
     el('div', { class: 'q-tools' }, els.retryAll, els.clearDone, els.clearErrors));
   els.historyBox = el('section', { class: 'q-section q-history' },
     el('div', { class: 'q-history-head' }, el('h2', { text: tr('Historia pobrań') }), els.clearHistory),
     el('label', { class: 'q-search-box' }, ui.icon('search'), els.search), els.history);
-  for (const node of [els.brake, els.idle, els.now, els.waitingBox, els.finishedBox, els.clearHistory]) node.hidden = true;
-  // On phones both columns dissolve and queue.css sets the order.
-  root.append(
-    el('div', { class: 'q-col q-main' }, el('header', { class: 'q-head' }, el('h1', { text: tr('W drodze do biblioteki') })),
-      els.brake, els.idle, els.waitingBox, els.finishedBox),
-    el('div', { class: 'q-col q-side' }, els.now, els.historyBox));
+  for (const node of [els.brake, els.failed, els.nowBox, els.waitingBox, els.finishedBox, els.historyBox, els.clearHistory]) node.hidden = true;
+  root.append(els.failed, els.brake, els.nowBox, els.waitingBox, els.finishedBox, els.historyBox);
   api.subscribe('job:*', onJob);
   api.subscribe('queue', onQueue);
   api.subscribe('system', onQueue);
   load();
 }
-
-ui.registerScreen('queue', {
-  render,
-  onShow: () => {
-    if (/\?history$/.test(location.hash)) openHistory();
-    else scheduleReload();
-  },
-});

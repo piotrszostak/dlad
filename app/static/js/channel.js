@@ -24,7 +24,7 @@ function openPreviews(urls) {
   return true;
 }
 
-// While a channel is open it takes the whole screen: the link box and the wall step aside (channel.css).
+// While a channel is open it takes the whole screen: the link box and the downloads step aside (channel.css).
 function renderChannel(container, { url, api }) {
   ui.loadCss('channel');
   const panel = el('section', { class: 'ch-panel', attrs: { 'aria-label': tr('Kanał') } });

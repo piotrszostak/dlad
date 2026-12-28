@@ -1,4 +1,4 @@
-// "Pobieraj bez klikania": one switch shown on two screens (Wklej link, Ustawienia). Kept per browser; the server's
+// "Pobieraj bez klikania": one switch shown on two screens (Pobieranie, Ustawienia). Kept per browser; the server's
 // download_immediately is only the starting value.
 const KEY = 'dlad.downloadImmediately';
 const listeners = new Set();

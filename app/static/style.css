@@ -111,7 +111,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 input, textarea, button { font: inherit; color: inherit; }
 :root[data-theme="dark"] ::placeholder { color: var(--fg-2); opacity: 1; } /* the browser's own grey is too dark here */
 
-/* Header with the four places. Sticky, so they stay in reach in a long library. */
+/* Header with the three places. Sticky, so they stay in reach in a long library. */
 #header {
   position: sticky;
   top: 0;
@@ -139,7 +139,6 @@ input, textarea, button { font: inherit; color: inherit; }
 .nav-link { font-size: 1rem; font-weight: 500; }
 .nav-link.active { font-weight: 700; box-shadow: inset 0 -3px 0 var(--fg); }
 .nav-link .icon { width: 20px; height: 20px; }
-.nav-link.paste { padding-inline: var(--gap-16); border: 1.5px solid var(--fg); border-radius: var(--radius-s); font-weight: 600; }
 .nav-link.settings .icon { display: none; }
 .nav-count { font-weight: 700; font-variant-numeric: tabular-nums; }
 .nav-tile { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; background: var(--bg-4); }
@@ -147,7 +146,6 @@ input, textarea, button { font: inherit; color: inherit; }
 .nav-link .nav-tile .icon { width: 16px; height: 16px; }
 @media (hover: hover) {
   .nav-link:not(.active):hover .nav-label { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
-  .nav-link.paste:hover { background: var(--bg-3); }
 }
 
 /* Main area */
@@ -331,10 +329,8 @@ input[type="checkbox"]:not([role="switch"]):checked::before { content: ""; width
   .brand { font-size: 23px; }
   .brand.active { box-shadow: inset 0 -3px 0 var(--fg); }
   .nav-link { justify-content: center; min-width: 44px; padding-inline: var(--gap-8); }
-  .nav-item.download { order: -1; } /* main action first, as in the mock-up */
-  .nav-link.paste { gap: var(--gap-6); padding-inline: var(--gap-8); border: 0; border-radius: 0; }
-  /* The name goes to the brand (library) or stays only in aria-label (queue, settings). */
-  .nav-item.library, .nav-link.queue .nav-label, .nav-link.settings .nav-label { display: none; }
+  /* The name goes to the brand (library) or stays only in aria-label (settings). */
+  .nav-item.library, .nav-link.settings .nav-label { display: none; }
   .nav-link.settings .icon { display: block; width: 22px; height: 22px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

@@ -194,7 +194,7 @@ function languageSection() {
   };
   const row = ui.buttonRow([{ value: 'auto', label: tr('Automatycznie') }, { value: 'pl', label: 'Polski' }, { value: 'en', label: 'English' }],
     saved, (v) => {
-      if (!document.querySelector('.screen-download .pcard:not(.sent)')) { apply(v); return; }
+      if (!document.querySelector('.screen-download .dl-preview')) { apply(v); return; }
       let confirmed = false;
       const m = ui.modal({
         title: tr('Zmienić język?'),

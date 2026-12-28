@@ -1,14 +1,11 @@
 {
  "Coś poszło nie tak.": "Something went wrong.",
  "Brak połączenia z aplikacją.": "No connection to the app.",
- "Kolejka": "Queue",
  "Pobieranie": "Downloads",
  "Biblioteka": "Library",
  "Ustawienia": "Settings",
  "Wkrótce.": "Coming soon.",
- "Wklej link": "Paste a link",
  "Miejsca w aplikacji": "Places in the app",
- "Kolejka, w toku: {n}": "Queue, in progress: {n}",
  "Wyjaśnienie": "Explanation",
  "Zamknij": "Close",
  "Brak pozycji.": "Nothing here.",
@@ -26,5 +23,6 @@
  "Nie udało się zapisać folderu.": "Could not save the folder.",
  "Muzyka będzie zapisywana w folderze {folder}": "Music will be saved in {folder}",
  "Później": "Later",
- "Pliki z obecnego folderu zostaną na dysku, a jego albumy wrócą do Biblioteki, gdy znów go wybierzesz.": "The files in the current folder stay on the disk, and its albums return to the Library when you choose it again."
+ "Pliki z obecnego folderu zostaną na dysku, a jego albumy wrócą do Biblioteki, gdy znów go wybierzesz.": "The files in the current folder stay on the disk, and its albums return to the Library when you choose it again.",
+ "Pobieranie, w toku: {n}": "Downloads, in progress: {n}"
 }

@@ -1,20 +1,10 @@
-/* Screen "Kolejka" (owner: T16): the album on its way hangs at the left edge, the lists stand next to it. */
-.screen-queue { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap-64); align-items: start; }
-.q-col { display: flex; flex-direction: column; gap: var(--gap-24); min-width: 0; }
-.q-side { grid-column: 1; grid-row: 1; }
-.q-main { grid-column: 2; }
-.q-head h1 { font-size: 2.5rem; line-height: 1.12; letter-spacing: -0.025em; text-wrap: balance; overflow-wrap: anywhere; }
-.q-section h2 { font-size: 1.25rem; }
+/* Downloads on the screen "Pobieranie" (owner: T16): the right column, on phones the part below the preview. */
 .q-section { display: flex; flex-direction: column; gap: var(--gap-10); min-width: 0; }
-.q-idle { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-14); }
+.q-section h2 { font-size: 1.25rem; }
 .btn.q-big { min-height: 48px; padding-inline: var(--gap-16); gap: var(--gap-10); font-weight: 600; text-decoration: none; }
 
-/* The album being fetched */
-.q-now-box { margin-block-start: calc(-1 * var(--page-y)); }
-.q-now > .rise { width: auto; margin-inline-start: calc(-1 * var(--page-x)); }
-.q-now .q-body { padding-block-start: var(--gap-16); }
-.q-now .q-name { font-size: 1.85rem; line-height: 1.17; }
-.q-now-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-16); }
+/* An album being fetched, or waiting for its turn */
+.q-now-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--gap-6) var(--gap-16); }
 .q-now-text { min-width: 0; overflow-wrap: anywhere; }
 .q-now-foot .btn { flex: none; }
 .q-count, .q-rate { font-variant-numeric: tabular-nums; }
@@ -32,7 +22,11 @@
 .q-row { display: flex; gap: var(--gap-16); min-width: 0; }
 .q-row > .rise { flex: none; align-self: flex-start; width: 104px; }
 .q-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap-4); overflow-wrap: anywhere; }
+.q-now > .rise { width: 168px; }
+.q-now .q-body { gap: var(--gap-10); }
+.q-now .q-now-foot { flex-direction: column; align-items: flex-start; gap: var(--gap-10); } /* the button stays put when the track name changes */
 .q-row .q-name { font-size: 1.1rem; font-stretch: 100%; letter-spacing: 0; }
+.q-row.q-now .q-name { font-size: 1.35rem; line-height: 1.2; }
 .q-done { display: flex; align-items: center; gap: var(--gap-6); font-weight: 600; }
 .q-done .icon { width: 16px; height: 16px; }
 .q-actions, .q-tools { display: flex; flex-wrap: wrap; gap: var(--gap-6) var(--gap-24); }
@@ -63,21 +57,7 @@
 .q-old-text strong { font-weight: 600; }
 .q-old-error { color: var(--error); }
 
-/* Beyond the header's own width the cover starts where the content does. */
-@media (min-width: 1441px) { .q-now > .rise { margin-inline-start: 0; } }
-@media (max-width: 980px) {
-  .screen-queue { gap: var(--gap-36); }
-  .q-head h1 { font-size: 2rem; }
-  .q-now .q-name { font-size: 1.5rem; }
-}
 @media (max-width: 640px) {
-  .screen-queue { display: flex; flex-direction: column; align-items: stretch; gap: var(--gap-24); }
-  .q-col { display: contents; }
-  .q-now-box { order: 1; margin: 0; }
-  .q-now > .rise { margin-inline: calc(-1 * var(--page-x)); }
-  .q-waiting { order: 2; }
-  .q-finished { order: 3; }
-  .q-history { order: 4; }
-  .q-head h1 { font-size: 1.75rem; }
   .q-clock { font-size: 2.9rem; }
+  .q-now > .rise { width: 128px; }
 }

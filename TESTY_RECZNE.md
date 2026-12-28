@@ -142,7 +142,7 @@ Skrypt mierzy trzy momenty (podstawowy podgląd, okładka, pełny podgląd) na t
    - Oczekiwane: dla każdego linku dwa przebiegi („cold cache”, potem „warm cache”); „basic” co najwyżej 3 s (cel 2–3 s), „full” co najwyżej 10 s, przy każdym przebiegu „OK”, na końcu „6 of 6 runs within the targets.”, kod wyjścia 0. Przebieg z zimną pamięcią jest wolniejszy od drugiego. Link teledysku (YouTube) wymaga pełnej ekstrakcji, więc jego „basic” bywa dłuższy; zapisz wynik, jeśli przekracza 3 s.
    - Wynik zależy od łącza i obciążenia serwisów; wolniejszy przebieg powtórz po chwili, zanim uznasz, że cel nie jest osiągnięty.
 2. W przeglądarce: wklej link albumu (np. Revival) i zmierz stoperem czas do pojawienia się listy utworów, potem do „zapalenia się” wszystkich plakietek źródeł.
-   - Oczekiwane: lista utworów po 2–3 s, przycisk „Pobierz” aktywny od razu, dane z Deezera i MusicBrainz dochodzą później („Sprawdzam dane w …”) bez przesuwania widoku ani blokowania klików. Interfejs (pusty „Wklej link”) jest gotowy w mniej niż 1 s od wejścia na adres.
+   - Oczekiwane: lista utworów po 2–3 s, przycisk „Pobierz” aktywny od razu, dane z Deezera i MusicBrainz dochodzą później („Sprawdzam dane w …”) bez przesuwania widoku ani blokowania klików. Interfejs (puste „Pobieranie”) jest gotowy w mniej niż 1 s od wejścia na adres.
 3. Kliknij „Pobierz” przed końcem MusicBrainz.
    - Oczekiwane: pobieranie rusza od razu; tagi i nazwy plików są ustalone po zebraniu metadanych (pliki trafiają na miejsce z poprawnymi nazwami).
 
@@ -158,7 +158,7 @@ Przed testem ustaw w przeglądarce `localStorage.setItem('dlad.downloadImmediate
 
 ## P7. Zmiana ścieżki przed pobraniem i po nim [sieć]
 
-1. Przed pobraniem, „Wklej link” → podgląd → „Popraw”: zmień „Folder” (np. na `Test/Album próbny`) i nazwę jednego utworu.
+1. Przed pobraniem, „Pobieranie” → podgląd → „Popraw”: zmień „Folder” (np. na `Test/Album próbny`) i nazwę jednego utworu.
    - Oczekiwane: lista nazw pod spodem przelicza się od razu; po pobraniu pliki leżą dokładnie pod tymi ścieżkami. Ikona „Przywróć automatyczny folder” przy polu wraca do automatycznej.
 2. Przed pobraniem zmień szablon w Ustawieniach (np. „Z rokiem”; potem „Z kafelków”: przeciągnij kafelek myszą i przesuń strzałkami ←/→).
    - Oczekiwane: podgląd nazw w Ustawieniach pokazuje przykład, nazwy w podglądzie pobierania się zmieniają, ostrzeżenia pod szablonem (np. brak tytułu) nie blokują zapisu.
@@ -192,13 +192,13 @@ Potrzebny film z fragmentami bez muzyki oznaczonymi w bazie SponsorBlock (np. te
 ## P10. Kolejka na żywo [sieć]
 
 1. Wklej dwa różne albumy po kolei, drugi dodaj, gdy pierwszy już się pobiera.
-   - Oczekiwane: w Kolejce drugi album stoi od razu w „Następne w kolejce”, a przechodzi na dużą okładkę po zakończeniu pierwszego (domyślnie 1 album naraz); postęp i nazwa bieżącego utworu zmieniają się bez odświeżania strony; liczba zadań stoi przy Kolejce w nagłówku na każdym ekranie.
+   - Oczekiwane: po „Pobierz” album znika z podglądu; pierwszy jest w „Pobiera się”, drugi w „Następne w kolejce” i przechodzi wyżej po zakończeniu pierwszego (domyślnie 1 album naraz); postęp i nazwa bieżącego utworu zmieniają się bez odświeżania strony; okładka i liczba zadań stoją przy „Pobieranie” w nagłówku na każdym ekranie, a gdy nic się nie pobiera, znikają.
 2. Otwórz Kolejkę w drugiej karcie przeglądarki.
    - Oczekiwane: obie karty pokazują ten sam postęp na żywo.
 3. Po zakończeniu albumu przy zgodzie na powiadomienia (pytanie pojawia się przy pierwszym pobraniu; na Androidzie aplikacja nie pyta i pokazuje tylko dymek w aplikacji), z kartą aplikacji w tle.
    - Oczekiwane: systemowe powiadomienie „Pobrano album”; po wejściu na kartę w aplikacji przyciski „Biblioteka” i „Otwórz folder”.
 4. Anuluj jedno zadanie w trakcie pobierania; zamknij kartę i otwórz ponownie.
-   - Oczekiwane: zadanie ma stan „anulowane”; nieudany utwór (np. wyłącz sieć na chwilę) nie zatrzymuje reszty albumu, a przyczynę widać przy utworze, „Ponów” w Kolejce go ponawia.
+   - Oczekiwane: zadanie ma stan „anulowane”; nieudany utwór (np. wyłącz sieć na chwilę) nie zatrzymuje reszty albumu, a przyczynę widać przy utworze, „Ponów” na ekranie „Pobieranie” go ponawia.
 
 ## P11. Aktualizacja yt-dlp jednym kliknięciem [sieć]
 
@@ -231,7 +231,7 @@ Potrzebny film z całym albumem i listą rozdziałów (co najmniej 3 rozdziały,
 2. Pobierz.
    - Oczekiwane: N plików `01 - …`, `02 - …` w folderze albumu, każdy z własnym tytułem i długością rozdziału (`ffprobe`), bez ponownego kodowania opus/m4a; film pobrał się raz.
 3. Wklej ten sam link ponownie.
-   - Oczekiwane: żaden utwór nie pobierze się drugi raz: podgląd ostrzega „Ten album jest już w bibliotece” albo utwory są oznaczone jako już pobrane; w Kolejce nie powstaje nowe zadanie z plikami.
+   - Oczekiwane: żaden utwór nie pobierze się drugi raz: podgląd ostrzega „Ten album jest już w bibliotece” albo utwory są oznaczone jako już pobrane; nie powstaje nowe zadanie z plikami.
 
 ## P14. Archiwum pobranych [sieć]
 
@@ -249,13 +249,13 @@ Potrzebny film z całym albumem i listą rozdziałów (co najmniej 3 rozdziały,
 1. Biblioteka → album pobrany w P4 → usuń jeden plik utworu z dysku (`rm`) → „Sprawdź kompletność”.
    - Oczekiwane: lista brakujących utworów („1 brakujący utwór”) z przyciskiem „Dobierz brakujące”.
 2. „Dobierz brakujące”.
-   - Oczekiwane: „Wklej link” z podglądem tego albumu, zaznaczony tylko brakujący utwór (komunikat „Zaznaczono …”), bez ostrzeżenia, że album jest w bibliotece; po pobraniu album jest kompletny, a „Sprawdź kompletność” nic nie zgłasza.
+   - Oczekiwane: „Pobieranie” z podglądem tego albumu, zaznaczony tylko brakujący utwór (komunikat „Zaznaczono …”), bez ostrzeżenia, że album jest w bibliotece; po pobraniu album jest kompletny, a „Sprawdź kompletność” nic nie zgłasza.
 3. Zepsuj tag: `ffmpeg -i "<plik>.opus" -c copy -metadata title="Zly tytul" "$T/zly.opus"` i podmień nim oryginał (`mv "$T/zly.opus" "<plik>.opus"`; sprawdź ścieżkę!). Biblioteka → „Odśwież metadane”.
    - Oczekiwane: lista różnic (tag i/lub nazwa pliku) z przyciskiem „Zastosuj zmiany”; po zatwierdzeniu „Tagi i nazwy plików poprawione.”, tytuł wrócił, plik nie został pobrany ponownie (data utworzenia audio i rozmiar bez zmian; w Kolejce brak nowego zadania). Gdy MusicBrainz odpowiada ponad 5 s, spinner pokazuje „MusicBrainz odpowiada wolno, czekam…”.
 
 ## P16. Wygląd [sieć]
 
-Przejrzyj ekrany Wklej link, Kolejka, Biblioteka, Ustawienia w oknie komputera.
+Przejrzyj ekrany Biblioteka, Pobieranie, Ustawienia w oknie komputera.
 
 - Oczekiwane: wszystkie ekrany w jasnym i w ciemnym motywie (Ustawienia → „Motyw”; „Automatycznie” idzie za systemem), bez białego błysku przy wczytywaniu ciemnego, okładki jako kafelki (Biblioteka, wybór okładek, kanał), ikonki w menu i przyciskach jednokolorowe, spójne odstępy; na ekranie nie ma poziomego paska przewijania (`document.documentElement.scrollWidth` równa szerokości okna).
 
@@ -295,7 +295,7 @@ Docker i Podman (osobno dla każdego silnika; `DLAD_ENGINE=docker|podman`):
 
 Podgląd w rozmiarze telefonu (tryb mobilny przeglądarki) sprawdź najpierw sam; tu zostaje to, czego on nie udaje. Serwer słucha tylko na `127.0.0.1`, więc z telefonu otworzysz go wyłącznie przez tunel portu (np. w Termuksie `ssh -L 8765:127.0.0.1:8765 użytkownik@komputer`, potem `http://127.0.0.1:8765` w przeglądarce telefonu); zwykły adres komputera w sieci serwer odrzuci.
 
-1. Nagłówek: „dlad” (Biblioteka), „Wklej link”, Kolejka z liczbą zadań i Ustawienia są zawsze widoczne u góry; „wstecz” Androida cofa o jeden widok (z „Popraw” do podglądu, z albumu do tego samego miejsca Biblioteki).
+1. Nagłówek: „dlad” (Biblioteka), „Pobieranie” (z okładką i liczbą, gdy coś się pobiera) i Ustawienia są zawsze widoczne u góry; „wstecz” Androida cofa o jeden widok (z „Popraw” do podglądu, z albumu do tego samego miejsca Biblioteki).
 2. Szablon „Z kafelków” w Ustawieniach: przeciągnij kafelek palcem z palety w wybrane miejsce szablonu i przestaw kafelek w szablonie.
    - Oczekiwane: przesunięcie zaczęte na kafelku przeciąga go zamiast przewijać stronę; myszą na komputerze to samo. Wąski kafelek („/”, „␣”) da się chwycić także za ✕; samo stuknięcie w ✕ go usuwa.
 3. Powiadomienie o końcu albumu przy fokusie z klawiatury: gdy dymek „Pobrano album” jest widoczny, a fokus wejdzie do niego klawiszem Tab, dymek nie znika w trakcie czytania.

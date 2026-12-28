@@ -1,16 +1,10 @@
-/* Screen "Wklej link" (owner: T15): link box, or one open preview as a gallery label next to its cover. */
-/* Link box on the left, the newest covers of the library on the right, up to the window's edge */
-.dl-paste { display: grid; grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr); gap: var(--gap-24) var(--gap-64); align-items: start; }
-.dl-ask { display: flex; flex-direction: column; gap: var(--gap-10); padding-block-start: var(--gap-10); }
-.dl-ask .dl-title { margin-block-end: var(--gap-14); }
-.dl-wall { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap-8); margin-inline-end: calc(-1 * var(--page-x)); }
-.dl-strip[hidden] ~ .dl-paste .dl-wall { margin-block-start: calc(-1 * var(--page-y)); }
-.dl-next, .dl-wall-cover { aspect-ratio: 1; min-width: 0; }
-.dl-next { display: flex; flex-direction: column; justify-content: space-between; gap: var(--gap-8); padding: var(--gap-10); border: 1.5px solid var(--fg); border-radius: var(--radius); font-size: 0.9rem; line-height: 1.25; overflow-wrap: anywhere; }
-.dl-next strong { font-weight: 650; }
-.dl-wall-cover { display: flex; align-items: center; justify-content: center; background: var(--bg-4); color: var(--fg-2); }
-.dl-wall-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.link-slot { grid-column: 1 / -1; min-width: 0; }
+/* Screen "Pobieranie" (owner: T15): the link box and one open preview on the left, the downloads (queue.css) on the right. */
+.screen-download { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--gap-24) var(--gap-64); align-items: start; }
+.dl-screen-title { grid-column: 1 / -1; font-size: 2.75rem; line-height: 1.12; letter-spacing: -0.025em; }
+.dl-main { display: flex; flex-direction: column; gap: var(--gap-24); min-width: 0; }
+.dl-queue { display: flex; flex-direction: column; gap: var(--gap-36); min-width: 0; }
+.dl-ask, .dl-help { display: flex; flex-direction: column; gap: var(--gap-10); }
+.link-slot { min-width: 0; }
 .link-bar { display: flex; }
 .link-bar .links { flex: 1; resize: vertical; min-height: 88px; padding: var(--gap-16); border: 1.5px solid var(--fg); font-size: 1.1rem; }
 .auto-box { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-2); }
@@ -21,30 +15,25 @@
 .link-slot:empty { display: none; }
 
 /* Open previews as thumbnails */
-.dl-strip { display: flex; flex-wrap: wrap; gap: var(--gap-8); margin-block-end: var(--gap-24); }
+.dl-strip { display: flex; flex-wrap: wrap; gap: var(--gap-8); }
 .dl-thumb { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: var(--radius); background: var(--bg-4); color: var(--fg-2); cursor: pointer; overflow: hidden; }
 .dl-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .dl-thumb[aria-current] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px var(--fg); }
 
-/* Preview: the cover hangs at the left edge of the window, the label stands next to it */
-.dl-preview { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); gap: var(--gap-64); align-items: start; }
-.dl-strip[hidden] ~ .dl-stage .dl-preview { margin-block-start: calc(-1 * var(--page-y)); }
-.dl-cover-col { position: sticky; top: var(--header); margin-inline-start: calc(-1 * var(--page-x)); }
+/* Preview: the cover, and the label next to it */
+.dl-preview { display: grid; grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr); gap: var(--gap-36); align-items: start; }
+.dl-cover-col { position: sticky; top: calc(var(--header) + var(--gap-8)); }
 .dl-cover { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 0; background: var(--bg-4); color: var(--fg-2); overflow: hidden; cursor: zoom-in; }
 .dl-cover > .rise { position: absolute; inset: 0; }
 .dl-cover:focus-visible { outline-offset: -3px; }
 .dl-cover:disabled { cursor: default; }
-.dl-body { display: flex; flex-direction: column; gap: var(--gap-14); min-width: 0; padding-block: var(--gap-8) var(--gap-24); }
+.dl-body { display: flex; flex-direction: column; gap: var(--gap-14); min-width: 0; padding-block-end: var(--gap-24); }
 .dl-body > .btn.link { align-self: flex-start; }
-.dl-title { font-size: 2.75rem; line-height: 1.12; letter-spacing: -0.025em; text-wrap: balance; overflow-wrap: anywhere; }
+.dl-title { font-size: 1.85rem; line-height: 1.17; letter-spacing: -0.025em; text-wrap: balance; overflow-wrap: anywhere; }
 .dl-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-16); font-size: 1.05rem; overflow-wrap: anywhere; }
 .dl-meta > div { min-width: 0; }
-.dl-line { display: block; }
 .btn.dl-go { width: 100%; min-height: 56px; gap: var(--gap-10); font-size: 1.15rem; white-space: normal; }
 .btn.dl-go:disabled { opacity: 1; border-color: var(--bg-3); background: var(--bg-3); color: var(--fg-2); }
-.dl-state { display: flex; align-items: center; gap: var(--gap-10); min-height: 56px; padding-inline: var(--gap-16); border: 1.5px solid var(--fg); border-radius: var(--radius); font-size: 1.15rem; font-weight: 600; }
-.dl-state.error { border-color: var(--error); color: var(--error); }
-.dl-state .btn { margin-inline-start: auto; }
 
 /* Format and target folder */
 .dl-options { display: flex; flex-wrap: wrap; gap: var(--gap-10) var(--gap-24); }
@@ -87,7 +76,6 @@ span.dl-version { color: var(--fg-2); font-weight: 500; }
 @keyframes dl-skel-pulse { 50% { opacity: 0.45; } }
 .dl-failed { grid-template-columns: minmax(0, 720px); }
 .dl-failed .dl-cover-col { display: none; }
-.dl-failed .dl-body { padding-block-start: var(--gap-24); }
 .dl-fail-url { overflow-wrap: anywhere; }
 
 /* Issues: a question and one button per answer; answered ones fold into a line */
@@ -129,7 +117,7 @@ span.dl-version { color: var(--fg-2); font-weight: 500; }
 .dl-name-open { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-14); width: 100%; min-height: 48px; padding: var(--gap-6) 0; border: 0; background: transparent; font-size: 1.05rem; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
 .dl-name-open > span { min-width: 0; }
 .dl-name-actions { display: flex; flex-wrap: wrap; gap: 0 var(--gap-24); }
-.dl-side:not(:empty) { padding-block-start: var(--gap-24); padding-inline-start: var(--page-x); }
+.dl-side:not(:empty) { padding-block-start: var(--gap-24); }
 .table-wrap { overflow-x: auto; }
 .compare { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .compare th, .compare td { padding: var(--gap-8) var(--gap-10) var(--gap-8) 0; border-top: 1px solid var(--line); text-align: start; vertical-align: top; }
@@ -141,24 +129,16 @@ span.dl-version { color: var(--fg-2); font-weight: 500; }
 /* Candidate and cover pickers */
 .tiles { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* Beyond the header's own width the cover starts where the content does. */
-@media (min-width: 1441px) { .dl-cover-col { margin-inline-start: 0; } .dl-side:not(:empty) { padding-inline-start: 0; } .dl-wall { margin-inline-end: 0; } }
 .dl-editing { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
 .dl-editing .dl-cover-col { position: static; }
-.dl-editing .dl-title { font-size: 1.75rem; }
 @media (max-width: 980px) {
-  .dl-paste { column-gap: var(--gap-36); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .dl-wall { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .dl-wall > :nth-child(n + 13) { display: none; }
-  .dl-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap-36); }
-  .dl-title { font-size: 2rem; }
+  .screen-download { grid-template-columns: minmax(0, 1fr); }
+  .dl-screen-title { font-size: 2rem; }
 }
 @media (max-width: 640px) {
-  .dl-paste { grid-template-columns: minmax(0, 1fr); }
-  .dl-ask { padding: 0; }
-  .dl-ask .dl-title { margin-block-end: var(--gap-4); }
-  .dl-paste .dl-wall { margin: 0 !important; }
-  .dl-wall > :nth-child(n + 10) { display: none; }
+  .screen-download, .dl-main { gap: var(--gap-16); }
+  .dl-screen-title { font-size: 1.75rem; }
+  .dl-queue { margin-block-start: var(--gap-10); }
   .dl-preview, .dl-editing { grid-template-columns: minmax(0, 1fr); gap: var(--gap-10); }
   .dl-cover-col { position: static; margin-inline: calc(-1 * var(--page-x)); }
   /* While questions wait, a smaller cover keeps them in the first screenful; it grows after the last answer. */

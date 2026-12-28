@@ -122,15 +122,15 @@ mb_contact = "me@example.com"         # optional, goes into the MusicBrainz User
 
 You can also set `library = "…"` (an absolute path to an existing folder) in `config.toml`, then run `dlad down` and `dlad up`: the server reads hand edits only at start. Existing albums in the folder are scanned and shown in the library; the app never changes files it did not download unless you ask for it in the library view.
 
-**Writing outside the library.** The app writes only to the library and to the folders on the list. To save albums somewhere else (a USB stick for the car, a podcast folder), run `dlad folder add /path/to/folder`, then choose it under **Folder** in the album preview (**Paste a link**).
+**Writing outside the library.** The app writes only to the library and to the folders on the list. To save albums somewhere else (a USB stick for the car, a podcast folder), run `dlad folder add /path/to/folder`, then choose it under **Folder** in the album preview (**Downloads**).
 
 **Another port.** Set `port = 8766` in `config.toml`, then `dlad down` and `dlad up`, and open `http://127.0.0.1:8766`. The app checks the `Host` header, so it must be opened under `127.0.0.1` or `localhost` and this port.
 
 ## Running
 
 1. `dlad up` starts the app and opens `http://127.0.0.1:8765` (the port from `config.toml`). On the first start it asks for the music folder, unless you typed one during the installation.
-2. Click **Paste a link** at the top and paste the link; the preview opens by itself in a few seconds. If you typed the link, press Enter. Metadata from Deezer and MusicBrainz arrives afterwards without blocking the view. Click **Download** to start.
-3. **Queue** shows progress live and, below, the download history; you can add more links while it works. **Library** lists the albums, **Settings** holds language, format, name template, covers order, SponsorBlock categories, `cookies.txt` and tool versions.
+2. Open **Downloads** and paste the link; the preview opens by itself in a few seconds. If you typed the link, press Enter. Metadata from Deezer and MusicBrainz arrives afterwards without blocking the view. Click **Download** to start.
+3. The album moves to **Downloading now** on the same screen, with live progress and, below, the download history; you can add more links while it works. **Library** lists the albums, **Settings** holds language, format, name template, covers order, SponsorBlock categories, `cookies.txt` and tool versions.
 4. `dlad autostart on` starts the app with your session. For Podman and rootless Docker in container mode this means "after you log in"; to start at boot without logging in, run `loginctl enable-linger "$USER"` once. The same applies to the native user service.
 
 ## Language
