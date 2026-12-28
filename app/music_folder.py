@@ -13,7 +13,7 @@ import os
 import re
 from pathlib import Path
 
-from app import config, jobs
+from app import config, jobs, preview
 from app.i18n import tr
 
 log = logging.getLogger(__name__)
@@ -102,6 +102,7 @@ async def choose(text: str) -> dict:
     """Use this folder from now on. Returns state(); raises FolderError."""
     _require_native()
     folder = await asyncio.to_thread(_prepare, text)
+    old = str(config.get_config().library)
     try:
         config.save_library(folder)
     except (OSError, ValueError) as exc:
@@ -115,4 +116,5 @@ async def choose(text: str) -> dict:
             500,
         ) from exc
     log.info("Music folder: %s", folder)
+    preview.library_changed(old)
     return state()

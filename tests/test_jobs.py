@@ -967,3 +967,23 @@ def test_history_migration_on_a_database_that_never_ran_003(app_env, tmp_path: P
         assert db.query("SELECT cleared_at FROM job_meta") == []
     finally:
         db.set_db_path(None)
+
+
+# ---------------------------------------------------------------- music folder not chosen
+
+
+async def test_nothing_is_downloaded_before_the_music_folder_is_chosen(
+    manager: jobs.JobManager,
+) -> None:
+    p = await make_preview(1)
+    chosen = config.get_config().library
+    config.config_dir().joinpath("config.toml").write_text("", encoding="utf-8")
+    config.reset_config_cache()
+    with pytest.raises(jobs.JobError) as refused:
+        await manager.submit(make_spec(p))
+    assert refused.value.code == "no_music_folder"
+    assert db.query("SELECT id FROM jobs") == []
+
+    config.save_library(chosen)
+    job = await wait_job(manager, await manager.submit(make_spec(p)))
+    assert job["state"] == "done"

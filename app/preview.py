@@ -455,6 +455,20 @@ async def create_preview(url: str, *, allow_duplicate: bool = False) -> str:
     return preview.id
 
 
+def library_changed(old: str) -> None:
+    """The library moved from the folder `old`: open previews aim at the new one, and what they
+    say about files and albums already there is checked again in the background."""
+    for ctx in list(_ctxs.values()):
+        if ctx.options.get("target_root") == old:
+            ctx.options["target_root"] = str(get_config().library)
+        _spawn(ctx, _refresh_locked(ctx))
+
+
+async def _refresh_locked(ctx: _Ctx) -> None:
+    async with ctx.lock:
+        await _refresh(ctx)
+
+
 async def select_missing(preview_id: str, missing: dict[str, list[str]]) -> Preview:
     """Library "Dobierz brakujące": select only the tracks missing in the preview's format,
     now and after every format change. missing: format -> track keys (a format not listed:

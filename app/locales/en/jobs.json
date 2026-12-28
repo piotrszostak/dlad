@@ -88,5 +88,6 @@
  "nieznany": "unknown",
  "Zapisane dane filmu nie zadziałały, pobieram je od nowa: ": "The saved video data did not work, getting it again: ",
  "Brak działającego yt-dlp ({kind}: {exc}).": "No working yt-dlp ({kind}: {exc}).",
- "Nie udało się wczytać yt-dlp {candidate} z {root} ({kind}: {exc}); używam wersji bazowej.": "Could not load yt-dlp {candidate} from {root} ({kind}: {exc}); using the base version."
+ "Nie udało się wczytać yt-dlp {candidate} z {root} ({kind}: {exc}); używam wersji bazowej.": "Could not load yt-dlp {candidate} from {root} ({kind}: {exc}); using the base version.",
+ "Najpierw wybierz folder na muzykę.": "First choose a music folder."
 }

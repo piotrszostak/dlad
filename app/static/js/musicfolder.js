@@ -8,20 +8,20 @@ const { el, icon, button } = ui;
 const listeners = new Set();
 let opened = null; // the promise of the open window
 
-// fn() runs after every change of the folder.
+// fn(path) runs after every change of the folder.
 export function onChange(fn) {
   listeners.add(fn);
 }
 
-// Resolves to true once a folder is saved, false when the window was closed without it.
-export function askFolder(state) {
-  opened ||= openWindow(state).finally(() => { opened = null; });
+// Resolves to the saved folder, or null after "Później" (or closing the window).
+export async function askFolder(state = null) {
+  opened ||= (state ? Promise.resolve(state) : api.get('/music-folder')).then(openWindow).finally(() => { opened = null; });
   return opened;
 }
 
 function openWindow(state) {
   ui.loadCss('musicfolder');
-  let saved = false;
+  let saved = null;
   const input = el('input', { class: 'mf-input', attrs: { type: 'text', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', 'aria-describedby': 'mf-error' } });
   input.value = state.path;
   const error = el('p', { class: 'warn-line', attrs: { id: 'mf-error', role: 'alert', hidden: true } });
@@ -35,8 +35,7 @@ function openWindow(state) {
     go.disabled = true;
     fail('');
     try {
-      await api.put('/music-folder', { path: input.value });
-      saved = true;
+      saved = (await api.put('/music-folder', { path: input.value })).path;
     } catch (err) {
       fail(api.errorMessage(err, tr('Nie udało się zapisać folderu.')));
       input.focus();
@@ -46,7 +45,7 @@ function openWindow(state) {
     }
     m.close();
     ui.toast(tr('Muzyka będzie zapisywana w wybranym folderze.'), { kind: 'ok' });
-    for (const fn of listeners) fn();
+    for (const fn of listeners) fn(saved);
   };
   input.addEventListener('input', () => fail(''));
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
@@ -58,10 +57,10 @@ function openWindow(state) {
       el('label', { class: 'mf-field' }, el('span', { class: 'small muted', text: tr('Folder na muzykę') }), input),
       error,
       el('p', { class: 'small muted', text: tr('Jeśli folderu nie ma, aplikacja go utworzy.') }),
-      el('div', { class: 'mf-actions' }, go)),
+      el('div', { class: 'mf-actions' }, button(tr('Później'), () => m.close(), { kind: 'ghost mf-big' }), go)),
   });
   return new Promise((resolve) => { m.el.addEventListener('close', () => resolve(saved)); });
 }
 
 api.get('/music-folder').then((state) => { if (!state.chosen) askFolder(state); },
-  (err) => console.warn('music folder', err)); // the server refuses downloads without a folder anyway
+  (err) => console.warn('music folder', err)); // the server refuses downloads without a folder, and that asks again

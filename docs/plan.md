@@ -51,12 +51,12 @@ Decyzje: `docs/decyzje.md` (2026-12-27). Scalone z `main` 2026-12-27. Każdy kro
 
 ## Następne: wybór folderu muzyki w przeglądarce
 
-Decyzje: `docs/decyzje.md` (2026-12-28). Zaplanowane, kod nie zaczęty. Każdy krok kończy się testami, sprawdzeniem w podglądzie (telefon i komputer, polski i angielski) i commitem.
+Decyzje: `docs/decyzje.md` (2026-12-28). Kroki 1–2 zrobione, 3–5 czekają. Każdy krok kończy się testami, sprawdzeniem w podglądzie (telefon i komputer, polski i angielski) i commitem.
 
 | Krok | Co widać po kroku | Jak sprawdzić | Stan |
 |---|---|---|---|
-| 1. Pierwszy wybór | Bez wybranego folderu przy otwarciu jest okno z propozycją i „Zapisuj tutaj”; wybór działa od razu i zostaje po restarcie | Testy: zapis samego `library`, reszta pliku bez zmian, zły folder, brak prawa zapisu, kontener odmawia, ochrona CSRF; podgląd z pustym `config.toml` | do zrobienia |
-| 2. „Później” | Okno wraca przy „Pobierz” i przy „Pobieraj bez klikania”; po wyborze pobieranie rusza samo | Test: serwer odmawia pobierania bez folderu; sekwencja w podglądzie | do zrobienia |
+| 1. Pierwszy wybór | Bez wybranego folderu przy otwarciu jest okno z propozycją i „Zapisuj tutaj”; wybór działa od razu i zostaje po restarcie | Testy: zapis samego `library`, reszta pliku bez zmian, zły folder, brak prawa zapisu, kontener odmawia, ochrona CSRF; podgląd z pustym `config.toml` | zrobiony 2026-12-28 |
+| 2. „Później” | Okno wraca przy „Pobierz” i przy „Pobieraj bez klikania”; po wyborze pobieranie rusza samo | Test: serwer odmawia pobierania bez folderu; sekwencja w podglądzie | zrobiony 2026-12-28 |
 | 3. „Przeglądaj” | Lista folderów z katalogu domowego i podłączonych dysków | Testy bezpieczeństwa: `..`, dowiązania poza te miejsca, foldery ukryte i bez prawa odczytu nie wychodzą na ekran | do zrobienia |
 | 4. „Zmień” w Ustawieniach | To samo okno; blokada z powodem przy trwających pobieraniach; Biblioteka pokazuje nowy folder, a stary wraca po ponownym wyborze | Testy: blokada, ukrywanie i powrót albumów, skan przerwany zmianą folderu | do zrobienia |
 | 5. Instalator i opis | Enter w `dlad install native` odkłada wybór do przeglądarki; `dlad doctor` i README mówią to samo | Testy skryptu, `shellcheck`, próba w jednorazowym kontenerze | do zrobienia |

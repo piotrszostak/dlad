@@ -21,6 +21,7 @@ _STATUS = {
     "busy": 409,
     "not_active": 409,
     "nothing_to_retry": 409,
+    "no_music_folder": 409,
 }
 
 
@@ -119,7 +120,10 @@ async def delete_jobs(state: str) -> dict:
 
 @router.post("/jobs/retry-failed")
 async def post_jobs_retry_failed() -> dict:
-    return {"count": await get_manager().retry_failed()}
+    try:
+        return {"count": await get_manager().retry_failed()}
+    except JobError as exc:
+        _raise(exc)
 
 
 @router.get("/jobs/{job_id}")

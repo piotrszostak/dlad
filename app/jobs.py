@@ -424,7 +424,13 @@ class JobManager:
 
     # -------------------------------------------------------- submit / control
 
+    @staticmethod
+    def _require_music_folder() -> None:
+        if not config.get_config().library_chosen:
+            raise JobError("no_music_folder", tr("Najpierw wybierz folder na muzykę."))
+
     async def submit(self, spec: JobSpec) -> str:
+        self._require_music_folder()
         _ensure_schema()
         p = current_preview(spec.preview_id)
         if p is None:
@@ -497,6 +503,7 @@ class JobManager:
         self._kick()
 
     async def retry(self, job_id: str) -> None:
+        self._require_music_folder()
         row = self._job_row_or_raise(job_id)
         if JobState(row["state"]) in ACTIVE_STATES or job_id in self._running:
             raise JobError("busy", tr("To zadanie jeszcze trwa."))
@@ -510,6 +517,7 @@ class JobManager:
 
     async def retry_failed(self) -> int:
         """Failed jobs and finished ones with failed tracks, from the "recent" list only."""
+        self._require_music_folder()
         rows = db.query(
             "SELECT j.id FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id "
             f"WHERE {_RECENT_SQL} AND (j.state = ? OR (j.state = ? AND EXISTS "

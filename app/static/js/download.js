@@ -3,6 +3,7 @@
 import * as api from './api.js';
 import * as ui from './ui.js';
 import * as autodownload from './autodownload.js';
+import { askFolder, onChange as onFolderChange } from './musicfolder.js';
 import { libraryAlbumHash, openAlbumFolder, showInLibrary } from './albumlinks.js';
 import { tr, counted } from './i18n.js';
 
@@ -253,7 +254,7 @@ function setPreview(entry, p) {
 
 function maybeAutoStart(entry) {
   const p = entry.preview;
-  if (!state.auto || entry.manual || entry.job || entry.submitting || !p) return;
+  if (!state.auto || entry.manual || entry.folderLater || entry.job || entry.submitting || !p) return;
   if (p.auto_ready && openIssues(entry).length === 0) startJob(entry);
 }
 
@@ -923,8 +924,9 @@ async function startJob(entry) {
   renderCard(entry);
   try {
     const total = entry.preview.tracks.filter((t) => t.selected).length;
+    const res = await sendJob(entry);
+    if (!res) return;
     const { format, target_root } = entry.opts;
-    const res = await api.post('/jobs', { preview_id: entry.id, preset_id: BASE_PRESET, format, target_root, overrides: {} });
     watchJob(entry, { id: res.id, state: 'queued', format, target_root, progress: { done: 0, total, percent: 0 } });
     if (state.active === entry && onScreen()) window.scrollTo(0, 0);
   } catch (err) {
@@ -934,6 +936,38 @@ async function startJob(entry) {
     renderCard(entry);
   }
 }
+
+// Without a music folder the server refuses, so its window opens and the download goes on by itself.
+// null: "Później", or the new folder brought a question (e.g. the album is already there).
+async function sendJob(entry) {
+  const send = () => {
+    const { format, target_root } = entry.opts;
+    return api.post('/jobs', { preview_id: entry.id, preset_id: BASE_PRESET, format, target_root, overrides: {} });
+  };
+  try {
+    return await send();
+  } catch (err) {
+    if (api.errorCode(err) !== 'no_music_folder') throw err;
+  }
+  const folder = await askFolder();
+  if (!folder) {
+    entry.folderLater = true; // "Pobieraj bez klikania" asks once for each album
+    return null;
+  }
+  entry.opts.target_root ||= folder;
+  setPreview(entry, await api.patch(`/preview/${encodeURIComponent(entry.id)}`, { target_root: entry.opts.target_root }));
+  return openIssues(entry).length ? null : send();
+}
+
+// The library moved: previews aimed at it follow. The server checks their files again (preview.library_changed).
+onFolderChange((path) => {
+  const old = libraryRoot();
+  state.roots = [{ path, role: 'library' }, ...state.roots.filter((r) => r.role !== 'library' && r.path !== path)];
+  for (const entry of state.entries.values()) {
+    if (entry.opts.target_root === old) entry.opts.target_root = path;
+    renderCard(entry);
+  }
+});
 
 async function cancelJob(entry) {
   const { job } = entry;
