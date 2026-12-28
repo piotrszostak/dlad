@@ -986,6 +986,8 @@ function onJob(entry, job) {
 
 // ---------------------------------------------------------------- notifications
 function askNotifications() {
+  // Mobile browsers have no `new Notification()` (MDN), so asking there leads nowhere; the toast stays.
+  if (/Android/i.test(navigator.userAgent)) return;
   if (state.notifyAsked || !('Notification' in window)) return;
   state.notifyAsked = true;
   if (Notification.permission === 'default') Notification.requestPermission().catch(() => {});

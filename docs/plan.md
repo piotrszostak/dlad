@@ -45,6 +45,6 @@ Decyzje: `docs/decyzje.md` (2026-12-27). Scalone z `main` 2026-12-27. Każdy kro
 | 8. Sprawdzenie na prawdziwym telefonie | zrobione 2026-12-27 w Brave (`progress/T27.md`); Brave przyciemniał jasny motyw, poprawione razem z ciemnym motywem |
 | 9. Ciemny motyw (gałąź `ciemny-motyw`) | zrobiony 2026-12-27, scalony z `main` 2026-12-27; czeka na użytkownika: sprawdzenie na telefonie (musi być podłączony) |
 | 10. Próba w podglądzie: okładka 16:9, dwa albumy naraz | zrobiona 2026-12-27, bez błędów (`progress/T27.md`) |
-| 11. Okładka 16:9 w podglądzie przycięta tak jak w pliku | wolny (decyzja 2026-12-27) |
-| 12. Bez pytania o powiadomienia na telefonie | wolny (decyzja 2026-12-27); na prawdziwym telefonie sprawdzić razem z krokiem 9 |
-| 13. Skreślenie nieaktualnych wpisów z `narzedzia/style-wyjatki.txt` | wolny (zgoda użytkownika 2026-12-27) |
+| 11. Okładka 16:9 w podglądzie przycięta tak jak w pliku | zrobiony 2026-12-28 |
+| 12. Bez pytania o powiadomienia na telefonie | zrobiony 2026-12-28; na prawdziwym telefonie sprawdzić razem z krokiem 9 |
+| 13. Skreślenie nieaktualnych wpisów z `narzedzia/style-wyjatki.txt` | zrobiony 2026-12-28 |

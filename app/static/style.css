@@ -223,7 +223,7 @@ input[type="checkbox"]:not([role="switch"]):checked::before { content: ""; width
 
 /* ui.risingCover(): while on its way, a grey print that regains its colour from the bottom (clip-path set in ui.js) */
 .rise { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1; background: var(--bg-4); color: var(--fg-2); overflow: hidden; }
-.rise-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: filter 0.5s; }
+.rise-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: filter 0.5s; }
 .rise.on .rise-img:not(.rise-color) { filter: var(--print); }
 .rise-color, .rise-fill { transition: clip-path 1.1s var(--ease); }
 .rise-fill { position: absolute; inset: 0; background: var(--fg-3); opacity: 0.35; }
