@@ -23,9 +23,10 @@ Implementation notes (T13):
 - Job rows live in `jobs`/`job_tracks` (001); title, artist, cover, folder and the review
   state live in `job_meta` (003). Track download percent is kept in memory only.
 - State groups for GET/DELETE /jobs: active = queued/downloading/processing/tagging,
-  done = done + cancelled, error = error. Every finished job is in exactly one of two lists:
-  recent (not cleared by the user, and not older than a day unless it failed) or history.
-  DELETE done/error moves jobs from recent to history; DELETE history removes them for good.
+  done = done + cancelled, error = error, history = both, the last finished first. A history
+  page also has "failed": jobs in the whole history that POST /jobs/retry-failed would take.
+  DELETE /jobs takes only state=history and removes the jobs and their logs for good.
+  (job_meta.cleared_at from 007 is no longer used.)
 - Work per album: archive check -> free space check -> downloads (pool, parallel_tracks at
   a time) -> PROCESSING (wait for metadata, naming in the helper) -> TAGGING (cover, basic
   tags, ReplayGain) -> move into place -> cover.jpg (ALBUM only) -> archive + library ->
@@ -101,15 +102,14 @@ STATE_GROUPS: dict[str, tuple[JobState, ...]] = {
     "active": ACTIVE_STATES,
     "done": (JobState.DONE, JobState.CANCELLED),
     "error": (JobState.ERROR,),
+    "history": (JobState.DONE, JobState.CANCELLED, JobState.ERROR),
 }
-RECENT_SECONDS = 24 * 3600
-# One "?": the oldest finished_at still listed. Rows without job_meta count as not cleared.
-_RECENT_SQL = (
-    "(j.state = 'error' OR (j.state IN ('done', 'cancelled') AND j.finished_at >= ?)) "
-    "AND m.cleared_at IS NULL"
+_FINISHED_AT = "COALESCE(j.finished_at, j.created_at)"
+_RETRY_FAILED_SQL = (
+    f"FROM jobs j WHERE j.state = '{JobState.ERROR.value}' OR (j.state = '{JobState.DONE.value}' "
+    "AND EXISTS (SELECT 1 FROM job_tracks t WHERE t.job_id = j.id "
+    f"AND t.state = '{TrackState.ERROR.value}'))"
 )
-_HISTORY_SQL = f"j.state IN ('done', 'cancelled', 'error') AND ({_RECENT_SQL}) IS NOT TRUE"
-_LISTS = {"recent": _RECENT_SQL, "history": _HISTORY_SQL}
 _FINISHED_TRACK = (TrackState.DONE, TrackState.SKIPPED, TrackState.ERROR)
 _HAS_TMP_FILE = (TrackState.DOWNLOADED, TrackState.TAGGED)
 _TRACK_WEIGHT = {
@@ -546,20 +546,9 @@ class JobManager:
         )
 
     async def retry_failed(self) -> int:
-        """Failed jobs and finished ones with failed tracks, from the "recent" list only."""
+        """Failed jobs and finished ones with failed tracks."""
         self._require_music_folder()
-        rows = db.query(
-            "SELECT j.id FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id "
-            f"WHERE {_RECENT_SQL} AND (j.state = ? OR (j.state = ? AND EXISTS "
-            "(SELECT 1 FROM job_tracks t WHERE t.job_id = j.id AND t.state = ?))) "
-            "ORDER BY j.created_at",
-            (
-                _now() - RECENT_SECONDS,
-                JobState.ERROR.value,
-                JobState.DONE.value,
-                TrackState.ERROR.value,
-            ),
-        )
+        rows = db.query(f"SELECT j.id {_RETRY_FAILED_SQL} ORDER BY j.created_at")
         count = 0
         for job_id in [r["id"] for r in rows]:
             try:
@@ -587,29 +576,16 @@ class JobManager:
                 "UPDATE jobs SET state = ?, error = NULL, finished_at = NULL WHERE id = ?",
                 (JobState.QUEUED.value, job_id),
             )
-            conn.execute("UPDATE job_meta SET cleared_at = NULL WHERE job_id = ?", (job_id,))
         return True
 
     def clear(self, state: str) -> int:
-        """ "done" / "error": move the listed jobs to the history; "history": delete the jobs
-        there for good, with their logs. The archive and the files stay."""
-        if state not in ("done", "error", "history"):
-            raise JobError("bad_state", tr("Można wyczyścić tylko zadania gotowe albo z błędem."))
-        source = "FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id"
-        oldest = _now() - RECENT_SECONDS
+        """Delete the finished jobs for good, with their logs. The archive and the files stay."""
         if state != "history":
-            states = tuple(s.value for s in STATE_GROUPS[state])
-            marks = ",".join("?" * len(states))
-            with db.tx() as conn:
-                moved = conn.execute(
-                    f"UPDATE job_meta SET cleared_at = ? WHERE job_id IN "
-                    f"(SELECT j.id {source} WHERE {_RECENT_SQL} AND j.state IN ({marks}))",
-                    (_now(), oldest, *states),
-                ).rowcount
-            if moved:
-                self._publish_queue()
-            return moved
-        rows = db.query(f"SELECT j.id {source} WHERE {_HISTORY_SQL}", (oldest,))
+            raise JobError("bad_state", tr("Można wyczyścić tylko historię pobrań."))
+        states = [s.value for s in STATE_GROUPS[state]]
+        rows = db.query(
+            f"SELECT id FROM jobs WHERE state IN ({','.join('?' * len(states))})", states
+        )
         ids = [r["id"] for r in rows if r["id"] not in self._running]
         if not ids:
             return 0
@@ -648,17 +624,15 @@ class JobManager:
         cursor: str | None = None,
         limit: int = 50,
     ) -> dict:
-        """{"items": [job dict], "next_cursor": str|None}"""
-        if state is not None and state not in STATE_GROUPS and state not in _LISTS:
+        """{"items": [job dict], "next_cursor": str|None}, for the history also "failed": int"""
+        if state is not None and state not in STATE_GROUPS:
             raise JobError("bad_state", tr("Nieznany filtr stanu zadań."))
         limit = max(1, min(int(limit), 200))
         ascending = state == "active"
+        sort_key = _FINISHED_AT if state == "history" else "j.created_at"
         where: list[str] = []
         params: list[Any] = []
-        if state in _LISTS:
-            where.append(_LISTS[state])
-            params.append(_now() - RECENT_SECONDS)
-        elif state is not None:
+        if state is not None:
             states = [s.value for s in STATE_GROUPS[state]]
             where.append(f"j.state IN ({','.join('?' * len(states))})")
             params.extend(states)
@@ -669,26 +643,30 @@ class JobManager:
                 params.append(f"%{escaped}%")
         if cursor:
             try:
-                created_text, cursor_id = cursor.split(":", 1)
-                created = float(created_text)
+                key_text, cursor_id = cursor.split(":", 1)
+                key = float(key_text)
             except ValueError as exc:
                 raise JobError("bad_cursor", tr("Nieprawidłowy kursor listy.")) from exc
-            where.append(f"(j.created_at, j.id) {'>' if ascending else '<'} (?, ?)")
-            params.extend([created, cursor_id])
+            where.append(f"({sort_key}, j.id) {'>' if ascending else '<'} (?, ?)")
+            params.extend([key, cursor_id])
         order = "ASC" if ascending else "DESC"
         columns, column_params = _job_columns()
         sql = (
-            f"SELECT {columns} FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id"
+            f"SELECT {columns}, {sort_key} AS sort_key "
+            "FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id"
             + (" WHERE " + " AND ".join(where) if where else "")
-            + f" ORDER BY j.created_at {order}, j.id {order} LIMIT ?"
+            + f" ORDER BY sort_key {order}, j.id {order} LIMIT ?"
         )
         rows = db.query(sql, (*column_params, *params, limit + 1))
         more = len(rows) > limit
         rows = rows[:limit]
         tracks = self._tracks_for([r["id"] for r in rows])
         items = [self._job_dict(r, tracks.get(r["id"], [])) for r in rows]
-        next_cursor = f"{rows[-1]['created_at']!r}:{rows[-1]['id']}" if more and rows else None
-        return {"items": items, "next_cursor": next_cursor}
+        next_cursor = f"{rows[-1]['sort_key']!r}:{rows[-1]['id']}" if more and rows else None
+        page = {"items": items, "next_cursor": next_cursor}
+        if state == "history":
+            page["failed"] = db.query_one(f"SELECT COUNT(*) AS n {_RETRY_FAILED_SQL}")["n"]
+        return page
 
     def get_job(self, job_id: str) -> dict | None:
         row = self._job_row(job_id)

@@ -91,17 +91,11 @@ Nazwy kategorii SponsorBlock (sprawdzone 2026-12-28; angielskie: https://wiki.sp
 
 ## Poprawki ekranu „Pobieranie” (uwagi użytkownika z 2026-12-28)
 
-Nic z tego nie jest jeszcze zrobione. Każdy krok kończy się testami, sprawdzeniem w podglądzie (telefon i komputer, polski i angielski, jasny i ciemny motyw) i commitem.
+Decyzje: `docs/decyzje.md` (2026-12-28, ostatnie wpisy). Każdy krok kończy się testami, sprawdzeniem w podglądzie (telefon i komputer, polski i angielski, jasny i ciemny motyw) i commitem.
 
 | Krok | Co widać po kroku | Jak sprawdzić | Stan |
 |---|---|---|---|
 | 1. Wklejenie czegoś innego niż link | Jedno powiadomienie zamiast wielu. Przyczyna z kodu: pole dzieli tekst po spacjach i każde słowo wysyła jako osobny link, a każde daje własny błąd | Najpierw odtworzyć: zdanie z kilkunastu słów; potem zdanie, sam zły adres, dobry link w środku zdania, kilka dobrych linków, dobre razem ze złymi | zrobione |
 | 2. Bez tekstu pod polem | Znika cały opis „Podgląd otworzy się sam po wklejeniu albo po Enterze. Kilka linków: każdy w osobnej linii.” (założenie: oba zdania) | Odstęp między polem a „Pobieraj bez klikania”; `tests/test_i18n.py` | zrobione |
-| 3. „Historia” zamiast „Gotowe i błędy” | Jedna część „Historia” i jedno „Wyczyść historię” zamiast „Wyczyść gotowe” i „Wyczyść błędy” | Gotowe, błąd, anulowane, album z częścią nieudanych utworów, wyszukiwanie, link do historii z Biblioteki | czeka na pytania 1 i 2 |
-| 4. „i” po najechaniu myszą | Wyjaśnienie otwiera się po najechaniu, w całej aplikacji; na dotyku i z klawiatury jak dotąd | Mysz: da się wejść na tekst i kliknąć link (cookies, tokeny PO); kliknięcie po najechaniu nie zamyka od razu; dotyk, Tab, Enter, Esc | czeka na pytanie 3 |
-
-Do dopytania przed krokami 3 i 4:
-
-1. Dziś są dwie listy: „Gotowe i błędy” (ostatnia doba, błędy do wyczyszczenia) i pod nią „Historia pobrań” z wyszukiwarką. Połączyć je w jedną „Historię” (rekomendowane), czy tylko zmienić nazwę pierwszej? W połączonej: czy „Ponów nieudane” i szczegóły błędu zostają (rekomendowane: tak, bo inaczej nie da się dokończyć nieudanych pobrań)?
-2. „Wyczyść gotowe” i „Wyczyść błędy” dziś tylko przenoszą do historii, a „Wyczyść historię” kasuje na dobre, razem z logami, po potwierdzeniu. Czy jedyny przycisk ma kasować na dobre (rekomendowane, z potwierdzeniem)? Zmienia to decyzję z 2026-12-27 o czyszczeniu Kolejki.
-3. Wyjaśnienie „i” stoi teraz w układzie strony, więc dłuższe odsuwa to, co pod nim. Przy najechaniu ekran skakałby pod myszą. Pokazywać je nad stroną, obok „i”, bez przesuwania reszty (rekomendowane), czy zostawić w układzie?
+| 3. „Historia” zamiast „Gotowe i błędy” | Jedna część „Historia” i jedno „Wyczyść historię” zamiast „Wyczyść gotowe” i „Wyczyść błędy” | Gotowe, błąd, anulowane, album z częścią nieudanych utworów, wyszukiwanie, link do historii z Biblioteki | zrobione |
+| 4. „i” po najechaniu myszą | Wyjaśnienie otwiera się po najechaniu, w całej aplikacji; na dotyku i z klawiatury jak dotąd | Mysz: da się wejść na tekst i kliknąć link (cookies, tokeny PO); kliknięcie po najechaniu nie zamyka od razu; dotyk, Tab, Enter, Esc | w trakcie |

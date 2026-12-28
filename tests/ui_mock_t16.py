@@ -111,7 +111,7 @@ def _job(title: str, artist: str, state_: str, tracks: list[dict], **extra: Any)
 def _list_of(job: dict) -> str:
     if job["state"] in ("queued", "downloading", "processing", "tagging"):
         return "active"
-    return "history" if job.get("cleared") else "recent"
+    return "history"
 
 
 def seed() -> None:
@@ -146,7 +146,6 @@ def seed() -> None:
             error={"code": "network", "message_pl": "Brak połączenia z YouTube."}
             if state_ == "error"
             else None,
-            cleared=True,
         )
     live = [_track(i, n, "queued") for i, n in enumerate(names[:4])]
     _job("A Love Supreme", "John Coltrane", "downloading", live)
@@ -258,28 +257,27 @@ def create_app() -> FastAPI:
             and q.casefold() in f"{j['title']} {j['artist']}".casefold()
         ]
         more = len(items) > cursor + limit
+        if state == "history":
+            items.sort(key=lambda j: j["finished_at"] or j["created_at"], reverse=True)
         return {
+            "failed": sum(j["state"] == "error" for j in jobs.values()),
             "items": items[cursor : cursor + limit],
             "next_cursor": str(cursor + limit) if more else None,
         }
 
     @router.delete("/jobs")
     async def clear_jobs(state: str) -> dict:
-        if state == "history":
-            gone = [k for k, j in jobs.items() if _list_of(j) == "history"]
-            for k in gone:
-                del jobs[k]
-        else:
-            states = ("done", "cancelled") if state == "done" else ("error",)
-            gone = [k for k, j in jobs.items() if _list_of(j) == "recent" and j["state"] in states]
-            for k in gone:
-                jobs[k]["cleared"] = True
+        if state != "history":
+            raise _error(400, "Można wyczyścić tylko historię pobrań.", "bad_state")
+        gone = [k for k, j in jobs.items() if _list_of(j) == "history"]
+        for k in gone:
+            del jobs[k]
         ui_mock.publish("queue", "queue.changed", queue_status())
         return {"deleted": len(gone)}
 
     @router.post("/jobs/retry-failed")
     async def retry_failed() -> dict:
-        failed = [j for j in jobs.values() if j["state"] == "error" and _list_of(j) == "recent"]
+        failed = [j for j in jobs.values() if j["state"] == "error"]
         for job in failed:
             await retry(job["id"])
         return {"retried": len(failed)}
@@ -300,7 +298,7 @@ def create_app() -> FastAPI:
     @router.post("/jobs/{jid}/retry")
     async def retry(jid: str) -> dict:
         job = _get(jid)
-        job.update(state="queued", error=None, tracks=[], cleared=False)
+        job.update(state="queued", error=None, tracks=[])
         job["progress"].update(done=0, percent=0.0)
         ui_mock.publish(f"job:{jid}", "job.state", copy.deepcopy(job))
         ui_mock._spawn(ui_mock.run_job(job))

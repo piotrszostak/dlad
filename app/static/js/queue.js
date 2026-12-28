@@ -1,6 +1,6 @@
 // Downloads next to the link box (owner: T16; screen "Pobieranie", download.js): albums being fetched as covers that
-// regain their colour (SSE), waiting jobs, the brake, finished jobs and the download history. Empty parts are hidden.
-// Job dict, GET /queue, the "recent" and "history" lists and events: app/jobs.py docstring; SSE envelope: api.js.
+// regain their colour (SSE), waiting jobs, the brake and the history of finished jobs. Empty parts are hidden.
+// Job dict, GET /queue, the "history" list and events: app/jobs.py docstring; SSE envelope: api.js.
 import * as api from './api.js';
 import * as ui from './ui.js';
 import { libraryAlbumHash, openAlbumFolder } from './albumlinks.js';
@@ -15,7 +15,7 @@ const STATE_LABELS = {
 };
 const MAX_PAGES = 10;
 
-const jobs = new Map(); // id -> job dict: active and recent ones, the older are only in the history
+const jobs = new Map(); // id -> job dict, active ones only; the finished are in `history`
 const cards = new Map(); // active id -> {root, big, update}
 const live = new Map(); // id -> {event: last ProgressEvent, percents: Map(track key -> download percent)}
 const openDetails = new Set(); // ids with "Szczegóły techniczne" expanded
@@ -100,20 +100,13 @@ async function fetchAll(state) {
   return items;
 }
 
-let loadedOnce = false;
-
 async function loadJobs() {
-  const [active, recent] = await Promise.all([fetchAll('active'), fetchAll('recent')]);
-  const before = [...jobs.values()].filter((j) => !ACTIVE.has(j.state)).map((j) => j.id);
+  const [active] = await Promise.all([fetchAll('active'), history && !history.broken ? syncHistory() : showHistory()]);
   jobs.clear();
-  for (const job of [...active, ...recent]) jobs.set(job.id, job);
+  for (const job of active) jobs.set(job.id, job);
   for (const id of [...live.keys()]) if (!jobs.has(id)) live.delete(id);
-  // The first visit builds the history anyway; later only when a finished job left the list above.
-  if (!loadedOnce || before.some((id) => !jobs.has(id))) showHistory();
-  loadedOnce = true;
   els.failed.hidden = true;
   renderActive();
-  renderFinished();
 }
 
 async function load() {
@@ -236,13 +229,12 @@ function renderActive() {
   els.waitingBox.hidden = active.length === now.length;
 }
 
-// ---------------------------------------------------------------- finished jobs
-function retryButton(job, kind, after = null) {
+// ---------------------------------------------------------------- history
+function retryButton(job) {
   const retry = button(tr('Ponów'), async () => {
     retry.disabled = true;
     if (await act(api.post(jobUrl(job, 'retry')), tr('Ponowiono pobieranie.')) === null) retry.disabled = false;
-    else if (after) after();
-  }, { kind, iconName: 'rotate-ccw', title: tr('Pobierz ponownie nieudane utwory') });
+  }, { kind: 'outline q-big', iconName: 'rotate-ccw', title: tr('Pobierz ponownie nieudane utwory') });
   retry.setAttribute('aria-label', tr('Ponów: {title}', { title: titleOf(job) }));
   return retry;
 }
@@ -277,6 +269,7 @@ function finishedCard(job) {
   cover.show(job.cover_thumb);
   cover.progress(fetchedPercent(job));
   const failed = failedTracks(job).length;
+  const date = new Date(finishedAt(job) * 1000).toLocaleDateString(locale);
   const inLibrary = job.state === 'done' && job.album_id != null;
   const details = job.state === 'error' || failed ? ui.collapsible(tr('Szczegóły techniczne'), () => technical(job), {
     open: openDetails.has(job.id),
@@ -285,83 +278,103 @@ function finishedCard(job) {
   return el('article', { class: 'q-item' },
     el('div', { class: 'q-row' }, cover.el, el('div', { class: 'q-body' },
       el('h3', { class: 'q-name', text: titleOf(job) }),
-      el('p', { class: 'muted q-sub', text: [job.artist, job.format, job.state === 'done' ? null : countText(job)].filter(Boolean).join(', ') }),
+      el('p', { class: 'muted q-sub', text: [job.artist, job.format, date, job.state === 'done' ? null : countText(job)].filter(Boolean).join(', ') }),
       stateLine(job),
       failed && job.state === 'done' ? el('p', { class: 'warn-line' }, icon('alert'),
         el('span', { text: tr('Nie pobrano: {what}', { what: counted(failed, 'utwór', 'utwory', 'utworów') }) })) : null,
       job.needs_review ? el('p', { class: 'warn-line small' }, icon('alert'),
         el('span', { text: tr('Do sprawdzenia: {reasons}', { reasons: (job.review_reasons || []).join(', ') || tr('tak') }) })) : null,
       el('div', { class: 'q-actions' },
-        retryable(job) ? retryButton(job, 'outline q-big') : null,
+        retryable(job) ? retryButton(job) : null,
         inLibrary ? el('a', { class: 'btn link', attrs: { href: libraryAlbumHash(job.album_id) } }, el('span', { text: tr('W bibliotece') })) : null,
         inLibrary ? button(tr('Otwórz folder'), () => openAlbumFolder(job.album_id), { kind: 'link' }) : null))),
     details);
 }
 
-let finishedKey = null;
+const finishedAt = (job) => job.finished_at || job.created_at || 0;
 
-function renderFinished() {
-  const finished = [...jobs.values()].filter((j) => !ACTIVE.has(j.state))
-    .sort((a, b) => (b.finished_at || b.created_at || 0) - (a.finished_at || a.created_at || 0));
-  const key = JSON.stringify(finished);
-  if (key === finishedKey) return; // a rebuild would lose the focus and the place in an open log
-  finishedKey = key;
-  els.finished.replaceChildren(...finished.map(finishedCard));
-  els.finishedBox.hidden = !finished.length;
-  els.retryAll.hidden = !finished.some((j) => j.state === 'error' || (j.state === 'done' && failedTracks(j).length));
-  els.clearDone.hidden = !finished.some((j) => j.state === 'done' || j.state === 'cancelled');
-  els.clearErrors.hidden = !finished.some((j) => j.state === 'error');
+// The list on the screen: {q, list (ui.lazyList), box, rows: Map(id -> {key, at, node}), ready: the first page}.
+let history = null;
+
+// The same job keeps its element: a rebuild would lose the focus and the place in an open log.
+function rowOf(from, job) {
+  const key = JSON.stringify(job);
+  const old = from.rows.get(job.id);
+  if (old && old.key === key) return old.node;
+  const node = finishedCard(job);
+  if (old) old.node.replaceWith(node);
+  from.rows.set(job.id, { key, at: finishedAt(job), node });
+  return node;
 }
 
-async function bulk(promise, message) {
-  if ((await act(promise, message)) !== null) scheduleReload();
+function dropRow(id) {
+  const row = history && history.rows.get(id);
+  if (!row) return;
+  row.node.remove();
+  history.rows.delete(id);
 }
 
-// ---------------------------------------------------------------- history
-function historyRow(job) {
-  const cover = ui.risingCover();
-  cover.show(job.cover_thumb);
-  cover.progress(fetchedPercent(job));
-  const date = new Date((job.finished_at || job.created_at) * 1000).toLocaleDateString(locale);
-  const row = el('article', { class: 'q-old' }, cover.el,
-    el('div', { class: 'q-old-text' },
-      el('strong', { text: titleOf(job) }),
-      el('span', { class: 'small muted', text: [job.artist, job.format, date, STATE_LABELS[job.state], countText(job)].filter(Boolean).join(', ') }),
-      job.state === 'error' && job.error ? el('span', { class: 'small q-old-error', text: job.error.message_pl || job.error.code }) : null),
-    retryable(job) ? retryButton(job, 'link', () => row.remove()) : null);
-  return row;
-}
+const historyPage = (q, cursor) => {
+  const params = new URLSearchParams({ state: 'history' });
+  if (q) params.set('q', q);
+  if (cursor) params.set('cursor', cursor);
+  return api.get(`/jobs?${params}`);
+};
 
-let historyReady = null; // the first page
+// The buttons work on the whole history, so next to search results they would touch more than they show.
+function showTools(q, page) {
+  if (!q) els.historyBox.hidden = !page.items.length;
+  els.clearHistory.hidden = !!q || !page.items.length;
+  els.retryAll.hidden = !!q || !page.failed;
+}
 
 function showHistory() {
   const q = els.search.value.trim();
-  els.clearHistory.hidden = true;
-  const list = ui.lazyList({
-    empty: tr('Nic nie pasuje do wyszukiwania.'),
+  const mine = { q, rows: new Map() };
+  mine.list = ui.lazyList({
+    cls: 'q-list',
+    empty: () => (q ? tr('Nic nie pasuje do wyszukiwania.') : ''),
     fetchPage: async (cursor) => {
-      const params = new URLSearchParams({ state: 'history' });
-      if (q) params.set('q', q);
-      if (cursor) params.set('cursor', cursor);
-      const page = await api.get(`/jobs?${params}`).catch((err) => { els.historyBox.hidden = false; throw err; }); // to show the error
-      if (!cursor && !q) els.historyBox.hidden = !page.items.length;
-      // Only with the whole history in view: next to search results it would delete more than they show.
-      if (!els.search.value.trim() && !q && page.items.length) els.clearHistory.hidden = false;
+      const page = await historyPage(q, cursor).catch((err) => {
+        els.historyBox.hidden = false; // to show the error
+        mine.broken = true;
+        throw err;
+      });
+      if (!cursor && history === mine) showTools(q, page);
       return page;
     },
-    renderItem: historyRow,
+    renderItem: (job) => rowOf(mine, job),
   });
-  els.history.replaceChildren(list.el);
-  historyReady = list.more(); // a hidden list does not load by itself
+  mine.box = mine.list.el.querySelector('.lazy-list');
+  history = mine;
+  els.history.replaceChildren(mine.list.el);
+  mine.ready = mine.list.more(); // a hidden list does not load by itself
+  return mine.ready;
+}
+
+// Brings the start of the list up to date without touching the rest.
+async function syncHistory() {
+  const mine = history;
+  await mine.ready;
+  const page = await historyPage(mine.q);
+  if (history !== mine) return; // another search meanwhile
+  const ids = new Set(page.items.map((j) => j.id));
+  const end = page.next_cursor ? finishedAt(page.items.at(-1)) : -Infinity;
+  for (const [id, row] of [...mine.rows]) if (!ids.has(id) && row.at > end) dropRow(id);
+  page.items.forEach((job, i) => {
+    const node = rowOf(mine, job);
+    if (mine.box.children[i] !== node) mine.box.insertBefore(node, mine.box.children[i] || null);
+  });
+  showTools(mine.q, page);
 }
 
 function confirmClearHistory() {
   ui.modal({
     title: tr('Wyczyścić historię?'),
-    content: el('p', { text: tr('Znikną wszystkie pobrania z historii razem z ich logami. Muzyka i Biblioteka zostają bez zmian. Tego nie da się cofnąć.') }),
+    content: el('p', { text: tr('Znikną wszystkie pobrania z historii, także nieudane, razem z ich logami. Muzyka i Biblioteka zostają bez zmian. Tego nie da się cofnąć.') }),
     actions: [
       { label: tr('Anuluj'), onClick: () => {} },
-      { label: tr('Wyczyść historię'), kind: 'primary', onClick: () => { act(api.del('/jobs?state=history')).then((res) => { if (res) showHistory(); }); } },
+      { label: tr('Wyczyść historię'), kind: 'primary', onClick: () => { act(api.del('/jobs?state=history')).then((res) => { if (res) scheduleReload(); }); } },
     ],
   });
 }
@@ -370,11 +383,20 @@ function confirmClearHistory() {
 function onJob(type, data, topic) {
   if (!data) return;
   if (type === 'job.state' && data.id) {
-    const old = jobs.get(data.id);
-    jobs.set(data.id, data);
-    if (!ACTIVE.has(data.state) || data.state === 'queued') live.delete(data.id);
+    if (data.state === 'queued') live.delete(data.id);
+    if (ACTIVE.has(data.state)) {
+      jobs.set(data.id, data);
+      dropRow(data.id);
+    } else {
+      jobs.delete(data.id);
+      live.delete(data.id);
+      if (history && !history.q) { // at once, so that the album does not vanish for a moment
+        history.box.prepend(rowOf(history, data));
+        els.historyBox.hidden = false;
+      }
+      scheduleReload();
+    }
     renderActive();
-    if (!ACTIVE.has(data.state) || (old && !ACTIVE.has(old.state))) renderFinished();
   } else if (type === 'job.progress') {
     const id = data.job_id || topic.slice(4);
     const job = jobs.get(id);
@@ -395,10 +417,9 @@ function onQueue(type, data) {
 }
 
 // ---------------------------------------------------------------- screen
-// "#/download?history" (link in the Library): the lists above load first, or they would push it away.
+// "#/download?history" (link in the Library): the parts above load first, or they would push it away.
 export async function openHistory() {
   await refresh();
-  await historyReady;
   els.historyBox.scrollIntoView();
 }
 
@@ -410,10 +431,9 @@ export function render(root) {
     failed: el('div'),
     now: el('div', { class: 'q-list' }),
     waiting: el('div', { class: 'q-list' }),
-    finished: el('div', { class: 'q-list' }),
-    retryAll: linkButton(tr('Ponów nieudane'), () => bulk(api.post('/jobs/retry-failed'), tr('Ponowiono nieudane.'))),
-    clearDone: linkButton(tr('Wyczyść gotowe'), () => bulk(api.del('/jobs?state=done'), tr('Przeniesiono do historii pobrań.'))),
-    clearErrors: linkButton(tr('Wyczyść błędy'), () => bulk(api.del('/jobs?state=error'), tr('Przeniesiono do historii pobrań.'))),
+    retryAll: linkButton(tr('Ponów nieudane'), async () => {
+      if (await act(api.post('/jobs/retry-failed'), tr('Ponowiono nieudane.')) !== null) scheduleReload();
+    }),
     search: el('input', { class: 'q-search', attrs: { type: 'search', placeholder: tr('Szukaj w historii'), 'aria-label': tr('Szukaj w historii'), spellcheck: 'false' } }),
     history: el('div'),
     clearHistory: linkButton(tr('Wyczyść historię'), confirmClearHistory),
@@ -424,13 +444,11 @@ export function render(root) {
   });
   els.nowBox = el('section', { class: 'q-section' }, el('h2', { text: tr('Pobiera się') }), els.now);
   els.waitingBox = el('section', { class: 'q-section' }, el('h2', { text: tr('Następne w kolejce') }), els.waiting);
-  els.finishedBox = el('section', { class: 'q-section' }, el('h2', { text: tr('Gotowe i błędy') }), els.finished,
-    el('div', { class: 'q-tools' }, els.retryAll, els.clearDone, els.clearErrors));
   els.historyBox = el('section', { class: 'q-section q-history' },
-    el('div', { class: 'q-history-head' }, el('h2', { text: tr('Historia pobrań') }), els.clearHistory),
+    el('div', { class: 'q-history-head' }, el('h2', { text: tr('Historia') }), el('div', { class: 'q-tools' }, els.retryAll, els.clearHistory)),
     el('label', { class: 'q-search-box' }, ui.icon('search'), els.search), els.history);
-  for (const node of [els.brake, els.failed, els.nowBox, els.waitingBox, els.finishedBox, els.historyBox, els.clearHistory]) node.hidden = true;
-  root.append(els.failed, els.brake, els.nowBox, els.waitingBox, els.finishedBox, els.historyBox);
+  for (const node of [els.brake, els.failed, els.nowBox, els.waitingBox, els.historyBox, els.retryAll, els.clearHistory]) node.hidden = true;
+  root.append(els.failed, els.brake, els.nowBox, els.waitingBox, els.historyBox);
   api.subscribe('job:*', onJob);
   api.subscribe('queue', onQueue);
   api.subscribe('system', onQueue);

@@ -845,53 +845,48 @@ async def test_list_search_and_cursor(manager: jobs.JobManager, fake_pool: FakeP
     assert manager.list_jobs(state="active")["items"] == []
 
 
-async def test_clearing_moves_jobs_to_history(
+async def test_history_lists_every_finished_job_and_clears_them_for_good(
     manager: jobs.JobManager, fake_pool: FakePool
 ) -> None:
-    def ids(state: str) -> list[str]:
-        return [j["id"] for j in manager.list_jobs(state=state)["items"]]
+    def ids() -> list[str]:
+        return [j["id"] for j in manager.list_jobs(state="history")["items"]]
 
-    p = await make_preview(1)
-    done = await manager.submit(make_spec(p))
+    done = await manager.submit(make_spec(await make_preview(1)))
     await wait_job(manager, done)
     fake_pool.fail = {vid(2): "network"}
-    p = await make_preview(2)
-    failed = await manager.submit(make_spec(p))
-    await wait_job(manager, failed)
-    db.execute("UPDATE jobs SET state = 'error' WHERE id = ?", (failed,))
-    assert ids("recent") == [failed, done]
-    assert ids("history") == []
-
-    assert manager.clear("done") == 1
-    assert ids("recent") == [failed]
-    assert ids("history") == [done]
-    assert manager.job_log(done) != ""
-    assert manager.clear("done") == 0  # already in the history
-
-    assert manager.clear("error") == 1
-    assert ids("history") == [failed, done]
-    assert await manager.retry_failed() == 0  # only what the "Gotowe i błędy" list shows
+    partial = await manager.submit(make_spec(await make_preview(2)))
+    await wait_job(manager, partial)
+    # cleared_at: set by older versions, which had two lists
+    db.execute("UPDATE job_meta SET cleared_at = 1 WHERE job_id = ?", (partial,))
+    page = manager.list_jobs(state="history")
+    assert ids() == [partial, done]
+    assert page["failed"] == 1  # a finished album with a failed track counts too
 
     fake_pool.fail.clear()
-    await manager.retry(failed)  # from the history: back in the queue, then in the list above
-    await wait_job(manager, failed)
-    assert ids("recent") == [failed]
-    assert ids("history") == [done]
+    assert await manager.retry_failed() == 1
+    assert ids() == [done]
+    await wait_job(manager, partial)
+    assert ids() == [partial, done]
+    assert manager.list_jobs(state="history", limit=1)["failed"] == 0
 
-    assert manager.clear("history") == 1
+    for state in ("done", "error", "active"):
+        with pytest.raises(jobs.JobError):
+            manager.clear(state)
+    assert manager.clear("history") == 2
     assert manager.get_job(done) is None
-    assert manager.job_log(failed) != ""
-    assert len(db.query("SELECT * FROM archive")) == 2  # archive stays
+    assert ids() == []
+    assert not manager.log_path(partial).exists()
+    assert len(db.query("SELECT * FROM archive")) == 2  # archive stays, the albums share a track
 
 
-async def test_finished_jobs_pass_to_history_after_a_day_but_errors_wait(
+async def test_history_starts_with_the_last_finished_job(
     manager: jobs.JobManager, fake_pool: FakePool
 ) -> None:
     ids = {}
     for name, hours, state in (
-        ("fresh", 23, "done"),
+        ("retried", 0, "done"),
         ("old", 25, "done"),
-        ("cancelled", 25, "cancelled"),
+        ("cancelled", 2, "cancelled"),
         ("failed", 900, "error"),
     ):
         ids[name] = await manager.submit(make_spec(await make_preview(1)))
@@ -900,10 +895,11 @@ async def test_finished_jobs_pass_to_history_after_a_day_but_errors_wait(
             "UPDATE jobs SET state = ?, finished_at = ? WHERE id = ?",
             (state, time.time() - hours * 3600, ids[name]),
         )
-    recent = {j["id"] for j in manager.list_jobs(state="recent")["items"]}
-    history = {j["id"] for j in manager.list_jobs(state="history")["items"]}
-    assert recent == {ids["fresh"], ids["failed"]}
-    assert history == {ids["old"], ids["cancelled"]}
+    first = manager.list_jobs(state="history", limit=3)
+    rest = manager.list_jobs(state="history", limit=3, cursor=first["next_cursor"])
+    listed = [j["id"] for j in first["items"] + rest["items"]]
+    assert listed == [ids[n] for n in ("retried", "cancelled", "old", "failed")]
+    assert rest["next_cursor"] is None
 
 
 def test_api_job_follows_collision_choice_from_preview(fake_pool: FakePool) -> None:
@@ -984,8 +980,7 @@ def test_api_flow(fake_pool: FakePool) -> None:
         assert client.get("/api/jobs/nope").status_code == 404
         assert client.get("/api/jobs", params={"state": "weird"}).status_code == 400
         assert client.delete("/api/jobs", params={"state": "active"}).status_code == 400
-        assert client.delete("/api/jobs", params={"state": "done"}).json() == {"deleted": 1}
-        assert client.get("/api/jobs", params={"state": "recent"}).json()["items"] == []
+        assert client.delete("/api/jobs", params={"state": "done"}).status_code == 400
         assert client.delete("/api/jobs", params={"state": "history"}).json() == {"deleted": 1}
 
         bad = client.post("/api/jobs", json={"preview_id": "missing"})

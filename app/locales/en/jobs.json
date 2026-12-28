@@ -16,7 +16,7 @@
  "To zadanie już się zakończyło.": "This job has already finished.",
  "To zadanie jeszcze trwa.": "This job is still running.",
  "W tym zadaniu nie ma czego ponawiać.": "There is nothing to retry in this job.",
- "Można wyczyścić tylko zadania gotowe albo z błędem.": "Only finished or failed jobs can be cleared.",
+ "Można wyczyścić tylko historię pobrań.": "Only the download history can be cleared.",
  "Nieznany filtr stanu zadań.": "Unknown job state filter.",
  "Hamulec: kolejka wstrzymana na {brake_seconds} min ({code}).": "Brake: queue paused for {brake_seconds} min ({code}).",
  "Błąd zadania [{code}]: {message}": "Job error [{code}]: {message}",
