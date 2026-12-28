@@ -62,3 +62,29 @@ Decyzje: `docs/decyzje.md` (2026-12-28). Wszystkie kroki zrobione. Każdy krok k
 | 5. Instalator i opis | Enter w `dlad install native` odkłada wybór do przeglądarki; `dlad doctor` i README mówią to samo | Testy skryptu, `shellcheck`, próba w jednorazowym kontenerze | zrobiony 2026-12-28 |
 
 Przed końcem: `/code-review low`, bo dochodzi zapis konfiguracji przez serwer i pokazywanie nazw folderów.
+
+## Ekran „Pobieranie” i czytelne Ustawienia
+
+Decyzje: `docs/decyzje.md` (2026-12-28, ostatnie wpisy). Każdy krok kończy się testami, sprawdzeniem w podglądzie (telefon i komputer, polski i angielski, jasny i ciemny motyw) i commitem.
+
+| Krok | Co widać po kroku | Jak sprawdzić | Stan |
+|---|---|---|---|
+| 1. SponsorBlock | Nazwa „SponsorBlock”, kafelki z oficjalnymi nazwami i podpowiedzią | Mysz, fokus z klawiatury, przytrzymanie palcem nie przełącza kafelka, krótkie dotknięcie przełącza | do zrobienia |
+| 2. Trzy grupy w Ustawieniach | „Pobieranie”, „Dostęp do YouTube”, „Aktualizacje i narzędzia”; stan po prawej, krótka treść, reszta pod „i” | Każdy wiersz zwinięty i rozwinięty; ostrzeżenie przy cookies widoczne; wiersz yt-dlp otwiera się sam przy nowej wersji | do zrobienia |
+| 3. Jeden ekran „Pobieranie” | Trzy miejsca w nagłówku; link i podgląd obok pobieranych, błędów i historii | Stare adresy, wstecz, kilka podglądów, kanał, „Pobieraj bez klikania”, „Dobierz brakujące”, link do historii z Biblioteki, przerwa narzucona przez YouTube | do zrobienia |
+| 4. Przejście albumu i puste części | Po „Pobierz” album przechodzi do „Pobiera się”; puste części, okładka i liczba w nagłówku znikają | Sekwencja z prawdziwym albumem w folderze próbnym: od linku do gotowego, także z błędem i anulowaniem | do zrobienia |
+| 5. Teksty i README | Napisy „Wklej link na górze ekranu” i zrzuty zgodne z nowym ekranem | `tests/test_i18n.py`, przeszukanie starych nazw | do zrobienia |
+
+Nazwy kategorii SponsorBlock (sprawdzone 2026-12-28; angielskie: https://wiki.sponsor.ajay.app/w/Segment_Categories, polskie: https://github.com/ajayyy/ExtensionTranslations, `pl/messages.json`):
+
+| Identyfikator | Po polsku | Po angielsku | Podpowiedź |
+|---|---|---|---|
+| `music_offtopic` | Muzyka: Sekcja niemuzyczna | Music: Non-Music Section | Części teledysku bez muzyki |
+| `sponsor` | Sponsor | Sponsor | Płatna reklama cudzego produktu |
+| `selfpromo` | Nieopłacona/Własna promocja | Unpaid/Self Promotion | Własne produkty twórcy i niepłatne polecenia |
+| `intro` | Przerwa/Animowane intro | Intermission/Intro Animation | Stała czołówka albo przerwa bez treści |
+| `outro` | Ekran końcowy/Napisy | Endcards/Credits (Outro) | Napisy i plansze na końcu |
+| `interaction` | Przypomnienie o interakcji (Subskrybuj) | Interaction Reminder (Subscribe) | Prośby o polubienie albo subskrypcję |
+| `preview` | Zapowiedź/Podsumowanie | Preview/Recap | Urywki, które powtarzają się dalej albo w innym odcinku |
+| `filler` | Wypełniacze/Żarty | Tangents/Jokes | Dygresje i żarty |
+| `hook` | Zaczepka/Powitanie | Hook/Greetings | Zajawka filmu, powitania i pożegnania |
