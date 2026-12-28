@@ -4,6 +4,7 @@
 import * as api from './api.js';
 import * as ui from './ui.js';
 import { albumPage } from './album.js';
+import { onChange as onFolderChange } from './musicfolder.js';
 import { libraryAlbumHash } from './albumlinks.js';
 import { countText } from './queue.js';
 import { tr, counted } from './i18n.js';
@@ -338,6 +339,14 @@ api.subscribe('queue', async (type, data) => {
 });
 api.subscribe('job:*', (type, job) => {
   if (type === 'job.state' && job && leadJob && state.job && job.id === state.job.id) leadJob.update(job);
+});
+
+// Another music folder: the wall shows its albums, and an open album may not be among them.
+onFolderChange(() => {
+  wallKept = false;
+  if (!shown) return; // the next visit reads the wall again
+  if (els.wall.hidden) location.hash = '#/library';
+  else showList();
 });
 
 ui.registerScreen('library', { render, onShow });

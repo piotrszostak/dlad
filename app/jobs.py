@@ -121,14 +121,22 @@ _TRACK_WEIGHT = {
     TrackState.SKIPPED: 1.0,
     TrackState.ERROR: 1.0,
 }
+
+
 # Columns of a job row. album_id is derived at read time: the library album that holds the
-# job's first placed track (null for jobs without one, e.g. removed from the library).
-_JOB_COLUMNS = (
-    "j.*, m.title, m.artist, m.cover_thumb, m.folder, m.needs_review, m.review_reasons, "
-    "m.track_titles, (SELECT lt.album_id FROM job_tracks t "
-    "JOIN library_tracks lt ON lt.path = t.final_path "
-    "WHERE t.job_id = j.id ORDER BY t.rowid LIMIT 1) AS album_id"
-)
+# job's first placed track (null for jobs without one, e.g. removed from the library or left
+# in a music folder that is no longer used).
+def _job_columns() -> tuple[str, tuple[Any, ...]]:
+    """The columns and the parameters they need, which come before those of the WHERE."""
+    here, params = paths.in_roots_sql("lt.path")
+    return (
+        "j.*, m.title, m.artist, m.cover_thumb, m.folder, m.needs_review, m.review_reasons, "
+        "m.track_titles, (SELECT lt.album_id FROM job_tracks t "
+        "JOIN library_tracks lt ON lt.path = t.final_path "
+        f"WHERE t.job_id = j.id AND {here} ORDER BY t.rowid LIMIT 1) AS album_id",
+        params,
+    )
+
 
 # Interrupt reasons of a running job.
 _CANCEL = "cancel"
@@ -306,6 +314,10 @@ def _file_exists(path: str) -> bool:
         return paths.ensure_allowed(path).is_file()
     except paths.PathError:
         return False
+
+
+def _in_music_folders(path: str) -> bool:
+    return any(Path(path).is_relative_to(root) for root in paths.allowed_roots())
 
 
 def _remove_old_logs(logs_dir: Path, max_age_days: int) -> int:
@@ -512,8 +524,26 @@ class JobManager:
         if self._only_ids is not None:
             self._only_ids.add(job_id)
         self._log(job_id, tr("Ponowienie nieudanych utworów."))
+        self._leave_old_folder(job_id, row["spec"])
         self._publish_state(job_id)
         self._kick()
+
+    def _leave_old_folder(self, job_id: str, spec_text: str) -> None:
+        """A job aimed at a folder that is no longer used goes to the present library."""
+        spec = db.loads(spec_text)
+        target = Path(spec["target_root"]).expanduser().resolve()
+        if target in paths.allowed_roots():
+            return
+        spec["target_root"] = str(config.get_config().library)
+        self._set_job(job_id, spec=db.dumps(spec))
+        self._log(
+            job_id,
+            tr(
+                "Folder {old} nie jest już używany, pobieram do {new}.",
+                old=target,
+                new=spec["target_root"],
+            ),
+        )
 
     async def retry_failed(self) -> int:
         """Failed jobs and finished ones with failed tracks, from the "recent" list only."""
@@ -646,12 +676,13 @@ class JobManager:
             where.append(f"(j.created_at, j.id) {'>' if ascending else '<'} (?, ?)")
             params.extend([created, cursor_id])
         order = "ASC" if ascending else "DESC"
+        columns, column_params = _job_columns()
         sql = (
-            f"SELECT {_JOB_COLUMNS} FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id"
+            f"SELECT {columns} FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id"
             + (" WHERE " + " AND ".join(where) if where else "")
             + f" ORDER BY j.created_at {order}, j.id {order} LIMIT ?"
         )
-        rows = db.query(sql, (*params, limit + 1))
+        rows = db.query(sql, (*column_params, *params, limit + 1))
         more = len(rows) > limit
         rows = rows[:limit]
         tracks = self._tracks_for([r["id"] for r in rows])
@@ -675,10 +706,10 @@ class JobManager:
             return ""
 
     def _job_row(self, job_id: str) -> Any:
+        columns, params = _job_columns()
         return db.query_one(
-            f"SELECT {_JOB_COLUMNS} FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id "
-            "WHERE j.id = ?",
-            (job_id,),
+            f"SELECT {columns} FROM jobs j LEFT JOIN job_meta m ON m.job_id = j.id WHERE j.id = ?",
+            (*params, job_id),
         )
 
     def _job_row_or_raise(self, job_id: str) -> Any:
@@ -1094,14 +1125,13 @@ class JobManager:
                 if _file_exists(archived["path"]):
                     archived_elsewhere.append((track, archived["path"]))
                     continue
-                self._log(
-                    job_id,
-                    tr(
-                        "{title}: plik z archiwum zniknął z dysku ({path}), pobieram ponownie.",
-                        title=track.title,
-                        path=archived["path"],
-                    ),
-                )
+                if _in_music_folders(archived["path"]):
+                    why = N_(
+                        "{title}: plik z archiwum zniknął z dysku ({path}), pobieram ponownie."
+                    )
+                else:
+                    why = N_("{title}: plik leży poza Biblioteką ({path}), pobieram ponownie.")
+                self._log(job_id, tr(why, title=track.title, path=archived["path"]))
             # == T19: chapters ==
             _t19_sponsorblock_choice(spec, p)
             # == end T19 ==

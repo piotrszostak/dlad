@@ -87,5 +87,7 @@
  "To plik, a nie folder: {path}": "This is a file, not a folder: {path}",
  "Nie udało się utworzyć folderu {path}.": "Could not create the folder {path}.",
  "Aplikacja nie może zapisywać w folderze {path}.": "The app cannot write to the folder {path}.",
- "Nie udało się zapisać wyboru w pliku {path}.": "Could not save the choice in the file {path}."
+ "Nie udało się zapisać wyboru w pliku {path}.": "Could not save the choice in the file {path}.",
+ "Folder zmienisz, gdy skończą się pobierania i opróżni się kolejka.": "You can change the folder once the downloads end and the queue is empty.",
+ "Aplikacja zmienia teraz pliki albumu w Bibliotece. Spróbuj za chwilę.": "The app is changing files of an album in the Library right now. Try again in a moment."
 }

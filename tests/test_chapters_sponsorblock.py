@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app import db, fetch, paths, settings
+from app import config, db, fetch, paths, settings
 from app import preview as pv
 from app.models import AudioOrigin, LayoutMode, Source
 from app.worker import download
@@ -510,19 +510,21 @@ async def test_same_chapter_video_warns_after_names_were_corrected(
     video title, but the album in the library is still recognised by the video."""
     world.pool.results["extract_full"] = _chapter_video()
     world.deezer_found = False
+    folder = config.get_config().library / "Own" / "Names"
     assert "duplicate" not in [i.kind for i in (await settled(VIDEO_URL)).issues]
     album_id = db.execute(
         "INSERT INTO library_albums (folder_path, layout, album_artist, album, formats, origin) "
-        "VALUES ('/music/Own/Names', 'album', 'Own', 'Names', '[\"opus\"]', 'dlad')"
+        "VALUES (?, 'album', 'Own', 'Names', '[\"opus\"]', 'dlad')",
+        (str(folder),),
     )
     db.execute(
         "INSERT INTO library_tracks (album_id, path, format, title, video_id, chapter_index) "
-        "VALUES (?, '/music/Own/Names/01.opus', 'opus', 'Airbag', ?, 1)",
-        (album_id, VIDEO_ID),
+        "VALUES (?, ?, 'opus', 'Airbag', ?, 1)",
+        (album_id, str(folder / "01.opus"), VIDEO_ID),
     )
     p = await settled(VIDEO_URL)
     found = [i.message for i in p.issues if i.kind == "duplicate"]
-    assert found == ["Ten album jest już w bibliotece: /music/Own/Names."]
+    assert found == [f"Ten album jest już w bibliotece: {folder}."]
     assert p.auto_ready is False
 
 
