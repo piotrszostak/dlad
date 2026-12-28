@@ -6,7 +6,7 @@
 .s-section { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-10); min-width: 0; }
 .s-section > * { max-width: 100%; }
 :is(.s-section, .s-group) h2 { font-size: 1.5rem; }
-.s-name, .s-switch .toggle > span:last-child { font-size: 1.05rem; font-weight: 600; }
+.s-switch .toggle > span:last-child { font-size: 1.05rem; font-weight: 600; }
 
 /* The info bubble wraps to its own full-width line under the heading or label. */
 .s-head, .s-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--gap-8); }

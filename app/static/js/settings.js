@@ -304,14 +304,11 @@ function habitsSection() {
   const gain = switchRow(tr('Wyrównanie głośności'),
     tr('Zapisuje w pliku, jak głośny jest album (tagi ReplayGain). Odtwarzacz, który je czyta, wyrówna głośność, a dźwięk w pliku się nie zmienia.'),
     state.settings.replaygain, async (on) => { if (!(await save({ replaygain: on }))) gain.set(!on); });
-  const label = tr('Preferowane wydanie');
-  const discs = ui.buttonRow([{ value: 'single', label: tr('Jednopłytowe') }, { value: 'multi', label: tr('Wielopłytowe') }], state.settings.release_discs,
-    async (v) => { if (!(await save({ release_discs: v }))) discs.set(state.settings.release_discs); }, { label });
-  return el('section', { class: 's-section s-habits' }, auto.el, gain.el,
-    el('div', {},
-      el('div', { class: 's-head' }, el('span', { class: 's-name', text: label }),
-        hintButton(tr('Ten sam album bywa wydany na jednej płycie i na kilku, np. na podwójnym winylu. Przy tej samej liczbie utworów aplikacja wybierze wydanie wskazane tutaj. Jednopłytowe daje nazwy „01 - Tytuł”, wielopłytowe „1-01 - Tytuł”. Gdy Deezer dzieli album na płyty, zawsze pierwszeństwo ma wielopłytowe. Zmiana działa od następnego wklejonego linku.'), label)),
-      discs.el));
+  const discs = switchRow(tr('Preferuj wydania wielopłytowe'),
+    tr('Gdy album ma kilka wydań z tą samą liczbą utworów. Pliki nazywają się wtedy „1-01 - Tytuł”.'),
+    state.settings.release_discs === 'multi',
+    async (on) => { if (!(await save({ release_discs: on ? 'multi' : 'single' }))) discs.set(!on); });
+  return el('section', { class: 's-section s-habits' }, auto.el, gain.el, discs.el);
 }
 
 // ---------------------------------------------------------------- folded rows: the control, one sentence, the rest behind "i"
