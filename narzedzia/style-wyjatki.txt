@@ -27,7 +27,6 @@ app/static/style.css: padding: 7px 14px
 app/static/style.css: padding: 6px
 app/static/style.css: padding: 4px 10px
 app/static/style.css: gap: 8px
-app/static/style.css: padding: 8px 10px
 app/static/style.css: gap: 4px
 app/static/style.css: padding: 6px
 app/static/style.css: padding: 12px 0
