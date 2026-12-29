@@ -864,6 +864,97 @@ async def test_collision_answer_dropped_with_a_removed_folder(world: World, app_
     assert issue(p, "collision").resolved is None and not p.auto_ready
 
 
+def _put_file(app_env: Any, rel: str) -> None:
+    file = app_env.library / rel
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"x")
+
+
+async def _overwrite_agreed(app_env: Any) -> pv.Preview:
+    p = await settled()
+    _put_first_track(p, app_env.library)
+    p = await pv.patch_preview(p.id, {"selected": {}})
+    p = await pv.patch_preview(p.id, {"issue": {"id": "collision", "action": "overwrite"}})
+    assert issue(p, "collision").resolved == "overwrite"
+    return p
+
+
+@pytest.mark.parametrize("change", ["folder", "name", "album", "format", "select", "same_name"])
+async def test_overwrite_covers_only_the_files_asked_about(
+    world: World, app_env: Any, change: str
+) -> None:
+    p = await settled()
+    first, second = p.tracks[0].key, p.tracks[1].key
+    _put_file(app_env, "Radiohead/OK Computer/01 - Airbag.opus")
+    if change == "select":
+        _put_file(app_env, p.paths[second].rel_path)
+    p = await pv.patch_preview(p.id, {"selected": {second: change != "select"}})
+    p = await pv.patch_preview(p.id, {"issue": {"id": "collision", "action": "overwrite"}})
+    assert issue(p, "collision").resolved == "overwrite"
+
+    _put_file(app_env, "Inny/01 - Airbag.opus")
+    _put_file(app_env, "Radiohead/OK Computer/Moje.opus")
+    _put_file(app_env, "Radiohead/Inny album/01 - Airbag.opus")
+    _put_file(app_env, "Radiohead/OK Computer/01 - Airbag.mp3")
+    patch = {
+        "folder": {"folder": "Inny"},
+        "name": {"names": {first: "Moje"}},
+        "album": {"release": {"album": "Inny album"}},
+        "format": {"format": "mp3"},
+        "select": {"selected": {second: True}},
+        "same_name": {"names": {second: "01 - Airbag"}},  # would replace the first track
+    }[change]
+    p = await pv.patch_preview(p.id, patch)
+    assert any(p.paths[k].collision for k in (first, second))
+    assert issue(p, "collision").resolved is None and not p.auto_ready
+    assert pv._ctxs[p.id].collision_policy == "skip"
+    assert "collision" not in p.sources[Source.USER]
+
+
+async def test_overwrite_stays_for_the_same_files(world: World, app_env: Any) -> None:
+    p = await _overwrite_agreed(app_env)
+    key = p.tracks[0].key
+    # A new name without a file there raises no question, and the old name is still agreed.
+    p = await pv.patch_preview(p.id, {"names": {key: "Moje"}})
+    assert issue(p, "collision") is None
+    p = await pv.patch_preview(p.id, {"names": {key: None}})
+    assert issue(p, "collision").resolved == "overwrite"
+    # Also after a restart, but a file not asked about is asked about.
+    pv._ctxs.clear()
+    p = await pv.patch_preview(p.id, {"selected": {key: True}})
+    assert issue(p, "collision").resolved == "overwrite"
+    _put_file(app_env, "Radiohead/OK Computer/Moje.opus")
+    pv._ctxs.clear()
+    p = await pv.patch_preview(p.id, {"names": {key: "Moje"}})
+    assert issue(p, "collision").resolved is None
+
+
+async def test_overwrite_of_an_older_preview_is_asked_again(world: World, app_env: Any) -> None:
+    # Previews stored before 2026-12-29 do not say which files the answer was about.
+    p = await _overwrite_agreed(app_env)
+    p.sources[Source.USER].pop("overwrite_files", None)
+    pv.store_preview(p)
+    pv._ctxs.clear()
+    p = await pv.patch_preview(p.id, {"selected": {}})
+    assert issue(p, "collision").resolved is None and not p.auto_ready
+
+
+async def test_dropped_overwrite_goes_back_to_the_number_setting(
+    world: World, app_env: Any
+) -> None:
+    settings.update_settings({"collision_policy": "number"})
+    p = await settled()
+    key = p.tracks[0].key
+    _put_first_track(p, app_env.library)
+    p = await pv.patch_preview(p.id, {"selected": {}})
+    p = await pv.patch_preview(p.id, {"issue": {"id": "collision", "action": "overwrite"}})
+    assert issue(p, "collision").resolved == "overwrite"
+    _put_file(app_env, "Radiohead/OK Computer/Moje.opus")
+    p = await pv.patch_preview(p.id, {"names": {key: "Moje"}})
+    assert issue(p, "collision").resolved is None
+    assert p.paths[key].rel_path.endswith("Moje (2).opus")
+
+
 # ------------------------------------------------------------------ album music videos
 
 PARANOID = "fHiGbolFFGw"  # MUSIC_VIDEO_TYPE_OMV in the OK Computer fixture
