@@ -51,7 +51,7 @@
 .lib-review .btn { flex: none; }
 
 /* Player */
-.lib-player { display: flex; flex-direction: column; gap: var(--gap-4); padding-block-start: var(--gap-14); border-top: 1px solid var(--line); }
+.lib-player { container-type: inline-size; display: flex; flex-direction: column; gap: var(--gap-4); padding-block-start: var(--gap-14); border-top: 1px solid var(--line); }
 .lib-player-row { display: flex; align-items: center; gap: var(--gap-14); }
 .lib-player-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .lib-now { font-size: 1.1rem; font-weight: 650; line-height: 1.3; }
@@ -64,6 +64,11 @@
 .lib-seek::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--fg); }
 .lib-seek::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--fg); }
 .lib-seek:disabled { cursor: default; opacity: 0.5; }
+/* Beside the buttons a narrow column leaves the title less than a word's width, so it goes above them. */
+@container (max-width: 20rem) {
+  .lib-player-row { flex-wrap: wrap; }
+  .lib-player-text { order: -1; flex-basis: 100%; }
+}
 
 /* Tracks */
 .lib-page .btn-row { margin-block-end: var(--gap-14); }
