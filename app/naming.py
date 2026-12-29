@@ -88,6 +88,7 @@ def build_paths(
     collision_policy: Literal["skip", "overwrite", "number"] = "skip",
     existing_folder: str | None = None,
     playlists_folder: str | None = None,
+    playlist_total: int | None = None,
 ) -> dict[str, PathResult]:
     """Relative target paths for `tracks` (key -> PathResult).
 
@@ -97,6 +98,8 @@ def build_paths(
     existing_folder: folder of the album already in the library, relative to the root; used
     exactly as it is (it may have a name dlad would not create). folder_override wins.
     playlists_folder: PLAYLIST only, see playlists.folder(); default: in the current language.
+    playlist_total: PLAYLIST only, length of the whole playlist when `tracks` is a part of it, so
+    that the numbers have the same width; default: the number of `tracks`.
 
     Collisions are compared case-insensitively (after NFC), because the library
     may live on (or be copied to) Windows/macOS file systems. Two tracks of the
@@ -104,7 +107,7 @@ def build_paths(
     """
     taken_existing = {_collision_key(p) for p in existing}
     taken_batch: set[str] = set()
-    width = max(2, len(str(len(tracks))))
+    width = max(2, len(str(playlist_total or len(tracks))))
     results: dict[str, PathResult] = {}
     for index, track in enumerate(tracks):
         plan = _plan_for(

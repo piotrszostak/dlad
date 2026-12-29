@@ -1348,6 +1348,7 @@ class JobManager:
                 preview.existing_folder, p, spec.target_root, spec.template
             ),
             "playlists_folder": playlists.folder(spec.target_root),
+            "playlist_total": len(p.tracks),
         }
         result = await self._pool().helper("naming.build_paths", payload)
         if "error" in result:

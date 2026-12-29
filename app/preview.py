@@ -42,8 +42,8 @@ release_year, total_tracks, total_discs, compilation, mb ids, "ref", "tracks"), 
 {"error": message_pl}. Source.YOUTUBE describes the pasted video/playlist and Source.USER
 the user's own corrections ({"release": {...}, "cover": id, "allow_duplicate": true,
 "missing": {format: [track_key]}, "collision": action, "overwrite_files": {track_key: rel_path}
-(files the answer "overwrite" is about; kept when the answer is dropped, because a job may
-already run with it), "target_root": str (only when it is not the library)}).
+(files the answer "overwrite" is about; kept, or empty, when the answer is dropped or changed,
+because a job may already run with it), "target_root": str (only when it is not the library)}).
 The data needed to continue after a restart is rebuilt from these summaries and from resolved
 issues.
 A preview that failed as a whole (album not found, extraction error) has no tracks, its
@@ -213,7 +213,8 @@ class _Ctx:
     options: dict = field(default_factory=dict)  # format, template, target_root
     collision_policy: str = "skip"
     collision_resolved: str | None = None  # kept while the collision issue is hidden
-    overwrite_files: dict[str, str] = field(default_factory=dict)  # track key -> agreed path
+    # Track key -> path agreed to be overwritten; None = "overwrite" was never the answer.
+    overwrite_files: dict[str, str] | None = None
     field_choices: dict[str, Source] = field(default_factory=dict)
     release_patch: dict = field(default_factory=dict)
     selected: dict[str, bool] = field(default_factory=dict)
@@ -399,7 +400,7 @@ def _user_summary(ctx: _Ctx) -> dict:
         out["missing"] = {fmt: list(keys) for fmt, keys in ctx.missing.items()}
     if ctx.collision_resolved is not None:
         out["collision"] = ctx.collision_resolved
-    if ctx.overwrite_files or ctx.collision_resolved == "overwrite":
+    if ctx.overwrite_files is not None:
         out["overwrite_files"] = dict(ctx.overwrite_files)
     # Only a folder other than the library, so that other previews follow a moved library.
     if ctx.options["target_root"] != str(get_config().library):
@@ -479,7 +480,8 @@ def _set_target_root(ctx: _Ctx, root: str) -> None:
         return
     ctx.options["target_root"] = root
     _forget_collision(ctx)
-    ctx.overwrite_files = {}
+    if ctx.overwrite_files is not None:
+        ctx.overwrite_files = {}
 
 
 def _forget_collision(ctx: _Ctx) -> None:
@@ -580,7 +582,10 @@ async def patch_preview(preview_id: str, patch: dict) -> Preview:
 
         if issue is not None and issue[0].kind == "collision":
             # Before the other changes of this patch: the question was about the old names.
-            ctx.overwrite_files = await _files_to_overwrite(ctx) if issue[1] == "overwrite" else {}
+            if issue[1] == "overwrite":
+                ctx.overwrite_files = await _files_to_overwrite(ctx)
+            elif ctx.overwrite_files is not None:
+                ctx.overwrite_files = {}
         if release is not None:
             ctx.release_patch.update(release)
         format_changed = options.get("format", ctx.options["format"]) != ctx.options["format"]
@@ -1903,9 +1908,10 @@ async def _refresh(ctx: _Ctx, *, with_paths: bool = True) -> None:
         await _compute_paths(ctx)
     if (
         ctx.collision_resolved == "overwrite"
-        and not _files_in_the_way(p).items() <= ctx.overwrite_files.items()
+        and not _files_in_the_way(p).items() <= (ctx.overwrite_files or {}).items()
     ):
         # Names, folder, format or selection changed: other files would be lost, so ask again.
+        ctx.overwrite_files = ctx.overwrite_files or {}  # an older preview has no list
         _forget_collision(ctx)
         p.sources[Source.USER] = _user_summary(ctx)
         if ctx.collision_policy == "number":

@@ -932,6 +932,19 @@ async def test_overwrite_stays_for_the_same_files(world: World, app_env: Any) ->
     assert issue(p, "collision").resolved is None
 
 
+@pytest.mark.parametrize("change", ["skip", "target_root"])
+async def test_withdrawn_overwrite_is_stored_as_no_files(
+    world: World, app_env: Any, change: str
+) -> None:
+    # A job already running with "overwrite" reads a missing list as "every file".
+    p = await _overwrite_agreed(app_env)
+    if change == "skip":
+        p = await pv.patch_preview(p.id, {"issue": {"id": "collision", "action": "skip"}})
+    else:
+        p = await pv.patch_preview(p.id, {"target_root": str(app_env.folders[0])})
+    assert p.sources[Source.USER]["overwrite_files"] == {}
+
+
 async def test_overwrite_of_an_older_preview_is_asked_again(world: World, app_env: Any) -> None:
     # Previews stored before 2026-12-29 do not say which files the answer was about.
     p = await _overwrite_agreed(app_env)

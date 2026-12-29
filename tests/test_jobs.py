@@ -763,6 +763,15 @@ async def test_overwrite_follows_a_playlists_folder_renamed_by_a_language_change
     assert old.read_bytes() != b"not mine"
 
 
+async def test_part_of_a_long_playlist_keeps_the_numbers_shown_in_the_preview(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(100, layout=LayoutMode.PLAYLIST, with_cover=False)
+    job = await wait_job(manager, await manager.submit(make_spec(p, selected_keys=[vid(7)])))
+    assert job["state"] == "done"
+    assert [f.name for f in library_files()] == ["007 - Artist A - Song 7.opus"]
+
+
 # ---------------------------------------------------------------- brake, space
 
 

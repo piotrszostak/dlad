@@ -305,6 +305,7 @@ def _build_paths(payload: dict) -> dict:
         collision_policy=payload.get("collision_policy", "skip"),
         existing_folder=payload.get("existing_folder"),
         playlists_folder=payload.get("playlists_folder"),
+        playlist_total=payload.get("playlist_total"),
     )
     return {"paths": models.to_dict(paths)}
 
