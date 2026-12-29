@@ -34,7 +34,7 @@
  "Nieprawidłowa nazwa: {part}": "Invalid name: {part}",
  "Nie udało się przenieść plików: {exc}": "Could not move the files: {exc}",
  "MusicBrainz nie odpowiada: {exc}": "MusicBrainz is not responding: {exc}",
- "Nie znaleziono pewnego wydania w MusicBrainz. ": "No certain release was found in MusicBrainz. ",
+ "Nie znaleziono pewnego wydania w MusicBrainz.": "No certain release was found in MusicBrainz.",
  "Folder {name} jest już innym albumem.": "The folder {name} is already another album.",
  "Nie udało się zmienić nazw plików: {exc}": "Could not rename the files: {exc}",
  "Nie udało się otworzyć folderu.": "Could not open the folder.",

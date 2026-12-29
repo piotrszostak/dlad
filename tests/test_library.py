@@ -500,18 +500,22 @@ def test_refresh_diff_shows_old_album_wide_track_total(lib: config.Config, sine_
     assert not client.post(f"/api/library/{album_id}/refresh").json()["has_changes"]
 
 
-def test_refresh_without_mb_id_and_no_match(lib: config.Config, sine_files, monkeypatch) -> None:
+def test_refresh_no_match_gives_only_the_reason(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
     folder = _two_rooms(lib.library, sine_files)
     _scan()
 
-    async def no_match(reference, **_kw):
-        from app.models import MatchResult
+    async def empty_search(url: str, **_kw):
+        return {"releases": []}
 
-        return MatchResult("not_found", Source.YTMUSIC, [], ["Brak wyników."]), None
-
-    monkeypatch.setattr(musicbrainz, "match_release", no_match)
+    monkeypatch.setattr(musicbrainz.fetch, "get_json", empty_search)
     r = api_client().post(f"/api/library/{_album_id(folder)}/refresh")
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "no_match"
+
+    assert r.status_code == 409
+    detail = r.json()["detail"]
+    assert detail["code"] == "no_match"
+    assert detail["message_pl"] == "MusicBrainz nie zna tego albumu."
 
 
 # ---------------------------------------------------------------- completeness

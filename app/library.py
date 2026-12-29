@@ -1043,8 +1043,8 @@ async def _release_for(row: Any, tracks: list[Any]) -> ReleaseMeta:
     if match.status != "confident" or release is None or not release.mb_release_id:
         raise LibraryError(
             "no_match",
-            tr("Nie znaleziono pewnego wydania w MusicBrainz. ")
-            + " ".join(match.reasons or []).strip(),
+            # Each reason already says that nothing certain was found.
+            " ".join(match.reasons) or tr("Nie znaleziono pewnego wydania w MusicBrainz."),
             409,
         )
     full = await musicbrainz.fetch_release(release.mb_release_id)
