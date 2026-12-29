@@ -103,11 +103,21 @@ function rootDiffers(entry) {
   return !!(entry.preview && checked && entry.opts.target_root && entry.opts.target_root !== checked);
 }
 
+// The folder that this preview had to leave. Kept by the tab, because after syncRoot the server no longer knows it.
+const goneKey = (entry) => `dlad.goneRoot.${entry.id}`;
+
+function goneRoot(entry) {
+  const path = sessionStorage.getItem(goneKey(entry));
+  return path && !state.roots.some((r) => r.path === path) ? path : null;
+}
+
 function syncRoot(entry) {
   if (entry.submitting || entry.rootSyncing || !rootDiffers(entry)) return;
   // Only for a folder that is gone: two tabs with different choices would keep changing each other's.
   if (state.roots.some((r) => r.path === checkedRoot(entry))) return;
+  sessionStorage.setItem(goneKey(entry), checkedRoot(entry));
   entry.rootSyncing = true;
+  renderCard(entry);
   // The error is shown by patchPreview, and startJob tries again before the download.
   patchPreview(entry, { target_root: entry.opts.target_root }).catch(() => {}).finally(() => { entry.rootSyncing = false; });
 }
@@ -508,6 +518,7 @@ function rootLabel(path) {
 
 function setOption(entry, change) {
   Object.assign(entry.opts, change, { touched: true });
+  if (change.target_root) sessionStorage.removeItem(goneKey(entry));
   renderCard(entry);
   patchPreview(entry, change).catch(() => {});
 }
@@ -533,6 +544,11 @@ function renderOptions(entry) {
       }, el('strong', {}, rootLabel(r.path), r.path === opts.target_root ? icon('check') : null),
       el('span', { class: 'muted small', text: r.path })), `root:${r.path}`))));
     }
+  }
+  const gone = goneRoot(entry);
+  if (gone && opts.target_root) {
+    box.append(el('p', { class: 'warn-line small dl-root-gone', attrs: { role: 'status' } }, icon('alert'),
+      el('span', { text: tr('Folder {gone} jest odłączony albo niedostępny. Muzyka trafi do: {folder}.', { gone, folder: rootLabel(opts.target_root) }) })));
   }
   return box;
 }
@@ -958,6 +974,18 @@ async function startJob(entry) {
   }
 }
 
+// The disk may have been disconnected since the page was opened. Then the card says where the music would go
+// instead, and the download waits for another click.
+async function folderGone(entry) {
+  const wanted = entry.opts.target_root;
+  takeFolders(await api.get('/system/status'));
+  if (!wanted || !state.roots.length || state.roots.some((r) => r.path === wanted)) return false;
+  sessionStorage.setItem(goneKey(entry), wanted);
+  entry.opts.target_root = libraryRoot();
+  setPreview(entry, await api.patch(`/preview/${encodeURIComponent(entry.id)}`, { target_root: entry.opts.target_root }));
+  return true;
+}
+
 // Without a music folder the server refuses, so its window opens and the download goes on by itself.
 // null: "Później", or the new folder brought a question (e.g. the album is already there).
 async function sendJob(entry) {
@@ -965,6 +993,7 @@ async function sendJob(entry) {
     const { format, target_root } = entry.opts;
     return api.post('/jobs', { preview_id: entry.id, preset_id: BASE_PRESET, format, target_root, overrides: {} });
   };
+  if (await folderGone(entry)) return null;
   if (rootDiffers(entry)) {
     setPreview(entry, await api.patch(`/preview/${encodeURIComponent(entry.id)}`, { target_root: entry.opts.target_root }));
     if (openIssues(entry).length) return null;
@@ -987,6 +1016,9 @@ async function sendJob(entry) {
 // The library moved: previews aimed at it follow. The server checks their files again (preview.library_changed).
 onFolderChange((path) => {
   const old = libraryRoot();
+  for (const entry of state.entries.values()) {
+    if (sessionStorage.getItem(goneKey(entry)) === state.library) sessionStorage.removeItem(goneKey(entry));
+  }
   state.library = path;
   state.roots = [{ path, role: 'library' }, ...state.roots.filter((r) => r.role !== 'library' && r.path !== path)];
   for (const entry of state.entries.values()) {
@@ -1044,19 +1076,24 @@ function notify(title, body, job) {
 }
 
 // ---------------------------------------------------------------- screen
+function takeFolders(status) {
+  if (!status || !Array.isArray(status.folders)) return;
+  const library = status.folders.find((f) => f && f.role === 'library');
+  state.library = library ? library.path : null;
+  state.roots = status.folders.filter((f) => f && f.path && f.exists !== false && f.writable !== false);
+}
+
 async function loadOptions() {
   const [settings, status] = await Promise.allSettled([api.get('/settings'), api.get('/system/status')]);
   if (settings.status === 'fulfilled' && settings.value) state.settings = settings.value;
-  if (status.status === 'fulfilled' && status.value && Array.isArray(status.value.folders)) {
-    const library = status.value.folders.find((f) => f && f.role === 'library');
-    state.library = library ? library.path : null;
-    state.roots = status.value.folders.filter((f) => f && f.path && f.exists !== false && f.writable !== false);
-  }
+  if (status.status === 'fulfilled') takeFolders(status.value);
   state.auto = autodownload.get(state.settings);
   for (const entry of state.entries.values()) {
     if (entry.opts.provisional) {
       entry.opts = { ...defaultOptions(), ...(entry.opts.touched || entry.manual ? { format: entry.opts.format, touched: entry.opts.touched } : {}) };
       if (entry.manual) entry.opts.target_root = keptRoot(entry);
+    } else if (!state.roots.some((r) => r.path === entry.opts.target_root)) {
+      entry.opts.target_root = libraryRoot(); // its disk was disconnected while another screen was open
     }
     renderCard(entry);
     syncRoot(entry);

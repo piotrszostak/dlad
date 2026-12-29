@@ -61,6 +61,7 @@
  "plik już istnieje": "the file already exists",
  "Otwarte podglądy": "Open previews",
  "Folder": "Folder",
+ "Folder {gone} jest odłączony albo niedostępny. Muzyka trafi do: {folder}.": "The folder {gone} is disconnected or unavailable. Music will go to: {folder}.",
  "Jaki tytuł albumu wpisać?": "Which album title should be used?",
  "Którego wykonawcę wpisać?": "Which artist should be used?",
  "Który rok wydania wpisać?": "Which release year should be used?",

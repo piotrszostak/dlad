@@ -37,7 +37,7 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 | Folder docelowy z podglądu zostaje po przeładowaniu; pytanie o pliki dotyczy folderu, do którego trafi muzyka | zrobiony 2026-12-29 |
 | „Nadpisz” kasuje tylko pliki, o które było pytanie, także gdy nazwa zmieni się w trakcie pobierania | zrobiony 2026-12-29 |
 | Numery plików z części długiej playlisty takie jak w podglądzie | zrobiony 2026-12-29 |
-| Czy ekran ma powiedzieć, że wybrany folder jest odłączony i wrócił do „Biblioteka” | czeka na użytkownika (decyzja) |
+| Ekran mówi, że wybrany folder jest odłączony i dokąd trafi muzyka | zrobiony 2026-12-29 |
 
 ## Obok: nowy wygląd „Kolekcja w centrum”
 
