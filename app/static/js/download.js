@@ -502,7 +502,7 @@ function renderOptions(entry) {
       class: 'dl-root', attrs: { type: 'button', 'aria-expanded': String(entry.rootsOpen), 'aria-label': tr('Folder docelowy: {folder}. Zmień', { folder: rootLabel(opts.target_root) }) },
       on: { click: () => { entry.rootsOpen = !entry.rootsOpen; renderCard(entry); } },
     }, el('span', { text: rootLabel(opts.target_root) }), icon('chevron-down', 'icon chevron')), 'root');
-    box.append(el('div', { class: 'dl-option grow' }, el('div', { class: 'dl-option-head small muted', text: tr('Folder') }), toggle));
+    box.append(el('div', { class: 'dl-option grow' }, el('div', { class: 'dl-option-head small muted' }, el('span', { text: tr('Folder') })), toggle));
     if (entry.rootsOpen) {
       box.append(el('div', { class: 'dl-roots' }, state.roots.map((r) => keyed(el('button', {
         class: 'dl-root-pick', attrs: { type: 'button', 'aria-pressed': String(r.path === opts.target_root) },
