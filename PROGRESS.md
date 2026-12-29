@@ -499,3 +499,9 @@ Folder biblioteki: domyślnie `$XDG_MUSIC_DIR/dlad` albo `~/Music/dlad` (`app/co
 - Odchylenia od specyfikacji i dlaczego: brak. Testy działają na atrapach (bez sieci i kontenerów), więc S-13 i S-14 wynikają z lektury `compose.yaml`, nie z uruchomienia.
 - Otwarte sprawy / potrzeby od innych zadań: naprawa znalezisk to osobne zadania (każdy test `xfail` zacznie przechodzić i `strict` wymusi zdjęcie znacznika). Najpierw S-13 (osobna sieć dla `pot`), potem S-01/S-02/S-03 (kontrola wtyczek) i S-04 (filtr hosta okładek).
 - Jak sprawdzić ręcznie: `.venv/bin/pytest -q tests/security`; `--runxfail` pokazuje dokładnie, co dziś nie przechodzi.
+
+## T27 Odbiór końcowy — gotowe
+- Zrobione: kryteria „ręcznie” z `PROMPT.md` przeszły na prawdziwej sieci, w instalacji natywnej, na Podmanie bez roota, na Dockerze z rootem i na telefonie; znalezione błędy poprawione. Przebiegi: `progress/T27.md`, tabela kroków: `docs/plan.md`.
+- Odchylenia od specyfikacji i dlaczego: w `docs/decyzje.md`.
+- Otwarte sprawy / potrzeby od innych zadań: niesprawdzone „Przeglądaj” z prawdziwym pendrivem, autostart po prawdziwym wylogowaniu, Docker bez roota i Safari.
+- Jak sprawdzić ręcznie: `TESTY_RECZNE.md`.

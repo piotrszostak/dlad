@@ -1,0 +1,24 @@
+# Changelog
+
+## 0.1.0 (2026-12-29)
+
+First release.
+
+### What works
+
+- Preview and download of albums, playlists, single tracks, videos and artist channels from YouTube Music and YouTube, in Opus, M4A or MP3 V0.
+- Official audio instead of music videos, with the picked version shown in the preview.
+- Basic tags, square cover and optional ReplayGain, with metadata from YouTube Music, Deezer and MusicBrainz.
+- File names from a template, covers from four sources, your own cover from a file or an address.
+- Splitting an album video by chapters and cutting non-music segments with SponsorBlock.
+- Library with a player, folder scan, completeness check, metadata refresh and folder changes.
+- Choice of the music folder in the browser (native mode).
+- English and Polish, light and dark theme, phone-sized screens.
+- Native installation (systemd user service) and container installation (Docker or Podman), optional PO tokens.
+
+### Not checked yet
+
+- Rootless Docker.
+- **Browse** in the folder window with a real USB stick.
+- Autostart after a real logout (it was checked by restarting the user session manager).
+- Safari, screen readers, and distributions other than Arch Linux.

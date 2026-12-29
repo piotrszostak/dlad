@@ -8,7 +8,7 @@ Paste a YouTube Music link, get a clean album: consistent file names, tags, cove
 |---|---|
 | ![Artist channel: albums as covers, three of them selected to open as previews](docs/img/artist-channel.png) | ![Library: a wall of covers with the newest album large in front, search and a link to the download history](docs/img/library.png) |
 
-> **Status:** personal project, version 0.1, tested on Arch Linux only. The interface and the `dlad` command speak **English and Polish** (see [Language](#language)).
+> **Status:** personal project, version 0.1.0 ([changelog](CHANGELOG.md)), tested on Arch Linux only. The interface and the `dlad` command speak **English and Polish** (see [Language](#language)).
 
 ## What it does
 

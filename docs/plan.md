@@ -10,9 +10,9 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 - M4 biblioteka, aktualizacje, kontener (T20–T23) — zrobiony
 - M5 tokeny PO, dokumentacja, przegląd bezpieczeństwa (T24–T26) — zrobiony
 - Naprawa luk z `SECURITY_REVIEW.md` (S-01…S-17) — zrobiony; sprawdzenie na prawdziwym systemie przeszło do T27
-- **T27 odbiór końcowy (tabela na początku `TESTY_RECZNE.md`)** — teraz
+- T27 odbiór końcowy (tabela na początku `TESTY_RECZNE.md`) — zamknięty 2026-12-29, wydanie 0.1.0 (`CHANGELOG.md`)
 
-## Teraz: T27 odbiór końcowy
+## T27 odbiór końcowy (zamknięty 2026-12-29)
 
 | Krok | Stan |
 |---|---|
