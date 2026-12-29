@@ -26,7 +26,7 @@ Kryteria z `PROMPT.md` → sekcje:
 | Zmiana ścieżki przed i po pobraniu | P7 |
 | Okładki z kilku źródeł | P8 |
 | SponsorBlock | P9 |
-| Kolejka na żywo, dodawanie linków w trakcie | P10 |
+| Pobieranie na żywo, dodawanie linków w trakcie | P10 |
 | Aktualizacja yt-dlp jednym kliknięciem | P11 |
 | Link do kanału | P12 |
 | Album w jednym filmie z rozdziałami | P13 |
@@ -65,14 +65,14 @@ Linki próbne: album OK Computer `https://music.youtube.com/browse/MPREb_yXhSI4F
 
 Start: `.venv/bin/python -m uvicorn app.main:app --port 8765` (w powłoce z ustawionym folderem próbnym), w przeglądarce `http://localhost:8765`.
 
-1. **Podgląd przyrostowy.** Ekran Pobierz, wklej link Revival (albo wpisz i naciśnij Enter).
-   - Oczekiwane: w 1–3 s karta z tytułem, wykonawcą i listą 19 utworów; plakietki źródeł YouTube Music, Deezer, MusicBrainz po kolei przestają się kręcić i są aktywne (nie wyszarzone); dochodzi okładka.
-   - Utwory, które YT Music podaje jako teledysk (np. 01 Walk on Water), mają „Oficjalne audio” i odnośnik „Użyj filmu”.
-2. **Pobierz i Kolejka.** Kliknij „Pobierz”, przejdź do Kolejki.
-   - Oczekiwane: karta „W toku” z postępem i nazwą bieżącego utworu, zmienia się bez odświeżania; na końcu przechodzi do „Gotowe i błędy” z „19 / 19” i stanem „gotowe”.
+1. **Podgląd przyrostowy.** Ekran „Pobieranie”, wklej link Revival (albo wpisz i naciśnij Enter).
+   - Oczekiwane: w 1–3 s karta z tytułem, wykonawcą i listą 19 utworów; pod okładką „Sprawdzam dane w …” znika, gdy źródła odpowiedzą; dochodzi okładka.
+   - Utwory, które YT Music podaje jako teledysk (np. 01 Walk on Water), mają po „Wersje i nazwy plików” oznaczenie „Audio”.
+2. **Pobierz.** Kliknij „Pobierz” i zostań na ekranie „Pobieranie”.
+   - Oczekiwane: album znika z podglądu i przechodzi do „Pobiera się” z postępem i nazwą bieżącego utworu, zmienia się bez odświeżania; na końcu przechodzi do „Historii” z „19 / 19” i stanem „gotowe”.
    - Na dysku: `Eminem/Revival/01 - Walk on Water.opus` … `19 - Arose.opus` i `cover.jpg`; tagi jak w M1 krok 3.
 3. **Teledysk i „Pobieraj bez klikania”.** Włącz „Pobieraj bez klikania”, wklej link teledysku Paranoid Android.
-   - Oczekiwane (od decyzji 2026-12-11 w `docs/decyzje.md`): bez pytania karta pokazuje album z oficjalnym audio (np. „OK Computer OKNOTOK 1997 2017”, wykonawca „Radiohead”, nie „Playlista”), utwór „Oficjalne audio” z odnośnikiem „Użyj filmu”, pobieranie rusza samo („Dodano do kolejki”).
+   - Oczekiwane (od decyzji 2026-12-11 w `docs/decyzje.md`): bez pytania karta pokazuje album z oficjalnym audio (np. „OK Computer OKNOTOK 1997 2017”, wykonawca „Radiohead”, nie „Playlista”), utwór z oznaczeniem „Audio”, pobieranie rusza samo (album przechodzi do „Pobiera się”).
    - Sprawa „Do sprawdzenia” z przyciskami „Użyj oficjalnego audio” / „Zostaw film” pojawia się tylko, gdy oficjalne audio nie mieści się w tolerancji długości; wtedy pobieranie nie rusza, dopóki sprawa jest otwarta.
 4. **„Pobieraj bez klikania” bez spraw.** Przy włączonym przełączniku wklej link albumu, którego nie ma w bibliotece próbnej (np. OK Computer).
    - Oczekiwane: album trafia do kolejki bez żadnego kliknięcia, gdy dopasowanie jest pewne i nie ma spraw.
@@ -111,11 +111,11 @@ Zrób po P1, na zainstalowanej aplikacji (`dlad folder` restartuje usługę).
 
 1. `mkdir /tmp/dlad-usb && dlad folder add /tmp/dlad-usb`
    - Oczekiwane: „Dodano folder: /tmp/dlad-usb”, „Restartuję dlad.service…”; `dlad folder list` pokazuje bibliotekę i ten folder; w Ustawieniach część „Foldery” go wymienia.
-2. Ekran Pobierz, wklej link singla albo albumu; w panelu opcji wiersz „Folder docelowy” ma teraz dwa wybory. Wybierz `/tmp/dlad-usb` i pobierz.
+2. Ekran „Pobieranie”, wklej link singla albo albumu; pod przyciskiem „Pobierz” wybór „Folder” ma teraz dwa miejsca. Wybierz `/tmp/dlad-usb` i pobierz.
    - Oczekiwane: pliki leżą w `/tmp/dlad-usb/Wykonawca/Album/`, w bibliotece ich nie ma.
 3. `dlad folder add /nie/ma/takiego` oraz `dlad folder add /` (bez prawa zapisu dla Ciebie) 
    - Oczekiwane: komunikat „Folder nie istnieje” i „Brak prawa zapisu w folderze”, lista bez zmian.
-4. Odmowa zapisu poza dozwolonymi folderami. W „Szczegółach” podglądu pole „Folder albumu” wpisz `../poza`, potem `/tmp/poza`.
+4. Odmowa zapisu poza dozwolonymi folderami. W podglądzie → „Popraw” w polu „Folder” wpisz `../poza`, potem `/tmp/poza`.
    - Oczekiwane: komunikaty „Folder albumu nie może zawierać „..”.” i „Folder albumu musi być ścieżką względną (bez / na początku).”, pole się nie zapisuje; `ls /tmp/poza` mówi, że nie ma takiego folderu.
 5. W Bibliotece na karcie albumu „Zmień folder”, wskaż folder spoza listy (np. wpisz `/tmp`).
    - Oczekiwane: odmowa „To nie jest dozwolony folder docelowy.”; pliki zostają na miejscu.
@@ -141,17 +141,17 @@ Skrypt mierzy trzy momenty (podstawowy podgląd, okładka, pełny podgląd) na t
 1. `.venv/bin/python -m tests.record.bench_preview --repeat 2`
    - Oczekiwane: dla każdego linku dwa przebiegi („cold cache”, potem „warm cache”); „basic” co najwyżej 3 s (cel 2–3 s), „full” co najwyżej 10 s, przy każdym przebiegu „OK”, na końcu „6 of 6 runs within the targets.”, kod wyjścia 0. Przebieg z zimną pamięcią jest wolniejszy od drugiego. Link teledysku (YouTube) wymaga pełnej ekstrakcji, więc jego „basic” bywa dłuższy; zapisz wynik, jeśli przekracza 3 s.
    - Wynik zależy od łącza i obciążenia serwisów; wolniejszy przebieg powtórz po chwili, zanim uznasz, że cel nie jest osiągnięty.
-2. W przeglądarce: wklej link albumu (np. Revival) i zmierz stoperem czas do pojawienia się listy utworów, potem do „zapalenia się” wszystkich plakietek źródeł.
+2. W przeglądarce: wklej link albumu (np. Revival) i zmierz stoperem czas do pojawienia się listy utworów, potem do zniknięcia „Sprawdzam dane w …”.
    - Oczekiwane: lista utworów po 2–3 s, przycisk „Pobierz” aktywny od razu, dane z Deezera i MusicBrainz dochodzą później („Sprawdzam dane w …”) bez przesuwania widoku ani blokowania klików. Interfejs (puste „Pobieranie”) jest gotowy w mniej niż 1 s od wejścia na adres.
 3. Kliknij „Pobierz” przed końcem MusicBrainz.
    - Oczekiwane: pobieranie rusza od razu; tagi i nazwy plików są ustalone po zebraniu metadanych (pliki trafiają na miejsce z poprawnymi nazwami).
 
 ## P6. „Pobieraj bez klikania” i „Do sprawdzenia” [sieć]
 
-Przed testem ustaw w przeglądarce `localStorage.setItem('dlad.downloadImmediately','1')` i odśwież (przełącznik nad przyciskiem „Pobierz” bywa wyłączony po kliknięciu).
+Przed testem ustaw w przeglądarce `localStorage.setItem('dlad.downloadImmediately','1')` i odśwież (przełącznik pod polem na link bywa wyłączony po kliknięciu).
 
 1. Wklej link albumu z pewnym dopasowaniem (np. OK Computer, którego nie ma w bibliotece próbnej).
-   - Oczekiwane: po „zgaśnięciu” plakietek źródeł album trafia do Kolejki bez żadnego kliknięcia („Dodano do kolejki”).
+   - Oczekiwane: gdy źródła odpowiedzą, album trafia do „Pobiera się” bez żadnego kliknięcia.
 2. Wklej link albumu z niepewnym dopasowaniem (mało znany album, wydanie z inną liczbą utworów niż w MusicBrainz, album z Deezera pod innym wykonawcą; link wybierz sam).
    - Oczekiwane: karta z panelem „Do sprawdzenia” (np. „Niepewne dopasowanie”) i przyciskami rozwiązań („Użyj MusicBrainz”, „Zostaw z YouTube Music”, „Wybierz ręcznie”); pobieranie nie rusza samo. Po rozstrzygnięciu wszystkich spraw rusza samo.
 3. W Bibliotece (po pobraniu) album z błędnymi utworami albo niepewnym dopasowaniem ma plakietkę „Do sprawdzenia”, a filtr „Do sprawdzenia” go pokazuje.
@@ -167,7 +167,7 @@ Przed testem ustaw w przeglądarce `localStorage.setItem('dlad.downloadImmediate
 
 ## P8. Okładki z kilku źródeł [sieć]
 
-1. Ekran Pobierz, album (np. OK Computer) → „Szczegóły” → „Okładka”.
+1. Ekran „Pobieranie”, album (np. OK Computer) → „Popraw” → „Okładka”.
    - Oczekiwane: kafelki z Cover Art Archive, iTunes, Deezer, YouTube Music z rozdzielczością pod spodem; kliknięcie kafelka pokazuje okładkę w pełnym rozmiarze z przyciskiem „Użyj tej okładki”; można dodać własną okładkę (adres albo plik).
 2. Wybierz inną niż domyślna i pobierz.
    - Oczekiwane: `cover.jpg` w folderze i okładka w plikach to wybrana (wyciągnij z pliku: `ffmpeg -v error -i "<plik>.opus" -an -frames:v 1 "$T/okl.jpg"` i obejrzyj).
@@ -180,20 +180,20 @@ Przed testem ustaw w przeglądarce `localStorage.setItem('dlad.downloadImmediate
 
 Potrzebny film z fragmentami bez muzyki oznaczonymi w bazie SponsorBlock (np. teledysk z dialogiem albo intro; sprawdzisz to w rozszerzeniu SponsorBlock w przeglądarce). Link wybierz sam.
 
-1. Ekran Pobierz, wklej link filmu, który **nie** ma oficjalnego audio na albumie (albo w „Do sprawdzenia” wybierz „Zostaw film”) → „Szczegóły”.
+1. Ekran „Pobieranie”, wklej link filmu, który **nie** ma oficjalnego audio na albumie (albo w „Do sprawdzenia” wybierz „Zostaw film”).
    - Oczekiwane: sekcja SponsorBlock z przełącznikiem i komunikatem „Zostanie wyciętych N s.”. Wyłączenie zmienia komunikat na „Po włączeniu zostałoby wyciętych…”.
 2. Pobierz z włączonym SponsorBlockiem.
    - Oczekiwane: plik jest krótszy od filmu o około N s (`ffprobe -v error -show_entries format=duration -of csv=p=0 plik`), fragmentów bez muzyki nie słychać.
-3. Wklej link tego samego utworu z oficjalnym audio z albumu (link albumu) i otwórz „Szczegóły”.
+3. Wklej link tego samego utworu z oficjalnym audio z albumu (link albumu).
    - Oczekiwane: sekcji SponsorBlock nie ma, a pobrany plik ma długość oficjalnego audio (nic nie wycięto).
-4. Ustawienia → „Wycinanie gadania, SponsorBlock”: kategorie domyślnie włączone: wszystkie wymienione w `docs/decyzje.md` (2026-12-13); wyłącz kilka, zapisz, odśwież stronę.
+4. Ustawienia → grupa „Pobieranie” → „SponsorBlock”: kategorie domyślnie włączone: wszystkie wymienione w `docs/decyzje.md` (2026-12-13); wyłącz kilka, zapisz, odśwież stronę.
    - Oczekiwane: wybór się zapisał i obowiązuje w następnym podglądzie.
 
-## P10. Kolejka na żywo [sieć]
+## P10. Pobieranie na żywo [sieć]
 
 1. Wklej dwa różne albumy po kolei, drugi dodaj, gdy pierwszy już się pobiera.
    - Oczekiwane: po „Pobierz” album znika z podglądu; pierwszy jest w „Pobiera się”, drugi w „Następne w kolejce” i przechodzi wyżej po zakończeniu pierwszego (domyślnie 1 album naraz); postęp i nazwa bieżącego utworu zmieniają się bez odświeżania strony; okładka i liczba zadań stoją przy „Pobieranie” w nagłówku na każdym ekranie, a gdy nic się nie pobiera, znikają.
-2. Otwórz Kolejkę w drugiej karcie przeglądarki.
+2. Otwórz „Pobieranie” w drugiej karcie przeglądarki.
    - Oczekiwane: obie karty pokazują ten sam postęp na żywo.
 3. Po zakończeniu albumu przy zgodzie na powiadomienia (pytanie pojawia się przy pierwszym pobraniu; na Androidzie aplikacja nie pyta i pokazuje tylko dymek w aplikacji), z kartą aplikacji w tle.
    - Oczekiwane: systemowe powiadomienie „Pobrano album”; po wejściu na kartę w aplikacji przyciski „Biblioteka” i „Otwórz folder”.
@@ -208,9 +208,9 @@ Aktualizacja w trybie natywnym instaluje yt-dlp do środowiska, w którym dział
 2. Z folderu repozytorium (powłoka z folderem próbnym i `DLAD_PORT=8765`): `"$T/venv/bin/python" -m uvicorn app.main:app --port 8765`, otwórz `http://127.0.0.1:8765`.
    - Oczekiwane: po ok. 30 s od startu (pierwsze sprawdzenie PyPI) nad ekranami komunikat o nowej wersji yt-dlp z przyciskiem „Aktualizuj”; wersje pokazane jako data (np. „2026-12-06”). Ustawienia → „Aktualizacja yt-dlp”: zainstalowana i najnowsza, „Sprawdź teraz” działa.
 3. Kliknij „Aktualizuj”.
-   - Oczekiwane: „Aktualizuję yt-dlp…”, potem powiadomienie „Zaktualizowano yt-dlp.”, komunikat znika, a „Narzędzia” w Ustawieniach pokazują nową wersję. Bez restartu serwera.
+   - Oczekiwane: „Aktualizuję yt-dlp…”, potem powiadomienie „Zaktualizowano yt-dlp.”, komunikat znika, a „Narzędzia i instalacja” w Ustawieniach pokazuje nową wersję. Bez restartu serwera.
 4. Pobierz krótki album.
-   - Oczekiwane: zadanie kończy się „gotowe”, a „Narzędzia” nadal pokazują nową wersję.
+   - Oczekiwane: zadanie kończy się „gotowe”, a „Narzędzia i instalacja” nadal pokazuje nową wersję.
 5. Tryb kontenerowy: wiersz „Aktualizacja yt-dlp” pisze „z obrazu” lub „zaktualizowany w aplikacji”; po „Aktualizuj” w `~/.local/share/dlad/pylib/` jest jeden folder z numerem wersji; po `dlad update` nowsza para (z obrazu) ma pierwszeństwo.
 
 ## P12. Link do kanału [sieć]
@@ -218,7 +218,7 @@ Aktualizacja w trybie natywnym instaluje yt-dlp do środowiska, w którym dział
 1. Wklej `https://www.youtube.com/@radiohead`.
    - Oczekiwane: panel „Kanał” z kafelkami albumów i singli (okładka, tytuł), filtry „Wszystko”, „Albumy”, „Single” (i „Wydania”, gdy kanał ma inne rodzaje), przycisk „Zaznacz widoczne”; pobieranie nie rusza.
 2. Zaznacz dwa albumy i kliknij „Otwórz podgląd (2)”.
-   - Oczekiwane: dwa osobne podglądy jeden pod drugim, każdy z własnym przyciskiem „Pobierz”.
+   - Oczekiwane: otwiera się podgląd pierwszego, a nad nim rząd miniatur; kliknięcie miniatury przełącza na drugi, każdy ma własny przycisk „Pobierz”.
 3. Wklej link do nieistniejącego kanału (np. `https://www.youtube.com/@portishead`).
    - Oczekiwane: „Nie znaleziono kanału. Sprawdź link.”
 
@@ -251,7 +251,7 @@ Potrzebny film z całym albumem i listą rozdziałów (co najmniej 3 rozdziały,
 2. „Dobierz brakujące”.
    - Oczekiwane: „Pobieranie” z podglądem tego albumu, zaznaczony tylko brakujący utwór (komunikat „Zaznaczono …”), bez ostrzeżenia, że album jest w bibliotece; po pobraniu album jest kompletny, a „Sprawdź kompletność” nic nie zgłasza.
 3. Zepsuj tag: `ffmpeg -i "<plik>.opus" -c copy -metadata title="Zly tytul" "$T/zly.opus"` i podmień nim oryginał (`mv "$T/zly.opus" "<plik>.opus"`; sprawdź ścieżkę!). Biblioteka → „Odśwież metadane”.
-   - Oczekiwane: lista różnic (tag i/lub nazwa pliku) z przyciskiem „Zastosuj zmiany”; po zatwierdzeniu „Tagi i nazwy plików poprawione.”, tytuł wrócił, plik nie został pobrany ponownie (data utworzenia audio i rozmiar bez zmian; w Kolejce brak nowego zadania). Gdy MusicBrainz odpowiada ponad 5 s, spinner pokazuje „MusicBrainz odpowiada wolno, czekam…”.
+   - Oczekiwane: lista różnic (tag i/lub nazwa pliku) z przyciskiem „Zastosuj zmiany”; po zatwierdzeniu „Tagi i nazwy plików poprawione.”, tytuł wrócił, plik nie został pobrany ponownie (data utworzenia audio i rozmiar bez zmian; na ekranie „Pobieranie” brak nowego zadania). Gdy MusicBrainz odpowiada ponad 5 s, spinner pokazuje „MusicBrainz odpowiada wolno, czekam…”.
 
 ## P16. Wygląd [sieć]
 
