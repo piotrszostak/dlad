@@ -464,8 +464,24 @@ def library_changed(old: str) -> None:
     say about files and albums already there is checked again in the background."""
     for ctx in list(_ctxs.values()):
         if ctx.options.get("target_root") == old:
-            ctx.options["target_root"] = str(get_config().library)
+            _set_target_root(ctx, str(get_config().library))
         _spawn(ctx, _refresh_locked(ctx))
+
+
+def _set_target_root(ctx: _Ctx, root: str) -> None:
+    """Another folder has other files, so the answer about existing ones is asked again."""
+    if root == ctx.options["target_root"]:
+        return
+    ctx.options["target_root"] = root
+    _forget_collision(ctx)
+
+
+def _forget_collision(ctx: _Ctx) -> None:
+    ctx.collision_policy = ctx.options["collision_policy"]
+    ctx.collision_resolved = None
+    for issue in ctx.preview.issues:
+        if issue.kind == "collision":
+            issue.resolved = None
 
 
 async def _refresh_locked(ctx: _Ctx) -> None:
@@ -542,6 +558,7 @@ async def patch_preview(preview_id: str, patch: dict) -> Preview:
         if release is not None:
             ctx.release_patch.update(release)
         format_changed = options.get("format", ctx.options["format"]) != ctx.options["format"]
+        _set_target_root(ctx, options.pop("target_root", ctx.options["target_root"]))
         ctx.options.update(options)
         if format_changed and ctx.missing is not None:
             _select_missing(ctx)
@@ -2138,10 +2155,12 @@ def _restore(p: Preview) -> _Ctx:
     missing = user.get("missing")
     if isinstance(missing, dict):
         ctx.missing = {str(f): [str(k) for k in keys] for f, keys in missing.items()}
+    folder_gone = False
     if user.get("target_root") is not None:
-        # A folder removed from the config since then: back to the library.
-        with contextlib.suppress(ValueError):
+        try:
             ctx.options["target_root"] = settings_mod.check_target_root(user["target_root"])
+        except ValueError:  # removed from the config since then: back to the library
+            folder_gone = True
     if user.get("collision") in {"skip", "overwrite", "number"}:
         ctx.collision_policy = ctx.collision_resolved = user["collision"]
     for t in p.tracks:
@@ -2159,5 +2178,7 @@ def _restore(p: Preview) -> _Ctx:
             ctx.field_choices[issue.id.split(":", 1)[1]] = Source(issue.resolved.split(":", 1)[1])
         elif issue.kind == "collision":
             ctx.collision_policy = ctx.collision_resolved = issue.resolved
+    if folder_gone:
+        _forget_collision(ctx)
     ctx.settled.set()
     return ctx

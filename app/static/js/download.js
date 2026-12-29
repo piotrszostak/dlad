@@ -33,7 +33,8 @@ const state = {
   entries: new Map(), // preview id -> entry
   active: null,
   settings: null,
-  roots: [], // [{path, role}]
+  roots: [], // [{path, role}], only folders that can be written to now
+  library: null, // the library from the config, also when its disk is not connected
   auto: false,
   folderHints: true, // false after 501 from /library/folders
   notifyAsked: false,
@@ -88,6 +89,27 @@ function defaultOptions() {
 function keptRoot(entry) {
   const user = (entry.preview && entry.preview.sources && entry.preview.sources.user) || {};
   return state.roots.some((r) => r.path === user.target_root) ? user.target_root : libraryRoot();
+}
+
+// The server checks existing files in its own folder of the preview. When that disk is gone, the screen
+// shows another folder, so the server has to check that one before anything is downloaded.
+function checkedRoot(entry) {
+  const user = (entry.preview && entry.preview.sources && entry.preview.sources.user) || {};
+  return user.target_root || state.library;
+}
+
+function rootDiffers(entry) {
+  const checked = checkedRoot(entry);
+  return !!(entry.preview && checked && entry.opts.target_root && entry.opts.target_root !== checked);
+}
+
+function syncRoot(entry) {
+  if (entry.submitting || entry.rootSyncing || !rootDiffers(entry)) return;
+  // Only for a folder that is gone: two tabs with different choices would keep changing each other's.
+  if (state.roots.some((r) => r.path === checkedRoot(entry))) return;
+  entry.rootSyncing = true;
+  // The error is shown by patchPreview, and startJob tries again before the download.
+  patchPreview(entry, { target_root: entry.opts.target_root }).catch(() => {}).finally(() => { entry.rootSyncing = false; });
 }
 
 async function patchPreview(entry, body) {
@@ -279,6 +301,7 @@ function setPreview(entry, p) {
     entry.slowTimer = setTimeout(() => { entry.slow = true; renderCard(entry); }, SLOW_MS);
   }
   renderCard(entry);
+  syncRoot(entry);
   maybeAutoStart(entry);
 }
 
@@ -942,6 +965,10 @@ async function sendJob(entry) {
     const { format, target_root } = entry.opts;
     return api.post('/jobs', { preview_id: entry.id, preset_id: BASE_PRESET, format, target_root, overrides: {} });
   };
+  if (rootDiffers(entry)) {
+    setPreview(entry, await api.patch(`/preview/${encodeURIComponent(entry.id)}`, { target_root: entry.opts.target_root }));
+    if (openIssues(entry).length) return null;
+  }
   try {
     return await send();
   } catch (err) {
@@ -960,6 +987,7 @@ async function sendJob(entry) {
 // The library moved: previews aimed at it follow. The server checks their files again (preview.library_changed).
 onFolderChange((path) => {
   const old = libraryRoot();
+  state.library = path;
   state.roots = [{ path, role: 'library' }, ...state.roots.filter((r) => r.role !== 'library' && r.path !== path)];
   for (const entry of state.entries.values()) {
     if (entry.opts.target_root === old) entry.opts.target_root = path;
@@ -1020,6 +1048,8 @@ async function loadOptions() {
   const [settings, status] = await Promise.allSettled([api.get('/settings'), api.get('/system/status')]);
   if (settings.status === 'fulfilled' && settings.value) state.settings = settings.value;
   if (status.status === 'fulfilled' && status.value && Array.isArray(status.value.folders)) {
+    const library = status.value.folders.find((f) => f && f.role === 'library');
+    state.library = library ? library.path : null;
     state.roots = status.value.folders.filter((f) => f && f.path && f.exists !== false && f.writable !== false);
   }
   state.auto = autodownload.get(state.settings);
@@ -1029,6 +1059,7 @@ async function loadOptions() {
       if (entry.manual) entry.opts.target_root = keptRoot(entry);
     }
     renderCard(entry);
+    syncRoot(entry);
   }
 }
 

@@ -829,6 +829,41 @@ async def test_restore_without_usable_target_root(
     assert "target_root" not in p.sources[Source.USER]
 
 
+def _put_first_track(p: pv.Preview, *roots: Any) -> None:
+    for root in roots:
+        file = root / p.paths[p.tracks[0].key].rel_path
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"x")
+
+
+async def test_collision_answer_holds_only_for_its_folder(world: World, app_env: Any) -> None:
+    # "Overwrite" agreed for one folder must not overwrite files in another one.
+    p = await settled()
+    other = str(app_env.folders[0])
+    _put_first_track(p, app_env.library, app_env.folders[0])
+    p = await pv.patch_preview(p.id, {"target_root": other})
+    p = await pv.patch_preview(p.id, {"issue": {"id": "collision", "action": "overwrite"}})
+    p = await pv.patch_preview(p.id, {"target_root": other, "format": "opus"})
+    assert issue(p, "collision").resolved == "overwrite"  # same folder: the answer stays
+
+    p = await pv.patch_preview(p.id, {"target_root": str(app_env.library)})
+    assert issue(p, "collision").resolved is None and not p.auto_ready
+    assert pv._ctxs[p.id].collision_policy == "skip"
+    assert "collision" not in p.sources[Source.USER]
+
+
+async def test_collision_answer_dropped_with_a_removed_folder(world: World, app_env: Any) -> None:
+    p = await settled()
+    _put_first_track(p, app_env.library, app_env.folders[0])
+    p = await pv.patch_preview(p.id, {"target_root": str(app_env.folders[0])})
+    p = await pv.patch_preview(p.id, {"issue": {"id": "collision", "action": "overwrite"}})
+    p.sources[Source.USER]["target_root"] = "/no/longer/allowed"
+    pv.store_preview(p)
+    pv._ctxs.clear()
+    p = await pv.patch_preview(p.id, {"selected": {p.tracks[0].key: True}})
+    assert issue(p, "collision").resolved is None and not p.auto_ready
+
+
 # ------------------------------------------------------------------ album music videos
 
 PARANOID = "fHiGbolFFGw"  # MUSIC_VIDEO_TYPE_OMV in the OK Computer fixture
