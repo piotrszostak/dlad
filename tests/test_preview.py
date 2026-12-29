@@ -909,6 +909,9 @@ async def test_overwrite_covers_only_the_files_asked_about(
     assert issue(p, "collision").resolved is None and not p.auto_ready
     assert pv._ctxs[p.id].collision_policy == "skip"
     assert "collision" not in p.sources[Source.USER]
+    # A job started before the change still needs to know which files it may replace.
+    agreed = {first: "Radiohead/OK Computer/01 - Airbag.opus"}
+    assert p.sources[Source.USER]["overwrite_files"] == agreed
 
 
 async def test_overwrite_stays_for_the_same_files(world: World, app_env: Any) -> None:

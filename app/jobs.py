@@ -75,6 +75,7 @@ from app.models import (
     PathResult,
     Preview,
     ProgressEvent,
+    Source,
     TrackMeta,
     TrackState,
     error_message,
@@ -309,6 +310,21 @@ def _existing_files(target_root: str, dirs: set[str]) -> list[str]:
             if entry.is_file():
                 found.append(f"{rel_dir}/{entry.name}" if rel_dir else entry.name)
     return found
+
+
+def _may_overwrite(spec: JobSpec, p: Preview, key: str, rel: str) -> bool:
+    """Whether the track may replace a file at `rel`. The answer "overwrite" given in the preview
+    covers only the files it was about; names may change and files appear until the job ends."""
+    if spec.collision_policy != "overwrite":
+        return False
+    agreed = (p.sources.get(Source.USER) or {}).get("overwrite_files")
+    if agreed is None:  # chosen in the settings or by the API caller, or an older preview
+        return True
+    old = agreed.get(key)
+    # The playlists folder may have been renamed by a language change since the answer.
+    return old is not None and playlists.current_path(
+        spec.target_root, old
+    ) == playlists.current_path(spec.target_root, rel)
 
 
 def _file_exists(path: str) -> bool:
@@ -1418,7 +1434,7 @@ class JobManager:
                 elif (parent := _parent(res.rel_path)) not in folders_logged:
                     folders_logged.add(parent)
                     self._log(job_id, f"{parent}: {problem}")
-            if res.collision and spec.collision_policy == "skip":
+            if res.collision and not _may_overwrite(spec, p, track.key, res.rel_path):
                 self._set_track(
                     job_id,
                     track.key,
@@ -1480,7 +1496,6 @@ class JobManager:
         in_playlists = p.layout is LayoutMode.PLAYLIST and not p.folder_override
         async with playlists.LOCK if in_playlists else contextlib.nullcontext():
             placed: list[tuple[TrackMeta, Path]] = []
-            overwrite = spec.collision_policy == "overwrite"
             for track in tagged:
                 rel = planned[track.key].rel_path
                 if in_playlists:
@@ -1489,7 +1504,10 @@ class JobManager:
                 try:
                     dst = paths.safe_join(spec.target_root, rel)
                     final = await asyncio.to_thread(
-                        paths.atomic_move, tmp_paths[track.key], dst, overwrite=overwrite
+                        paths.atomic_move,
+                        tmp_paths[track.key],
+                        dst,
+                        overwrite=_may_overwrite(spec, p, track.key, rel),
                     )
                 except paths.PathError as exc:
                     self._track_error(job_id, track, "folder_denied", exc.message_pl)

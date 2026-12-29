@@ -16,7 +16,19 @@ import pytest
 from mutagen.oggopus import OggOpus
 from PIL import Image
 
-from app import config, covers, db, events, jobs, paths, pool, preview, settings, tagging
+from app import (
+    config,
+    covers,
+    db,
+    events,
+    jobs,
+    paths,
+    playlists,
+    pool,
+    preview,
+    settings,
+    tagging,
+)
 from app.models import (
     TEMPLATE_DEFAULT,
     AudioOrigin,
@@ -654,6 +666,101 @@ async def test_collision_with_existing_file_skips(
     assert job["tracks"][0]["state"] == "skipped"
     assert existing.read_bytes() == b"not mine"
     assert_clean_library()
+
+
+async def _overwrite_job(
+    manager: jobs.JobManager, fake_pool: FakePool, p: Preview, agreed: dict[str, str]
+) -> str:
+    """A job started after the answer "overwrite" about `agreed`, held in its first download."""
+    p.sources[Source.USER] = {"collision": "overwrite", "overwrite_files": agreed}
+    preview.store_preview(p)
+    fake_pool.block.add(vid(1))
+    fake_pool.started = asyncio.Event()
+    job_id = await manager.submit(make_spec(p, collision_policy="overwrite"))
+    await asyncio.wait_for(fake_pool.started.wait(), 5)
+    return job_id
+
+
+def _library_file(rel: str) -> Path:
+    file = config.get_config().library / rel
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"not mine")
+    return file
+
+
+@pytest.mark.parametrize("answer_dropped", [False, True])
+async def test_overwrite_spares_a_file_under_a_name_changed_during_the_download(
+    manager: jobs.JobManager, fake_pool: FakePool, answer_dropped: bool
+) -> None:
+    p = await make_preview(2)
+    agreed = {vid(1): "Artist A/Album X/01 - Song 1.opus"}
+    old = _library_file(agreed[vid(1)])
+    job_id = await _overwrite_job(manager, fake_pool, p, agreed)
+
+    new = _library_file("Artist A/Album X/Inna nazwa.opus")
+    p.tracks[0].name_override = "Inna nazwa"
+    if answer_dropped:  # the preview noticed the new file and asks again
+        del p.sources[Source.USER]["collision"]
+    preview.store_preview(p)
+    fake_pool.block.clear()
+    job = await wait_job(manager, job_id)
+
+    assert [t["state"] for t in job["tracks"]] == ["skipped", "done"]
+    assert new.read_bytes() == old.read_bytes() == b"not mine"
+    assert_clean_library()
+
+
+async def test_overwrite_replaces_the_agreed_file_but_not_one_that_appeared_later(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(2)
+    agreed = {vid(1): "Artist A/Album X/01 - Song 1.opus"}
+    old = _library_file(agreed[vid(1)])
+    job_id = await _overwrite_job(manager, fake_pool, p, agreed)
+    later = _library_file("Artist A/Album X/02 - Song 2.opus")
+    fake_pool.block.clear()
+    job = await wait_job(manager, job_id)
+
+    assert [t["state"] for t in job["tracks"]] == ["done", "skipped"]
+    assert old.read_bytes() != b"not mine"
+    assert later.read_bytes() == b"not mine"
+
+
+async def test_overwrite_spares_a_file_that_appeared_while_tagging(
+    manager: jobs.JobManager, fake_pool: FakePool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = await make_preview(1)
+    job_id = await _overwrite_job(manager, fake_pool, p, {})
+    write_tags = tagging.write_tags
+    late: list[Path] = []
+
+    def tag_then_file(*args: Any) -> None:
+        write_tags(*args)
+        late.append(_library_file("Artist A/Album X/01 - Song 1.opus"))
+
+    monkeypatch.setattr(tagging, "write_tags", tag_then_file)
+    fake_pool.block.clear()
+    job = await wait_job(manager, job_id)
+
+    assert job["tracks"][0]["state"] == "error"
+    assert late[0].read_bytes() == b"not mine"
+
+
+async def test_overwrite_follows_a_playlists_folder_renamed_by_a_language_change(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(1, layout=LayoutMode.PLAYLIST)
+    names = list(playlists.PLAYLISTS_FOLDERS.values())
+    now = playlists.folder(config.get_config().library)
+    before = next(n for n in names if n != now)
+    planned = "Moja składanka/01 - Artist A - Song 1.opus"
+    old = _library_file(f"{now}/{planned}")
+    job_id = await _overwrite_job(manager, fake_pool, p, {vid(1): f"{before}/{planned}"})
+    fake_pool.block.clear()
+    job = await wait_job(manager, job_id)
+
+    assert job["tracks"][0]["state"] == "done", job["tracks"][0]
+    assert old.read_bytes() != b"not mine"
 
 
 # ---------------------------------------------------------------- brake, space
