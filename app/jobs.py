@@ -24,7 +24,8 @@ Implementation notes (T13):
   state live in `job_meta` (003). Track download percent is kept in memory only.
 - State groups for GET/DELETE /jobs: active = queued/downloading/processing/tagging,
   done = done + cancelled, error = error, history = both, the last finished first. A history
-  page also has "failed": jobs in the whole history that POST /jobs/retry-failed would take.
+  page also has "failed": jobs that POST /jobs/retry-failed would take, i.e. those that failed
+  since the app started.
   DELETE /jobs takes only state=history and removes the jobs and their logs for good.
   (job_meta.cleared_at from 007 is no longer used.)
 - Work per album: archive check -> free space check -> downloads (pool, parallel_tracks at
@@ -105,10 +106,11 @@ STATE_GROUPS: dict[str, tuple[JobState, ...]] = {
     "history": (JobState.DONE, JobState.CANCELLED, JobState.ERROR),
 }
 _FINISHED_AT = "COALESCE(j.finished_at, j.created_at)"
+# one parameter: when the app started, older failures are retried one by one only
 _RETRY_FAILED_SQL = (
-    f"FROM jobs j WHERE j.state = '{JobState.ERROR.value}' OR (j.state = '{JobState.DONE.value}' "
-    "AND EXISTS (SELECT 1 FROM job_tracks t WHERE t.job_id = j.id "
-    f"AND t.state = '{TrackState.ERROR.value}'))"
+    f"FROM jobs j WHERE j.finished_at >= ? AND (j.state = '{JobState.ERROR.value}' "
+    f"OR (j.state = '{JobState.DONE.value}' AND EXISTS (SELECT 1 FROM job_tracks t "
+    f"WHERE t.job_id = j.id AND t.state = '{TrackState.ERROR.value}')))"
 )
 _FINISHED_TRACK = (TrackState.DONE, TrackState.SKIPPED, TrackState.ERROR)
 _HAS_TMP_FILE = (TrackState.DOWNLOADED, TrackState.TAGGED)
@@ -341,6 +343,7 @@ class JobManager:
     def __init__(self, *, resume: bool = True) -> None:
         """`resume=False` (CLI): only jobs submitted to this manager run; others are left alone."""
         self._resume = resume
+        self._since = _now()
         self._only_ids: set[str] | None = None if resume else set()
         self._running: dict[str, asyncio.Task[None]] = {}
         self._interrupts: dict[str, str] = {}
@@ -546,9 +549,9 @@ class JobManager:
         )
 
     async def retry_failed(self) -> int:
-        """Failed jobs and finished ones with failed tracks."""
+        """Jobs that failed, wholly or in some tracks, since the app started."""
         self._require_music_folder()
-        rows = db.query(f"SELECT j.id {_RETRY_FAILED_SQL} ORDER BY j.created_at")
+        rows = db.query(f"SELECT j.id {_RETRY_FAILED_SQL} ORDER BY j.created_at", (self._since,))
         count = 0
         for job_id in [r["id"] for r in rows]:
             try:
@@ -665,7 +668,8 @@ class JobManager:
         next_cursor = f"{rows[-1]['sort_key']!r}:{rows[-1]['id']}" if more and rows else None
         page = {"items": items, "next_cursor": next_cursor}
         if state == "history":
-            page["failed"] = db.query_one(f"SELECT COUNT(*) AS n {_RETRY_FAILED_SQL}")["n"]
+            failed = db.query_one(f"SELECT COUNT(*) AS n {_RETRY_FAILED_SQL}", (self._since,))
+            page["failed"] = failed["n"]
         return page
 
     def get_job(self, job_id: str) -> dict | None:

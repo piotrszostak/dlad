@@ -28,7 +28,7 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 | Reszta na koncie użytkownika: `logs`, `down`, autostart z prawdziwym wylogowaniem, powiadomienie systemowe, „Przeglądaj” z pendrivem, `uninstall` | czeka na użytkownika (sam uruchamia komendy) |
 | `install container` na prawdziwym Podmanie po zmianie instalatora | zrobiony 2026-12-29 (`progress/T27.md`) |
 | `TESTY_RECZNE.md` zgodne z ekranem „Pobieranie” | zrobiony 2026-12-29 |
-| „Ponów nieudane” nie obejmuje całej historii | wolny: tylko błędy od ostatniego startu aplikacji (`docs/decyzje.md`, 2026-12-29) |
+| „Ponów nieudane” nie obejmuje całej historii | zrobiony 2026-12-29: tylko błędy od ostatniego startu aplikacji |
 | Przytrzymanie kafelka SponsorBlock, klawiatura i dymek „i” na prawdziwym telefonie | czeka na użytkownika (telefon) |
 | P18 telefon i dotyk, przeciąganie kafelków myszą i palcem | zrobiony 2026-12-27 na telefonie przez USB; Firefox Focus i krok 4 sprawdzone, znalezione 3 błędy (cięcie opus, trzask w mp3, uciekający pasek menu) poprawione tego samego dnia (`progress/T27.md`) |
 | Znaczek „zamieniono niedozwolone znaki” raz przy folderze | zrobiony 2026-12-27 |

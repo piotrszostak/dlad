@@ -879,6 +879,39 @@ async def test_history_lists_every_finished_job_and_clears_them_for_good(
     assert len(db.query("SELECT * FROM archive")) == 2  # archive stays, the albums share a track
 
 
+async def test_retry_failed_takes_only_failures_since_the_app_started(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    fake_pool.fail = {vid(1): "network", vid(2): "network"}
+    old_error = await manager.submit(make_spec(await make_preview(1)))
+    await wait_job(manager, old_error)
+    fake_pool.fail = {vid(2): "network"}
+    old_partial = await manager.submit(make_spec(await make_preview(2)))
+    await wait_job(manager, old_partial)
+    assert manager.get_job(old_error)["state"] == "error"
+    assert manager.get_job(old_partial)["state"] == "done"
+    assert manager.list_jobs(state="history")["failed"] == 2
+
+    await manager.stop()
+    restarted = jobs.JobManager()
+    await restarted.start()
+    try:
+        page = restarted.list_jobs(state="history")
+        assert {j["id"] for j in page["items"]} == {old_error, old_partial}
+        assert page["failed"] == 0
+        assert await restarted.retry_failed() == 0
+
+        # one by one still works, and failing again makes it a failure of this session
+        await restarted.retry(old_partial)
+        await wait_job(restarted, old_partial)
+        assert restarted.list_jobs(state="history")["failed"] == 1
+        assert await restarted.retry_failed() == 1
+        await wait_job(restarted, old_partial)
+        assert restarted.get_job(old_error)["state"] == "error"
+    finally:
+        await restarted.stop()
+
+
 async def test_history_starts_with_the_last_finished_job(
     manager: jobs.JobManager, fake_pool: FakePool
 ) -> None:
