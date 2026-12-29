@@ -196,7 +196,7 @@ Potrzebny film z fragmentami bez muzyki oznaczonymi w bazie SponsorBlock (np. te
 2. Otwórz „Pobieranie” w drugiej karcie przeglądarki.
    - Oczekiwane: obie karty pokazują ten sam postęp na żywo.
 3. Po zakończeniu albumu przy zgodzie na powiadomienia (pytanie pojawia się przy pierwszym pobraniu; na Androidzie aplikacja nie pyta i pokazuje tylko dymek w aplikacji), z kartą aplikacji w tle.
-   - Oczekiwane: systemowe powiadomienie „Pobrano album”; po wejściu na kartę w aplikacji przyciski „Biblioteka” i „Otwórz folder”.
+   - Oczekiwane: systemowe powiadomienie „Pobrano album”; po wejściu na kartę w aplikacji przyciski „W bibliotece” i „Otwórz folder”.
 4. Anuluj jedno zadanie w trakcie pobierania; zamknij kartę i otwórz ponownie.
    - Oczekiwane: zadanie ma stan „anulowane”; nieudany utwór (np. wyłącz sieć na chwilę) nie zatrzymuje reszty albumu, a przyczynę widać przy utworze, „Ponów” na ekranie „Pobieranie” go ponawia.
 

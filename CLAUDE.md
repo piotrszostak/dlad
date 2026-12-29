@@ -117,6 +117,7 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Zapytanie zmieniające stan z `javascript_tool` wysyłaj przez moduł aplikacji (`(await import('/static/js/api.js')).post(…)`): zwykły `fetch` nie ma tokenu CSRF i dostaje 403, także w atrapie, co wygląda jak niedziałający ekran.
 - Lista `ui.lazyList` w ukrytym elemencie nie wczyta się sama (nie dochodzi zdarzenie widoczności): wywołaj jej `more()`.
 - Obrazy z domeny publicznej do prób: API Met Museum (v1) zwraca 410, Art Institute of Chicago 403, a Wikimedia Commons szybko 429 (2026-12-27). Do zrzutów używaj jednolitych kolorów i albumu CC0 `MPREb_7EHRRsL6kQG` (The Open Goldberg Variations).
+- Powiadomienie systemowe i „Otwórz folder” sprawdzisz bez użytkownika: `chromium` z tymczasowym `--user-data-dir` i `--remote-debugging-port`, sterowanie przez CDP (`websockets` z `.venv`; `Browser.grantPermissions`, druga karta na wierzchu), wynik z `dbus-monitor` (`member=Notify`, `org.freedesktop.FileManager1`).
 
 # Jak ze mną pracować
 
