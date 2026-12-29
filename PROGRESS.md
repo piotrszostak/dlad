@@ -29,7 +29,7 @@ Folder biblioteki: domyślnie `$XDG_MUSIC_DIR/dlad` albo `~/Music/dlad` (`app/co
 | T24 Furtka na tokeny PO | gotowe (scalone) |
 | T25 Dokumentacja i testy ręczne | gotowe (scalone) |
 | T26 Przegląd bezpieczeństwa | gotowe (scalone); naprawa luk: `docs/plan.md` |
-| T27 Odbiór końcowy | czeka na naprawę luk |
+| T27 Odbiór końcowy | instalacja sprawdzona i odinstalowana 2026-12-29; zostały próby na telefonie i z pendrivem (`docs/plan.md`) |
 
 ## Stan na 2026-12-09 — przerwa (limit)
 

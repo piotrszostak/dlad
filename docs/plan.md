@@ -25,7 +25,9 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 | Zmiana języka w trakcie pobierania prawdziwej playlisty | zrobiony 2026-12-27 |
 | Docker bez roota | pominięty (decyzja użytkownika 2026-12-27) |
 | Instalacja na koncie użytkownika: `install native`, `doctor`, `up`, wybór folderu | zrobiony 2026-12-28 |
-| Reszta na koncie użytkownika: `logs`, `down`, autostart z prawdziwym wylogowaniem, powiadomienie systemowe, „Przeglądaj” z pendrivem, `uninstall` | czeka na użytkownika (sam uruchamia komendy) |
+| Reszta na koncie użytkownika: `logs`, `down`, powiadomienie systemowe, `uninstall` | zrobiony 2026-12-29 (`progress/T27.md`) |
+| Autostart z prawdziwym wylogowaniem | pominięty (decyzja użytkownika 2026-12-29); restart menedżera sesji przeszedł w kontenerze |
+| „Przeglądaj” z prawdziwym pendrivem | odłożony, aż będzie pendrive (wystarczy serwer podglądu) |
 | `install container` na prawdziwym Podmanie po zmianie instalatora | zrobiony 2026-12-29 (`progress/T27.md`) |
 | `TESTY_RECZNE.md` zgodne z ekranem „Pobieranie” | zrobiony 2026-12-29 |
 | „Ponów nieudane” nie obejmuje całej historii | zrobiony 2026-12-29: tylko błędy od ostatniego startu aplikacji |
