@@ -698,7 +698,11 @@ const VERSIONS = { official: ['music', 'Audio'], chapter: ['film', tr('Rozdział
 
 function renderVersion(entry, t) {
   const [iconName, label] = VERSIONS[t.origin] || VERSIONS.video;
-  if (!t.original_video_id) return el('span', { class: 'dl-version' }, icon(iconName), el('span', { text: label }));
+  // The server switches versions only for the pasted video, not for album tracks with swapped audio.
+  const pasted = entry.preview.sources?.youtube?.track?.key === t.key;
+  const official = entry.preview.sources?.ytmusic?.track;
+  const swappable = pasted && official && official.video_id !== t.key; // the key is the pasted video id
+  if (!swappable) return el('span', { class: 'dl-version' }, icon(iconName), el('span', { text: label }));
   const toOriginal = t.origin === 'official';
   const node = keyed(button(label, () => patchPreview(entry, { track_version: { [t.key]: toOriginal ? 'original' : 'official' } }).catch(() => {}),
     { kind: 'dl-version', iconName }), `version:${t.key}`);

@@ -148,3 +148,9 @@ Decyzje projektowe sprzed startu są w `PROMPT.md` → „Decyzje projektowe” 
 - 2026-12-28 — Aktualizacja z centrali c64e53e → cac44d5 (z sesji centrali, za zgodą użytkownika). Skill `aktualizuj-projekt` usuwa teraz `.centrala-aktualizacja/` przed sprawdzeniem projektu, a nie po nim, żeby narzędzia nie zgłaszały błędów z tego folderu.
 - 2026-12-29 — (decyzja użytkownika, wdrożone 2026-12-29) „Ponów nieudane” obejmuje tylko błędy z bieżącej sesji, czyli powstałe od ostatniego startu aplikacji; gdy takich nie ma, przycisk znika. Starsze błędy ponawia się pojedynczo w Historii. Powód: dziś przycisk ponawia też dawne błędy z całej historii. Zmienia założenie agenta „obejmuje całą historię” z 2026-12-28. Odrzucone: ostatnia doba; ostatnia seria pobierania. (założenie agenta) Liczy się chwila zakończenia zadania, więc pobieranie przerwane przez restart, które nie uda się po nim, należy do bieżącej sesji.
 - 2026-12-29 — (decyzja użytkownika) Pełne sprawdzenie `narzedzia/sprawdz` uruchamia testy w czterech równoległych częściach: 33 s zamiast 90 s, te same 1595 testów. (założenie agenta) `tests/test_paths.py` idzie sam na końcu, bo porównuje wolne miejsce na dysku.
+
+## 2026-12-29: przełącznik „Audio” tylko przy wklejonym filmie
+
+- Wybór (użytkownik): przy utworach albumu z podmienionym audio zostaje sam napis; przycisk tylko przy pojedynczym filmie, w obie strony.
+- Powód: serwer przełącza wersję tylko wklejonego filmu, więc w albumie przycisk kończył się błędem.
+- Odrzucone: przełączanie na teledysk przy utworach albumu (większa zmiana, teledyski mają intro i dialogi).
