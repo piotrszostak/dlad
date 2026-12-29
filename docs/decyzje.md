@@ -155,3 +155,4 @@ Decyzje projektowe sprzed startu są w `PROMPT.md` → „Decyzje projektowe” 
 - Powód: serwer przełącza wersję tylko wklejonego filmu, więc w albumie przycisk kończył się błędem.
 - Odrzucone: przełączanie na teledysk przy utworach albumu (większa zmiana, teledyski mają intro i dialogi).
 - 2026-12-29 — (założenie agenta) Odtwarzacz albumu w kolumnie do 20rem ma tytuł nad przyciskami, na całą szerokość; szerszy zostaje bez zmian. Powód: obok przycisków zostawało na tytuł ok. 80 px i słowa pękały w środku. Odrzucone: tylko zakaz łamania słów (długie słowo weszłoby na przyciski).
+- 2026-12-29 — (decyzja użytkownika) dlad na telefonie przez Wi-Fi: odłożone, „może kiedyś”. Serwer dalej odpowiada tylko na `127.0.0.1`. Rozważane: przełącznik „Dostęp z telefonu” z jednorazowym kodem (rekomendowany, bo aplikacja nie ma logowania), dostęp dla całej sieci bez kodu, same próby `adb` bez kabla.
