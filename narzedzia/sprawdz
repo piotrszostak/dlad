@@ -1,7 +1,39 @@
 #!/usr/bin/env bash
 # Pełne sprawdzenie projektu: formatowanie, lint i wszystkie testy. Uruchamia je bramka przed commitem.
+# Testy idą w czterech równoległych częściach (pliki rozdzielone po rozmiarze).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 .venv/bin/ruff format --check .
 .venv/bin/ruff check .
-.venv/bin/pytest -q
+
+# Sam, po reszcie: porównuje wolne miejsce na dysku, a równoległe testy zapisują tam pliki.
+alone=tests/test_paths.py
+parts=4
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+
+mapfile -t files < <(find tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) \
+	! -path "$alone" -printf '%s %p\n' | sort -rn | cut -d' ' -f2-)
+((${#files[@]} >= parts)) || { echo "Nie znaleziono plików testów." >&2; exit 1; }
+
+pids=()
+for ((i = 0; i < parts; i++)); do
+	part=()
+	for ((j = i; j < ${#files[@]}; j += parts)); do part+=("${files[j]}"); done
+	# Bez wspólnej pamięci podręcznej pytest, bo części zapisywałyby ją jednocześnie.
+	.venv/bin/pytest -q -p no:cacheprovider "${part[@]}" >"$out/$i" 2>&1 &
+	pids+=("$!")
+done
+
+failed=0
+bad=()
+for i in "${!pids[@]}"; do
+	if wait "${pids[i]}"; then tail -n 1 "$out/$i"; else
+		failed=1
+		bad+=("$out/$i")
+	fi
+done
+.venv/bin/pytest -q -p no:cacheprovider "$alone" || failed=1
+# Błędy na końcu, bo bramka pokazuje tylko ostatnie linie.
+for f in "${bad[@]}"; do cat "$f"; done
+exit "$failed"
