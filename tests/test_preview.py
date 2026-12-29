@@ -794,6 +794,41 @@ async def test_patch_after_restart(world: World) -> None:
     assert p2.paths[p2.tracks[0].key].rel_path.endswith(".opus")
 
 
+async def test_target_root_is_sent_and_survives_restart(world: World, app_env: Any) -> None:
+    p = await settled()
+    # Default folder: nothing stored, so the preview keeps following the library.
+    assert "target_root" not in p.sources[Source.USER]
+    other = str(app_env.folders[0])
+    p = await pv.patch_preview(p.id, {"target_root": other})
+    assert p.sources[Source.USER]["target_root"] == other
+
+    pv._ctxs.clear()
+    got = pv.get_preview(p.id)
+    assert got is not None and got.sources[Source.USER]["target_root"] == other
+    p = await pv.patch_preview(p.id, {"format": "mp3"})
+    assert p.sources[Source.USER]["target_root"] == other
+    assert pv._ctxs[p.id].options["target_root"] == other
+
+    p = await pv.patch_preview(p.id, {"target_root": str(app_env.library)})
+    assert "target_root" not in p.sources[Source.USER]
+
+
+@pytest.mark.parametrize("stored", [None, "/no/longer/allowed", 7])
+async def test_restore_without_usable_target_root(
+    world: World, app_env: Any, stored: object
+) -> None:
+    # Previews stored before the field existed, and folders removed from the config since.
+    p = await settled()
+    p.sources[Source.USER].pop("target_root", None)
+    if stored is not None:
+        p.sources[Source.USER]["target_root"] = stored
+    pv.store_preview(p)
+    pv._ctxs.clear()
+    p = await pv.patch_preview(p.id, {"format": "mp3"})
+    assert pv._ctxs[p.id].options["target_root"] == str(app_env.library)
+    assert "target_root" not in p.sources[Source.USER]
+
+
 # ------------------------------------------------------------------ album music videos
 
 PARANOID = "fHiGbolFFGw"  # MUSIC_VIDEO_TYPE_OMV in the OK Computer fixture

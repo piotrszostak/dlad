@@ -41,8 +41,9 @@ Preview.sources holds per source the basic fields with the track list (album, al
 release_year, total_tracks, total_discs, compilation, mb ids, "ref", "tracks"), or
 {"error": message_pl}. Source.YOUTUBE describes the pasted video/playlist and Source.USER
 the user's own corrections ({"release": {...}, "cover": id, "allow_duplicate": true,
-"missing": {format: [track_key]}, "collision": action}). The data needed to continue
-after a restart is rebuilt from these summaries and from resolved issues.
+"missing": {format: [track_key]}, "collision": action, "target_root": str (only when it is
+not the library)}). The data needed to continue after a restart is rebuilt from these
+summaries and from resolved issues.
 A preview that failed as a whole (album not found, extraction error) has no tracks, its
 source marked "error" and the Polish reason in match.reasons.
 """
@@ -395,6 +396,9 @@ def _user_summary(ctx: _Ctx) -> dict:
         out["missing"] = {fmt: list(keys) for fmt, keys in ctx.missing.items()}
     if ctx.collision_resolved is not None:
         out["collision"] = ctx.collision_resolved
+    # Only a folder other than the library, so that other previews follow a moved library.
+    if ctx.options["target_root"] != str(get_config().library):
+        out["target_root"] = ctx.options["target_root"]
     return out
 
 
@@ -2134,6 +2138,10 @@ def _restore(p: Preview) -> _Ctx:
     missing = user.get("missing")
     if isinstance(missing, dict):
         ctx.missing = {str(f): [str(k) for k in keys] for f, keys in missing.items()}
+    if user.get("target_root") is not None:
+        # A folder removed from the config since then: back to the library.
+        with contextlib.suppress(ValueError):
+            ctx.options["target_root"] = settings_mod.check_target_root(user["target_root"])
     if user.get("collision") in {"skip", "overwrite", "number"}:
         ctx.collision_policy = ctx.collision_resolved = user["collision"]
     for t in p.tracks:

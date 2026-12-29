@@ -84,6 +84,12 @@ function defaultOptions() {
   };
 }
 
+// The folder kept by the server for a preview opened by id; a folder that is gone gives the library.
+function keptRoot(entry) {
+  const user = (entry.preview && entry.preview.sources && entry.preview.sources.user) || {};
+  return state.roots.some((r) => r.path === user.target_root) ? user.target_root : libraryRoot();
+}
+
 async function patchPreview(entry, body) {
   try {
     const p = await api.patch(`/preview/${encodeURIComponent(entry.id)}`, body);
@@ -258,6 +264,7 @@ function setPreview(entry, p) {
   entry.preview = p;
   if (!entry.url && p.url) entry.url = p.url;
   if (entry.manual && !entry.opts.touched) {
+    entry.opts.target_root = keptRoot(entry);
     // Opened by id: the server keeps the chosen format only in the file names.
     const path = Object.values(p.paths || {})[0];
     const ext = path && path.rel_path.split('.').pop();
@@ -1019,6 +1026,7 @@ async function loadOptions() {
   for (const entry of state.entries.values()) {
     if (entry.opts.provisional) {
       entry.opts = { ...defaultOptions(), ...(entry.opts.touched || entry.manual ? { format: entry.opts.format, touched: entry.opts.touched } : {}) };
+      if (entry.manual) entry.opts.target_root = keptRoot(entry);
     }
     renderCard(entry);
   }
