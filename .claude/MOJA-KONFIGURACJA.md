@@ -25,6 +25,7 @@ Historia:
 - 2026-12-11: zdjęta blokada zapisu `CLAUDE.md` (był `chmod 444`) na prośbę użytkownika; poprawiona pułapka o starych modułach JS (pliki statyczne mają teraz `Cache-Control: no-cache`).
 - 2026-12-13: start z centrali (opis wyżej).
 - 2026-12-16: propozycja `.claude/do-centrali/uprawnienia-odczyt-mcp.md` – 6 narzędzi tylko do odczytu (panel podglądu, artefakty) w `permissions.allow`; wgrana 2026-12-26 (`9045557`).
+- 2026-12-29: post-mortem: prośba o ręczny test tylko z opisem własnej próby agenta; tekst objaśniający na ekranie najwyżej jednym zdaniem, reszta pod „i” (`CLAUDE.md`, „Praca z kodem”). Propozycje dla centrali: `zadania-oddawane-mnie`, `uwagi-przegladu-bez-poprawki`.
 
 ## Zmiany z edytora
 
