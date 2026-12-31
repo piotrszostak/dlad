@@ -322,3 +322,7 @@ Wykonaj osobno dla trzech silników: Docker z rootem (użytkownik w grupie `dock
    - Oczekiwane: obraz budowany od nowa (bez pamięci podręcznej), działający kontener startuje na nowym obrazie; `dlad doctor` pokazuje najnowszy yt-dlp.
 8. `dlad uninstall`, odpowiedź „n”.
    - Oczekiwane: kontener i obraz usunięte, dane i konfiguracja zostają, muzyka nietknięta.
+
+## Windows przez WSL2 [kontener] [urządzenie]
+
+Instrukcja i tabela wyników dla osoby z Windowsem: `docs/test-windows.md`. Przed wysłaniem wypchnij `main`, bo tester pobiera kod z GitHuba. Opis dla Windows trafia do README dopiero po udanym teście.
