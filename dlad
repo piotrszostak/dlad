@@ -108,7 +108,7 @@ ask() {
 
 # ---------------------------------------------------------------- config (TOML)
 #
-# The script owns the keys mode, port, library, mb_contact and folders. Other
+# The script owns the keys mode, port, library and folders. Other
 # lines (keys added by later features, comments, tables) are kept as they are.
 #
 # No `library` key in native mode means "not chosen yet": the app asks in the
@@ -119,7 +119,6 @@ ask() {
 cfg_mode="native"
 cfg_port="$DEFAULT_PORT"
 cfg_library=""
-cfg_contact=""
 cfg_folders=()
 cfg_other=()
 
@@ -188,7 +187,7 @@ config_exists() { [[ -f $CONFIG_FILE ]]; }
 
 config_load() {
 	cfg_mode="native" cfg_port="$DEFAULT_PORT" cfg_library=""
-	cfg_contact="" cfg_folders=() cfg_other=()
+	cfg_folders=() cfg_other=()
 	config_exists || return 0
 	local line key value in_folders=0 folders_text="" in_header=1
 	while IFS= read -r line || [[ -n $line ]]; do
@@ -201,7 +200,7 @@ config_load() {
 			continue
 		fi
 		in_header=0
-		if [[ $line =~ ^[[:space:]]*(mode|port|library|mb_contact|folders)[[:space:]]*=(.*)$ ]]; then
+		if [[ $line =~ ^[[:space:]]*(mode|port|library|folders)[[:space:]]*=(.*)$ ]]; then
 			key=${BASH_REMATCH[1]}
 			value=${BASH_REMATCH[2]}
 			case $key in
@@ -220,7 +219,6 @@ config_load() {
 					case $key in
 					mode) cfg_mode=${toml_values[0]} ;;
 					library) cfg_library=${toml_values[0]} ;;
-					mb_contact) cfg_contact=${toml_values[0]} ;;
 					esac
 				fi
 				;;
@@ -250,9 +248,6 @@ config_save() {
 		printf 'port = %s\n' "$cfg_port"
 		if [[ -n $cfg_library ]]; then
 			printf 'library = %s\n' "$(toml_quote "$cfg_library")"
-		fi
-		if [[ -n $cfg_contact ]]; then
-			printf 'mb_contact = %s\n' "$(toml_quote "$cfg_contact")"
 		fi
 		printf 'folders = [\n'
 		for folder in "${cfg_folders[@]}"; do
@@ -919,9 +914,9 @@ ctr_uninstall() {
 
 # ---------------------------------------------------------------- commands
 
-# Library folder and MusicBrainz contact, asked by both install modes ($1). The
-# answers are left in answer_library and answer_contact; empty = leave the file as it is.
-answer_library="" answer_contact=""
+# Library folder, asked by both install modes ($1). The answer is left in
+# answer_library; empty = leave the file as it is.
+answer_library=""
 
 ask_install_settings() {
 	local mode=$1 library shown=$cfg_library
@@ -945,22 +940,20 @@ ask_install_settings() {
 		[[ -w $library ]] || die "Brak prawa zapisu w folderze $library." \
 			"No write permission in the folder $library."
 		# Native: Enter leaves the file alone. A container needs the folder written down.
-		[[ $mode == container || -n $answer_library ]] && answer_library=$library
+		if [[ $mode == container || -n $answer_library ]]; then
+			answer_library=$library
+		fi
 	else
 		info "Folder muzyki wybierzesz w przeglądarce przy pierwszym otwarciu aplikacji." \
 			"You will choose the music folder in the browser when you first open the app."
 	fi
-
-	answer_contact=$(ask "Adres e-mail do User-Agenta MusicBrainz (opcjonalny, Enter = pomiń) [${cfg_contact}]: " "E-mail address for the MusicBrainz User-Agent (optional, Enter = skip) [${cfg_contact}]: " "")
-	check_plain_text "$(t "Adres e-mail" "The e-mail address")" "$answer_contact"
 }
 
 # Read the file again (the folder may have been chosen in the browser while the
-# questions waited) and put the answers on top.
+# question waited) and put the answer on top.
 apply_install_settings() {
 	config_load
 	[[ -z $answer_library ]] || cfg_library=$answer_library
-	[[ -z $answer_contact ]] || cfg_contact=$answer_contact
 }
 
 cmd_install() {

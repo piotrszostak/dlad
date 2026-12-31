@@ -6,7 +6,7 @@ import stat
 
 import pytest
 
-from app import models, pool, settings
+from app import config, models, pool, settings
 from app.api import system as system_api
 from app.models import TEMPLATE_DEFAULT, TEMPLATE_FLAT
 from tests.api_client import api_client
@@ -64,6 +64,26 @@ def test_invalid_settings_rejected(database, patch: dict) -> None:
     with pytest.raises(ValueError):
         settings.update_settings(patch)
     assert settings.get_settings() == settings.DEFAULT_SETTINGS
+
+
+def test_mb_contact_comes_from_config_until_set_here(database, app_env) -> None:
+    assert settings.get_settings()["mb_contact"] == ""
+    cfg = app_env.config_file
+    cfg.write_text(cfg.read_text() + 'mb_contact = "old@example.com"\n', encoding="utf-8")
+    config.reset_config_cache()
+    assert settings.get_settings()["mb_contact"] == "old@example.com"
+    assert settings.update_settings({"retries": 3})["mb_contact"] == "old@example.com"
+    assert settings.update_settings({"mb_contact": " a@b.pl "})["mb_contact"] == "a@b.pl"
+    assert settings.update_settings({"mb_contact": ""})["mb_contact"] == ""  # cleared, not the old
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, 5, "me", "me@", "a b@c.pl", "a@b.pl\r\nX: y", "a@b.pl)", "ą@b.pl", "a" * 260 + "@b.pl"],
+)
+def test_mb_contact_rejects_what_breaks_the_header(database, value) -> None:
+    with pytest.raises(ValueError):
+        settings.update_settings({"mb_contact": value})
 
 
 def test_settings_api(database) -> None:

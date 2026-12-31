@@ -10,7 +10,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from app import config, db, fetch
+from app import config, db, fetch, settings
 
 PUBLIC_IP = "93.184.215.14"
 PUBLIC_IP_2 = "93.184.215.15"
@@ -82,13 +82,18 @@ def use_handler(handler: Callable[[httpx.Request], httpx.Response]) -> list[http
 # --------------------------------------------------------------------------- user agent
 
 
-def test_user_agent_plain_and_musicbrainz(app_env: config.Config, monkeypatch) -> None:
+def test_user_agent_plain_and_musicbrainz(database, app_env: config.Config) -> None:
     assert fetch.user_agent() == f"dlad/{config.APP_VERSION}"
     assert fetch.user_agent(musicbrainz=True) == f"dlad/{config.APP_VERSION}"
     cfg = app_env.config_file
     cfg.write_text(cfg.read_text() + 'mb_contact = "me@example.com"\n', encoding="utf-8")
     config.reset_config_cache()
     assert fetch.user_agent(musicbrainz=True) == f"dlad/{config.APP_VERSION} ( me@example.com )"
+    settings.update_settings({"mb_contact": "new@example.com"})
+    assert fetch.user_agent(musicbrainz=True) == f"dlad/{config.APP_VERSION} ( new@example.com )"
+    assert fetch.user_agent() == f"dlad/{config.APP_VERSION}"
+    settings.update_settings({"mb_contact": ""})
+    assert fetch.user_agent(musicbrainz=True) == f"dlad/{config.APP_VERSION}"
 
 
 async def test_musicbrainz_request_uses_contact_user_agent(database, clock) -> None:

@@ -62,6 +62,9 @@ DEFAULT_SETTINGS: dict = {
     "download_immediately": False,
     "collision_policy": "skip",
     "release_discs": "single",  # among equal MusicBrainz editions: "single" or "multi"
+    # E-mail in the MusicBrainz User-Agent; until set here, the one in config.toml counts
+    # (dlad install asked for it before 2026-12-31).
+    "mb_contact": "",
 }
 
 BUILTIN_PRESETS: list[dict] = [
@@ -99,6 +102,9 @@ MAX_FIELD_WIDTH = 255
 _FIELD_WIDTH_RE = re.compile(r"%\([^)]*\)[-+ #0]*(\d*)(?:\.(\d*))?")
 _FORMATS = tuple(f.value for f in Format)
 _PRESET_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}\Z")
+# The address goes into an HTTP header comment: printable ASCII, no spaces or parentheses.
+_EMAIL_RE = re.compile(r"[!-'*-?A-~]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+")
+MAX_EMAIL_LEN = 254
 _PRESET_DATA_KEYS = ("format", "template", "target_root", "sponsorblock", "replaygain", "ydl_extra")
 
 
@@ -165,6 +171,14 @@ def validate_template(value: Any) -> str:
     return value
 
 
+def _email(value: Any) -> str:
+    """A trimmed address; empty = none."""
+    text = value.strip() if isinstance(value, str) else None
+    if text is None or len(text) > MAX_EMAIL_LEN or (text and not _EMAIL_RE.fullmatch(text)):
+        raise ValueError(tr("To nie wygląda na adres e-mail. Wpisz go w postaci nazwa@domena.pl."))
+    return text
+
+
 def _str_list(name: str, value: Any, allowed: tuple[str, ...], *, nonempty: bool) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise ValueError(tr("„{name}” musi być listą.", name=name))
@@ -213,11 +227,14 @@ def _validate_setting(key: str, value: Any) -> Any:
             return _choice(key, value, COLLISION_POLICIES)
         case "release_discs":
             return _choice(key, value, RELEASE_DISCS)
+        case "mb_contact":
+            return _email(value)
     raise ValueError(tr("Nieznane ustawienie „{key}”.", key=key))
 
 
 def get_settings() -> dict:
     result = copy.deepcopy(DEFAULT_SETTINGS)
+    result["mb_contact"] = (get_config().mb_contact or "").strip()
     for row in db.query("SELECT key, value FROM settings"):
         if row["key"] in result:
             result[row["key"]] = db.loads(row["value"])

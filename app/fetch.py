@@ -30,7 +30,7 @@ from typing import Any, Literal, Protocol
 import httpx
 from PIL import Image
 
-from app import db
+from app import db, settings
 from app.config import APP_NAME, APP_VERSION, get_config
 from app.i18n import tr
 
@@ -217,7 +217,7 @@ def user_agent(*, musicbrainz: bool = False) -> str:
     base = f"{APP_NAME}/{APP_VERSION}"
     if not musicbrainz:
         return base
-    contact = (get_config().mb_contact or "").strip()
+    contact = settings.get_settings()["mb_contact"]
     return f"{base} ( {contact} )" if contact else base
 
 

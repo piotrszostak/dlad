@@ -37,5 +37,6 @@
  "„max_sleep_interval” wymaga ustawienia „sleep_interval”.": "“max_sleep_interval” requires “sleep_interval” to be set.",
  "„max_sleep_interval” nie może być mniejszy niż „sleep_interval”.": "“max_sleep_interval” cannot be lower than “sleep_interval”.",
  "Plik cookies musi być plikiem tekstowym (UTF-8).": "The cookies file must be a text file (UTF-8).",
- "Opcja yt-dlp „{key}” nie jest dozwolona.": "The yt-dlp option “{key}” is not allowed."
+ "Opcja yt-dlp „{key}” nie jest dozwolona.": "The yt-dlp option “{key}” is not allowed.",
+ "To nie wygląda na adres e-mail. Wpisz go w postaci nazwa@domena.pl.": "This does not look like an e-mail address. Type it as name@example.com."
 }

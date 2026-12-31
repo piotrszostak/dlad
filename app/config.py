@@ -6,7 +6,7 @@ Config file: ${XDG_CONFIG_HOME:-~/.config}/dlad/config.toml
     port = 8765                # external port (also checked in the Host header)
     library = "/home/me/Music"
     folders = ["/run/media/me/USB"]   # additional writable folders
-    mb_contact = "me@example.com"     # optional, MusicBrainz User-Agent
+    mb_contact = "me@example.com"     # optional, older installs; see app/settings.py
 
 Environment overrides: DLAD_PORT (external port), DLAD_BIND (listen address),
 DLAD_MODE, DLAD_BLOCKED_PEERS (comma-separated IP addresses whose connections

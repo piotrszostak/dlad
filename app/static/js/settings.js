@@ -411,6 +411,25 @@ function paceFold() {
   return f.el;
 }
 
+function contactFold() {
+  const title = tr('E-mail dla MusicBrainz (opcjonalny)');
+  const input = el('input', { class: 's-input', attrs: { type: 'email', autocomplete: 'email', maxlength: 254, spellcheck: 'false', placeholder: tr('bez adresu'), 'aria-label': title } });
+  const f = fold(title, el('div', { class: 's-contact' }, input, hintButton(
+    tr('MusicBrainz to darmowa baza, z której dlad bierze tytuły, daty i numery utworów. dlad dołącza ten adres do każdego zapytania, więc gdy będzie ich za dużo, administratorzy bazy mogą do Ciebie napisać, zamiast od razu zablokować Ci dostęp. Bez adresu wszystko działa tak samo.'), title)));
+  function draw() {
+    input.value = state.settings.mb_contact;
+    f.note(state.settings.mb_contact ? tr('podany') : tr('nie podano'));
+  }
+  input.addEventListener('change', async () => {
+    // A rejected address stays in the field, so it can be corrected.
+    if (!(await save({ mb_contact: input.value }))) return;
+    draw();
+    ui.toast(state.settings.mb_contact ? tr('Zapisano adres e-mail.') : tr('Usunięto adres e-mail.'), { kind: 'ok', timeout: 2500 });
+  });
+  draw();
+  return f.el;
+}
+
 function coversFold() {
   const list = el('ol', { class: 's-rows' });
   const f = fold(tr('Kolejność źródeł okładek'), list);
@@ -552,7 +571,7 @@ async function load() {
       el('header', {}, el('h1', { text: tr('Ustawienia') }), small(tr('Zmiany zapisują się od razu.'))),
       formatSection(), nameSection(), foldersSection(), languageSection(), themeSection(), habitsSection()),
     el('div', { class: 's-groups' },
-      group(tr('Pobieranie'), sponsorFold(), paceFold(), coversFold()),
+      group(tr('Pobieranie'), sponsorFold(), paceFold(), coversFold(), contactFold()),
       group(tr('Dostęp do YouTube'), cookiesFold(), potFold()),
       group(tr('Aktualizacje i narzędzia'), slot, toolsFold()))));
   ui.renderSlots('settings.sections', slot, { api, ui, settings: state.settings, status: state.status });

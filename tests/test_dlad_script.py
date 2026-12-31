@@ -186,14 +186,13 @@ def test_old_python_counts_as_missing(env: Env) -> None:
 
 def test_install_native_writes_config_venv_and_unit(env: Env) -> None:
     library = env.tmp / "music lib"
-    result = env.run("install", "native", stdin=f"{library}\nme@example.com\n")
+    result = env.run("install", "native", stdin=f"{library}\n")
     assert result.returncode == 0, result.stderr
     cfg = env.read_config()
     assert cfg == {
         "mode": "native",
         "port": 8765,
         "library": str(library),
-        "mb_contact": "me@example.com",
         "folders": [],
     }
     assert library.is_dir()
@@ -212,15 +211,16 @@ def test_install_native_writes_config_venv_and_unit(env: Env) -> None:
     assert (env.home / ".local" / "bin" / "dlad").resolve() == SCRIPT
 
 
-def test_install_default_library_and_no_contact(env: Env) -> None:
+def test_install_asks_only_for_the_library_and_keeps_an_old_contact(env: Env) -> None:
     library = env.tmp / "lib"
-    env.write_config(library)
+    env.write_config(library, extra='mb_contact = "me@example.com"\n')
     library.mkdir()
-    result = env.run("install", "native", stdin="\n\n")
+    result = env.run("install", "native", stdin="\n")
     assert result.returncode == 0, result.stderr
     cfg = env.read_config()
     assert cfg["library"] == str(library)
-    assert "mb_contact" not in cfg
+    assert cfg["mb_contact"] == "me@example.com"
+    assert "MusicBrainz" not in result.stdout + result.stderr
 
 
 def _write_unchosen(env: Env, extra: str = "") -> None:
@@ -244,7 +244,7 @@ def _browser_chooses(env: Env, folder: Path, monkeypatch: pytest.MonkeyPatch) ->
 @pytest.mark.parametrize("music_dir", [None, "muzyka"])
 def test_install_enter_leaves_the_choice_to_the_browser(env: Env, music_dir: str | None) -> None:
     extra = {"XDG_MUSIC_DIR": str(env.tmp / music_dir)} if music_dir else {}
-    result = env.run("install", "native", stdin="\n\n", **extra)
+    result = env.run("install", "native", stdin="\n", **extra)
     assert result.returncode == 0, result.stderr
     assert "library" not in env.read_config()
     assert not (env.home / "Music").exists()
@@ -254,7 +254,7 @@ def test_install_enter_leaves_the_choice_to_the_browser(env: Env, music_dir: str
 
 
 def test_install_enter_prompt_in_english(env: Env) -> None:
-    result = env.run("install", "native", stdin="\n\n", DLAD_LANG="en")
+    result = env.run("install", "native", stdin="\n", DLAD_LANG="en")
     assert result.returncode == 0, result.stderr
     assert "Music library folder (Enter = I will choose it in the browser): " in result.stderr
 
@@ -262,7 +262,7 @@ def test_install_enter_prompt_in_english(env: Env) -> None:
 def test_reinstall_enter_shows_and_keeps_the_library(env: Env) -> None:
     library = env.tmp / "lib"
     env.write_config(library)
-    result = env.run("install", "native", stdin="\n\n")
+    result = env.run("install", "native", stdin="\n")
     assert result.returncode == 0, result.stderr
     assert f"[{library}]" in result.stderr
     assert env.read_config()["library"] == str(library)
@@ -271,7 +271,7 @@ def test_reinstall_enter_shows_and_keeps_the_library(env: Env) -> None:
 def test_reinstall_with_a_path_sets_the_library(env: Env) -> None:
     _write_unchosen(env)
     library = env.tmp / "lib"
-    result = env.run("install", "native", stdin=f"{library}\n\n")
+    result = env.run("install", "native", stdin=f"{library}\n")
     assert result.returncode == 0, result.stderr
     assert env.read_config()["library"] == str(library)
     assert library.is_dir()
@@ -296,10 +296,8 @@ def test_reinstall_keeps_what_the_browser_chose_during_the_questions(
     )
     assert process.stdin and process.stderr
     try:
-        process.stdin.write(b"\n")
-        process.stdin.flush()
         seen = b""
-        while b"MusicBrainz" not in seen:  # the library question is behind us
+        while b"Folder biblioteki" not in seen:  # the question is on the screen
             chunk = os.read(process.stderr.fileno(), 4096)
             assert chunk, seen.decode(errors="replace")
             seen += chunk
@@ -332,7 +330,7 @@ def test_folder_commands_do_not_choose_the_library(env: Env) -> None:
 def test_folder_commands_keep_the_library_chosen_in_the_browser(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert env.run("install", "native", stdin="\n\n").returncode == 0
+    assert env.run("install", "native", stdin="\n").returncode == 0
     chosen = env.tmp / "chosen"
     usb = env.tmp / "usb"
     usb.mkdir()
@@ -352,7 +350,7 @@ def test_folder_remove_of_the_library(env: Env) -> None:
 
 
 def test_doctor_says_the_folder_is_not_chosen_yet(env: Env) -> None:
-    assert env.run("install", "native", stdin="\n\n").returncode == 0
+    assert env.run("install", "native", stdin="\n").returncode == 0
     result = env.run("doctor")
     assert result.returncode == 0, result.stdout
     assert "folder muzyki: jeszcze nie wybrany (wybierzesz w przeglądarce)" in result.stdout
@@ -379,7 +377,7 @@ def test_install_container_enter_writes_the_default_folder(env: Env, before: str
     found = shutil.which("id")
     assert found
     (env.tmp / "sysbin" / "id").symlink_to(found)
-    result = env.run("install", "container", stdin="\n\n")
+    result = env.run("install", "container", stdin="\n")
     assert result.returncode == 0, result.stderr
     default = env.home / "Music" / "dlad"
     assert f"[{default}]" in result.stderr
@@ -484,7 +482,7 @@ def test_folder_requires_config(env: Env) -> None:
 
 def _install(env: Env) -> Path:
     library = env.tmp / "lib"
-    result = env.run("install", "native", stdin=f"{library}\n\n")
+    result = env.run("install", "native", stdin=f"{library}\n")
     assert result.returncode == 0, result.stderr
     env.log.unlink()
     return library

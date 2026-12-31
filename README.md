@@ -60,7 +60,7 @@ To remove the app later: `dlad uninstall` (your music stays; it asks whether to 
 
 Keep the cloned folder: the `dlad` command is a link to the script in it, and in native mode the service runs the code from it. Run `dlad` as a normal user, never with `sudo`: the script refuses to work as root.
 
-`dlad install` checks the required programs (on Arch it prints the `pacman` command for you to run, it never calls `sudo` itself), asks for the music library folder and optionally for an e-mail address that goes into the MusicBrainz User-Agent. It links the script to `~/.local/bin/dlad`; add that folder to your `PATH` if the script tells you to.
+`dlad install` checks the required programs (on Arch it prints the `pacman` command for you to run, it never calls `sudo` itself), asks for the music library folder. It links the script to `~/.local/bin/dlad`; add that folder to your `PATH` if the script tells you to.
 
 **The music folder.** In native mode you can simply press Enter and choose the folder in the browser (see [Folders and configuration](#folders-and-configuration)); typing a path sets it right away. If a folder is already set, Enter keeps it. In container mode the folder is chosen in the terminal: Enter takes `$XDG_MUSIC_DIR/dlad`, or `~/Music/dlad` without that variable.
 
@@ -113,7 +113,6 @@ mode = "native"                       # "native" or "container"
 port = 8765                           # port in the browser address
 library = "/home/me/Music/dlad"       # where albums go; native mode: missing = not chosen yet
 folders = ["/run/media/me/USB"]       # more folders the app may write to
-mb_contact = "me@example.com"         # optional, goes into the MusicBrainz User-Agent
 ```
 
 **Choosing the library in the browser (native mode).** While no folder is chosen (`dlad doctor` says so), a window asks for it when you first open the app. It proposes `$XDG_MUSIC_DIR/dlad`, or `~/Music/dlad`; **Browse** lists your home folder and mounted disks without hidden folders, and any other path can be typed. **Save here** uses the folder at once. After **Later** the window returns when you click **Download**, and nothing is downloaded until a folder is chosen.

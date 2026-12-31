@@ -139,5 +139,12 @@
  "Wycina zaznaczone fragmenty z filmów.": "Cuts the selected sections out of videos.",
  "Opis kategorii: najedź myszą albo przytrzymaj palcem.": "To see what a category means, point at it with the mouse or hold it with a finger.",
  "Dostęp do YouTube": "YouTube access",
- "Aktualizacje i narzędzia": "Updates and tools"
+ "Aktualizacje i narzędzia": "Updates and tools",
+ "E-mail dla MusicBrainz (opcjonalny)": "E-mail for MusicBrainz (optional)",
+ "bez adresu": "no address",
+ "podany": "set",
+ "nie podano": "not set",
+ "Zapisano adres e-mail.": "E-mail address saved.",
+ "Usunięto adres e-mail.": "E-mail address removed.",
+ "MusicBrainz to darmowa baza, z której dlad bierze tytuły, daty i numery utworów. dlad dołącza ten adres do każdego zapytania, więc gdy będzie ich za dużo, administratorzy bazy mogą do Ciebie napisać, zamiast od razu zablokować Ci dostęp. Bez adresu wszystko działa tak samo.": "MusicBrainz is a free database where dlad gets titles, dates and track numbers. dlad adds this address to every request, so if there are too many, the people who run the database can write to you instead of blocking your access right away. Everything works the same without an address."
 }
