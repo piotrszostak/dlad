@@ -11,6 +11,21 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 - M5 tokeny PO, dokumentacja, przegląd bezpieczeństwa (T24–T26) — zrobiony
 - Naprawa luk z `SECURITY_REVIEW.md` (S-01…S-17) — zrobiony; sprawdzenie na prawdziwym systemie przeszło do T27
 - T27 odbiór końcowy (tabela na początku `TESTY_RECZNE.md`) — zamknięty 2026-12-29, wydanie 0.1.0 (`CHANGELOG.md`)
+- Po 0.1.0: poprawki z używania i test na Windowsie — teraz
+
+## Teraz: po 0.1.0
+
+Zmiany: `CHANGELOG.md` → „Unreleased”; decyzje: `docs/decyzje.md` (2026-12-31).
+
+| Krok | Stan |
+|---|---|
+| E-mail MusicBrainz w Ustawieniach, ikona karty, liczba utworów na okładce, „Zapisz jako”, album z brakami, `dlad up` | zrobiony 2026-12-31 |
+| Próba na sieci: „Dobierz brakujące” do końca pobierania | wolny |
+| Próba na sieci: „Odśwież metadane” na albumie z brakami | wolny |
+| Próba na sieci: rozdział filmu zapisany jako singiel | wolny |
+| Test na Windowsie przez WSL2 (`docs/test-windows.md`), potem wpis w README | czeka na osobę z Windowsem |
+| „Przeglądaj” z prawdziwym pendrivem | czeka na pendrive |
+| Następne wydanie z listą „Unreleased” | czeka na decyzję użytkownika |
 
 ## T27 odbiór końcowy (zamknięty 2026-12-29)
 
