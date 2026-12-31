@@ -579,7 +579,10 @@ def _docker_like_port(refused: int) -> Iterator[tuple[int, list[bytes]]]:
                         continue
                     conn.settimeout(5)
                     try:
-                        request = conn.recv(4096)
+                        request = b""
+                        # bash sends the request line by line
+                        while b"\r\n\r\n" not in request and (part := conn.recv(4096)):
+                            request += part
                         if request:
                             conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
                             answered.append(request)
