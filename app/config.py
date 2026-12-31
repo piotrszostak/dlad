@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Literal
 
 APP_NAME = "dlad"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.1"
 DEFAULT_PORT = 8765
 
 

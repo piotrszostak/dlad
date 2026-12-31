@@ -11,11 +11,11 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 - M5 tokeny PO, dokumentacja, przegląd bezpieczeństwa (T24–T26) — zrobiony
 - Naprawa luk z `SECURITY_REVIEW.md` (S-01…S-17) — zrobiony; sprawdzenie na prawdziwym systemie przeszło do T27
 - T27 odbiór końcowy (tabela na początku `TESTY_RECZNE.md`) — zamknięty 2026-12-29, wydanie 0.1.0 (`CHANGELOG.md`)
-- Po 0.1.0: poprawki z używania i test na Windowsie — teraz
+- Po 0.1.0: poprawki z używania, wydanie 0.1.1 (2026-12-31); test na Windowsie — teraz
 
 ## Teraz: po 0.1.0
 
-Zmiany: `CHANGELOG.md` → „Unreleased”; decyzje: `docs/decyzje.md` (2026-12-31).
+Zmiany: `CHANGELOG.md` → 0.1.1; decyzje: `docs/decyzje.md` (2026-12-31).
 
 | Krok | Stan |
 |---|---|
@@ -26,7 +26,7 @@ Zmiany: `CHANGELOG.md` → „Unreleased”; decyzje: `docs/decyzje.md` (2026-12
 | Próba na sieci: rozdział filmu zapisany jako singiel | zrobiona 2026-12-31: jeden plik w `Single`, dobra długość, bez `cover.jpg` |
 | Test na Windowsie przez WSL2 (`docs/test-windows.md`), potem wpis w README | czeka na osobę z Windowsem |
 | „Przeglądaj” z prawdziwym pendrivem | czeka na pendrive |
-| Następne wydanie z listą „Unreleased” | czeka na decyzję użytkownika |
+| Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`); czeka na push użytkownika |
 
 ## T27 odbiór końcowy (zamknięty 2026-12-29)
 
