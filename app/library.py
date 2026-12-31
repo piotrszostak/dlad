@@ -39,9 +39,9 @@ from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 from mutagen.oggopus import OggOpus
 
-from app import config, covers, db, fetch, paths, pool, preview, settings, tagging
+from app import config, covers, db, fetch, links, paths, pool, preview, settings, tagging
 from app.i18n import N_, begins_like, localize, plural, tr
-from app.metadata import musicbrainz
+from app.metadata import musicbrainz, ytmusic
 from app.models import (
     PLAYLISTS_FOLDERS,
     SINGLES_FOLDER,
@@ -87,6 +87,16 @@ def _now() -> float:
 def _norm(text: str | None) -> str:
     """Comparison key: case/accent/punctuation-insensitive."""
     return musicbrainz.normalize(text or "")
+
+
+_FEAT_CREDIT = re.compile(
+    r"\s*[(\[]\s*(?:feat|ft|featuring)\b[^)\]]*[)\]]|\s+(?:feat|ft|featuring)\b.*$", re.IGNORECASE
+)
+
+
+def _norm_title(text: str | None) -> str:
+    """Like _norm, and "DON (feat. X)" (YouTube Music) == "DON" (MusicBrainz)."""
+    return _norm(_FEAT_CREDIT.sub("", text or "")) or _norm(text)
 
 
 def _norm_artist(text: str | None) -> str:
@@ -1471,6 +1481,19 @@ async def completeness(album_id: int) -> dict:
     }
 
 
+async def _album_link(url: str, tracks: list[Any]) -> str:
+    """The link that holds the whole album: for an album saved from the link of one song,
+    the album of that song. An album cut from a video by chapters keeps the video.
+    """
+    link = links.classify(url)
+    if link.kind is not links.LinkKind.VIDEO or link.video_id is None:
+        return url
+    if any(t["chapter_index"] is not None for t in tracks):
+        return url
+    browse_id = await ytmusic.track_album_id(link.video_id)
+    return f"https://{links.MUSIC_HOST}/browse/{browse_id}" if browse_id else url
+
+
 async def fetch_missing(album_id: int) -> dict:
     """ "Dobierz brakujące": a new preview of the album link with only the missing tracks
     selected. Returns {"preview_id", "selected": n}. Tracks already in the archive would be
@@ -1486,6 +1509,7 @@ async def fetch_missing(album_id: int) -> dict:
             tr("Nie wiadomo, skąd pobrano ten album. Dodaj go na ekranie „Pobieranie”."),
             409,
         )
+    url = await _album_link(url, _track_rows(album_id))
     preview_id = await preview.create_preview(url, allow_duplicate=True)
     deadline = time.monotonic() + FETCH_MISSING_WAIT_S
     p = preview.get_preview(preview_id)
@@ -1502,11 +1526,11 @@ async def fetch_missing(album_id: int) -> dict:
     for fmt in _sorted_formats(formats):
         lacking = [m for m in info["missing"] if fmt in m["formats"]]
         recs = {m["mb_recording_id"] for m in lacking if m["mb_recording_id"]}
-        titles = {_norm(m["title"]) for m in lacking}
+        titles = {_norm_title(m["title"]) for m in lacking}
         missing[fmt] = [
             t.key
             for t in p.tracks
-            if (t.mb_recording_id and t.mb_recording_id in recs) or _norm(t.title) in titles
+            if (t.mb_recording_id and t.mb_recording_id in recs) or _norm_title(t.title) in titles
         ]
     if not any(missing.values()):
         return {"preview_id": preview_id, "selected": None}

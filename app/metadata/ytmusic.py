@@ -570,12 +570,19 @@ async def pasted_official(
 # ------------------------------------------------------------------ track release
 
 
-async def track_release(video_id: str) -> ReleaseMeta | None:
-    """The real album of a track (basic fields only), None when unknown.
+@dataclass
+class _TrackAlbum:
+    """Where a track belongs: the album and what identifies the track in it."""
 
-    `tracks` holds only this track (with its track_number), not the whole album, so
-    a playlist preview stays small. Music videos (no album in the watch data) fall back
-    to a song search that must match artist and title.
+    album_id: str
+    video_ids: list[str]
+    title: str
+    duration_s: float | None
+
+
+async def _track_album(video_id: str) -> _TrackAlbum | None:
+    """Album of a track. Music videos (no album in the watch data) fall back to a song
+    search that must match artist and title.
     """
     try:
         watch = await _call("get_watch_playlist", "metadata", videoId=video_id, limit=1)
@@ -600,12 +607,26 @@ async def track_release(video_id: str) -> ReleaseMeta | None:
         album_id = (outcome.best.raw.get("album") or {}).get("id")
         video_ids.append(outcome.best.raw["videoId"])
         duration = _duration(outcome.best.raw.get("duration_seconds")) or duration
-    if not album_id:
+    return _TrackAlbum(album_id, video_ids, title, duration) if album_id else None
+
+
+async def track_album_id(video_id: str) -> str | None:
+    """Browse id (MPREb_...) of the album a track belongs to, None when unknown."""
+    where = await _track_album(video_id)
+    return where.album_id if where else None
+
+
+async def track_release(video_id: str) -> ReleaseMeta | None:
+    """The real album of a track (basic fields only), None when unknown.
+
+    `tracks` holds only this track (with its track_number), not the whole album, so
+    a playlist preview stays small.
+    """
+    where = await _track_album(video_id)
+    release = await _album_by_id(where.album_id) if where else None
+    if where is None or release is None:
         return None
-    release = await _album_by_id(album_id)
-    if release is None:
-        return None
-    found = _find_in_album(release, video_ids, title, duration)
+    found = _find_in_album(release, where.video_ids, where.title, where.duration_s)
     release.tracks = [found] if found is not None else []
     return release
 

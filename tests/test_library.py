@@ -21,7 +21,7 @@ import pytest
 from PIL import Image
 
 from app import config, covers, db, library, pool, preview, tagging
-from app.metadata import musicbrainz
+from app.metadata import musicbrainz, ytmusic
 from app.models import BasicTags, Preview, Source, TrackMeta
 from app.worker import entry
 from tests.api_client import api_client
@@ -626,7 +626,13 @@ def test_fetch_missing_creates_preview_with_only_missing_selected(
         return TrackMeta(key, key, None, title, "Nora Bright", 200.0, n, None)
 
     fake = Preview.__new__(Preview)
-    fake.tracks = [t("v1", "Room One", 1), t("v2", "Hall", 2), t("v3", "Stairs", 3)]
+    fake.tracks = [
+        t("v1", "Room One", 1),
+        t("v2", "Hall", 2),
+        t("v3", "Stairs", 3),
+        t("v4", "Room Two (feat. Someone)", 4),  # MusicBrainz: "Room Two"
+        t("v5", "Attic (Live)", 5),  # not the missing "Attic"
+    ]
     calls: list[dict] = []
 
     async def create(url: str, *, allow_duplicate: bool = False) -> str:
@@ -648,8 +654,60 @@ def test_fetch_missing_creates_preview_with_only_missing_selected(
     r = api_client().post(f"/api/library/{album_id}/completeness", json={"fetch_missing": True})
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"preview_id": "new", "selected": 1}
-    assert calls == [{"opus": ["v3"]}]
+    assert r.json() == {"preview_id": "new", "selected": 2}
+    assert calls == [{"opus": ["v3", "v4"]}]
+
+
+@pytest.mark.parametrize(
+    ("chapter", "found", "opened"),
+    [
+        (None, "MPREb_two", "https://music.youtube.com/browse/MPREb_two"),
+        (None, None, "https://music.youtube.com/watch?v=aaaaaaaaaaa"),  # album not known
+        (0, "MPREb_two", "https://music.youtube.com/watch?v=aaaaaaaaaaa"),  # album video
+    ],
+)
+def test_fetch_missing_opens_the_album_of_a_pasted_song(
+    lib: config.Config, sine_files, monkeypatch, chapter, found, opened
+) -> None:
+    """One song saved from its own link: that link holds no other track of the album."""
+    _folder, album_id = _with_release(lib.library, sine_files)
+    video = "aaaaaaaaaaa"
+    db.execute("UPDATE library_tracks SET video_id = ?, chapter_index = ?", (video, chapter))
+    db.execute(
+        "INSERT INTO previews (id, url, data, created_at, updated_at) VALUES ('p0', ?, '{}', 0, 0)",
+        (f"https://music.youtube.com/watch?v={video}",),
+    )
+    db.execute(
+        "INSERT INTO jobs (id, preview_id, spec, state, created_at) "
+        "VALUES ('j0', 'p0', '{}', 'done', 0)"
+    )
+    db.execute(
+        "INSERT INTO job_tracks (job_id, track_key, state) VALUES ('j0', ?, 'done')", (video,)
+    )
+    fake = Preview.__new__(Preview)
+    fake.tracks = [TrackMeta("v3", "v3", None, "Stairs", "Nora Bright", 240.0, 3, None)]
+    urls: list[str] = []
+
+    async def create(url: str, *, allow_duplicate: bool = False) -> str:
+        urls.append(url)
+        return "new"
+
+    async def select_missing(_pid: str, _missing: dict[str, list[str]]) -> Any:
+        return fake
+
+    async def track_album_id(video_id: str) -> str | None:
+        assert video_id == video
+        return found
+
+    monkeypatch.setattr(preview, "create_preview", create)
+    monkeypatch.setattr(preview, "get_preview", lambda _pid: fake)
+    monkeypatch.setattr(preview, "select_missing", select_missing)
+    monkeypatch.setattr(ytmusic, "track_album_id", track_album_id, raising=False)
+
+    r = api_client().post(f"/api/library/{album_id}/completeness", json={"fetch_missing": True})
+
+    assert r.status_code == 200, r.text
+    assert urls == [opened]
 
 
 # ---------------------------------------------------------------- archive, cover

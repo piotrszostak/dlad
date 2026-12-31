@@ -357,6 +357,14 @@ def test_track_release_unknown(fake: FakeYTMusic) -> None:
     assert run(ytmusic.track_release("xxxxxxxxxxx")) is None
 
 
+def test_track_album_id(fake: FakeYTMusic) -> None:
+    album_id = run(ytmusic.track_album_id("JrIoKNaM-8w"))
+    assert run(ytmusic.album(classify(f"https://music.youtube.com/browse/{album_id}"))).album == (
+        "Revival"
+    )
+    assert run(ytmusic.track_album_id("xxxxxxxxxxx")) is None
+
+
 # Paranoid Android: YT Music lists the song on the 1997 single (388 s) and on the album
 # "OK Computer OKNOTOK 1997 2017" (384 s); the music video is about 389 s.
 PA_ALBUM_TRACK = "DExBeFCx3mQ"
