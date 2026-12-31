@@ -99,6 +99,19 @@ def test_static_files_revalidate_after_update(database) -> None:
     assert again.status_code == 304
 
 
+def test_tab_icon_is_linked_and_served(database) -> None:
+    from tests.api_client import api_client
+
+    with api_client() as client:
+        assert (
+            '<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">'
+            in client.get("/").text
+        )
+        icon = client.get("/static/favicon.svg")
+    assert icon.status_code == 200
+    assert icon.headers["content-type"].startswith("image/svg+xml")
+
+
 def _palette(css: str, selector: str) -> dict[str, str]:
     block = css.split(f"\n{selector} {{", 1)[1].split("\n}", 1)[0]
     return dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", block))

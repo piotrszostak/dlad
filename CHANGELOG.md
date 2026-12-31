@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `dlad install` no longer asks for an e-mail address for MusicBrainz; it is now an optional field in **Settings** → **Downloads**. An address given earlier keeps working.
+- The browser tab has an icon: the "d" of the dlad name.
 
 ## 0.1.0 (2026-12-29)
 
