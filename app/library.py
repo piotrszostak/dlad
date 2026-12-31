@@ -627,14 +627,14 @@ async def list_albums(
         )
         params += [ts, ts, ident]
     rows = db.query(
-        "SELECT a.*, (SELECT COUNT(*) FROM library_tracks t WHERE t.album_id = a.id) AS n "
-        f"FROM library_albums a WHERE {' AND '.join(where)} "
+        f"SELECT * FROM library_albums WHERE {' AND '.join(where)} "
         "ORDER BY COALESCE(downloaded_at, 0) DESC, id DESC LIMIT ?",
         (*params, limit + 1),
     )
     more = len(rows) > limit
     rows = rows[:limit]
-    items = [await _album_summary(r) for r in rows]
+    counts = await asyncio.to_thread(_track_counts, [r["id"] for r in rows])
+    items = [{**await _album_summary(r), "track_count": counts.get(r["id"], 0)} for r in rows]
     last = rows[-1] if rows else None
     return {
         "items": items,
@@ -651,6 +651,23 @@ async def list_albums(
             )["n"]
         ),
     }
+
+
+def _track_identity(t: Any) -> tuple:
+    """Same for one track kept in several formats; a file without a title stands for itself."""
+    return (t["disc"], t["track"], t["title"] or t["path"], t["artist"])
+
+
+def _track_counts(album_ids: list[int]) -> dict[int, int]:
+    marks = ",".join("?" * len(album_ids))
+    seen: dict[int, set[tuple]] = {}
+    for t in db.query(
+        "SELECT album_id, disc, track, title, artist, path FROM library_tracks "
+        f"WHERE album_id IN ({marks})",
+        tuple(album_ids),
+    ):
+        seen.setdefault(t["album_id"], set()).add(_track_identity(t))
+    return {album_id: len(tracks) for album_id, tracks in seen.items()}
 
 
 async def _album_summary(row: Any) -> dict:
@@ -673,7 +690,6 @@ async def _album_summary(row: Any) -> dict:
         "incomplete": any(begins_like(r, MISSING_REASON) for r in reasons),
         "downloaded_at": row["downloaded_at"],
         "has_mb": bool(row["mb_release_id"]),
-        "track_count": row["n"] if "n" in row.keys() else None,
         "cover_thumb_url": covers.thumb_url(cover_id) if cover_id else None,
         "cover_full_url": covers.full_url(cover_id) if cover_id else None,
     }
@@ -696,7 +712,7 @@ async def get_album(album_id: int) -> dict:
     row = _album_row(album_id)
     out = await _album_summary(row)
     tracks = _track_rows(album_id)
-    out["track_count"] = len(tracks)
+    out["track_count"] = len({_track_identity(t) for t in tracks})
     out["mb_release_id"] = row["mb_release_id"]
     out["source_url"] = _source_url(album_id)
     out["tracks"] = [

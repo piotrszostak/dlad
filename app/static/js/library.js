@@ -3,7 +3,7 @@
 // API shapes: app/api/library.py and app/library.py docstrings (T20).
 import * as api from './api.js';
 import * as ui from './ui.js';
-import { albumPage } from './album.js';
+import { albumPage, tracksText } from './album.js';
 import { onChange as onFolderChange } from './musicfolder.js';
 import { libraryAlbumHash } from './albumlinks.js';
 import { countText } from './queue.js';
@@ -35,7 +35,7 @@ const calm = () => !state.q && !state.review;
 function caption(a) {
   return [
     el('span', { class: 'lib-name', text: a.album || a.folder || tr('Bez tytułu') }),
-    el('span', { class: 'lib-sub muted', text: [a.album_artist || tr('Nieznany wykonawca'), a.release_year, (a.formats || []).join(' + ')].filter(Boolean).join(', ') }),
+    el('span', { class: 'lib-sub muted', text: [a.album_artist || tr('Nieznany wykonawca'), a.release_year, (a.formats || []).join(' + '), tracksText(a.track_count)].filter(Boolean).join(', ') }),
     ...(a.needs_review ? a.review_reasons : []).map((r) => el('span', { class: 'warn-line lib-reason' }, icon('alert'), el('span', { text: r }))),
   ];
 }

@@ -27,7 +27,7 @@ function clock(seconds) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-const tracksText = (n) => counted(n, 'utwór', 'utwory', 'utworów');
+export const tracksText = (n) => counted(n, 'utwór', 'utwory', 'utworów');
 const trackTitle = (t) => t.title || t.file;
 
 function trackNo(t) {

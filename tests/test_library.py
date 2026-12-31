@@ -275,6 +275,16 @@ def test_list_search_filter_cursor_and_cover(lib: config.Config, sine_files) -> 
 # ---------------------------------------------------------------- move
 
 
+def test_track_count_counts_a_track_in_two_formats_once(lib: config.Config, sine_files) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id = _album_id(folder)
+    files = len(db.query("SELECT id FROM library_tracks WHERE album_id = ?", (album_id,)))
+    listed = asyncio.run(library.list_albums())["items"][0]
+    assert (files, listed["track_count"]) == (3, 2)
+    assert asyncio.run(library.get_album(album_id))["track_count"] == 2
+
+
 def test_move_moves_all_formats_cover_and_updates_archive(lib: config.Config, sine_files) -> None:
     folder = _two_rooms(lib.library, sine_files)
     _scan()
