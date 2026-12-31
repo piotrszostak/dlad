@@ -26,7 +26,7 @@ Zmiany: `CHANGELOG.md` → 0.1.1; decyzje: `docs/decyzje.md` (2026-12-31).
 | Próba na sieci: rozdział filmu zapisany jako singiel | zrobiona 2026-12-31: jeden plik w `Single`, dobra długość, bez `cover.jpg` |
 | Test na Windowsie przez WSL2 (`docs/test-windows.md`), potem wpis w README | czeka na osobę z Windowsem |
 | „Przeglądaj” z prawdziwym pendrivem | czeka na pendrive |
-| Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`); czeka na push użytkownika |
+| Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`), wysłane na serwer |
 
 ## T27 odbiór końcowy (zamknięty 2026-12-29)
 
