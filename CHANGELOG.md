@@ -8,6 +8,7 @@
 - One track picked from an album can be saved as a single: **Save as** in the preview, next to the format.
 - **Check completeness** and **Refresh metadata** work for an album with missing tracks. Before, only a release with exactly as many tracks as there are files counted, so an incomplete album was never found.
 - **Get the missing ones** opens the whole album also when only one song was saved from its own link, and selects tracks whose YouTube Music title has a "feat." credit.
+- `dlad up` opens the browser only when the page answers. With Docker it did so about a second too early, so the browser could show an error.
 
 ## 0.1.0 (2026-12-29)
 

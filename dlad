@@ -985,12 +985,20 @@ cmd_install() {
 	info "Start razem z sesją: dlad autostart on" "Start with your session: dlad autostart on"
 }
 
-wait_for_port() {
-	local timeout=${DLAD_START_TIMEOUT:-15} i
-	for ((i = 0; i < timeout * 2; i++)); do
-		if (: <"/dev/tcp/127.0.0.1/$cfg_port") 2>/dev/null; then
-			return 0
-		fi
+# True when the app answers over HTTP. An open port is not enough: Docker opens
+# the published port before the server in the container listens.
+app_answers() {
+	(
+		exec 3<>"/dev/tcp/127.0.0.1/$cfg_port" &&
+			printf 'GET / HTTP/1.1\r\nHost: 127.0.0.1:%s\r\nConnection: close\r\n\r\n' "$cfg_port" >&3 &&
+			IFS= read -r -t 2 line <&3 && [[ $line == HTTP/* ]]
+	) 2>/dev/null
+}
+
+wait_for_app() {
+	local deadline=$((SECONDS + ${DLAD_START_TIMEOUT:-15}))
+	while ((SECONDS < deadline)); do
+		app_answers && return 0
 		sleep 0.5
 	done
 	return 1
@@ -1011,7 +1019,7 @@ cmd_up() {
 
 open_app() {
 	local url="http://127.0.0.1:$cfg_port/"
-	if ! wait_for_port; then
+	if ! wait_for_app; then
 		warn "Aplikacja jeszcze nie odpowiada pod $url. Zobacz: dlad logs" \
 			"The app is not responding yet at $url. See: dlad logs"
 	fi

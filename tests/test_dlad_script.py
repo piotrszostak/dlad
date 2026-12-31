@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 import stat
 import subprocess
+import threading
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -550,6 +554,71 @@ def test_up_starts_service_and_opens_browser(env: Env) -> None:
     calls = env.calls()
     assert "systemctl --user start dlad.service" in calls
     assert "xdg-open http://127.0.0.1:8765/" in calls
+
+
+@contextmanager
+def _docker_like_port(refused: int) -> Iterator[tuple[int, list[bytes]]]:
+    """A port that is open before the app is ready, like the one published by Docker.
+
+    The first `refused` connections are closed without an answer; later ones get HTTP 200.
+    Yields the port and the requests that were answered.
+    """
+    answered: list[bytes] = []
+    with socket.create_server(("127.0.0.1", 0)) as server:
+
+        def serve() -> None:
+            seen = 0
+            while True:
+                try:
+                    conn, _ = server.accept()
+                except OSError:
+                    return
+                with conn:
+                    seen += 1
+                    if seen <= refused:
+                        continue
+                    conn.settimeout(5)
+                    try:
+                        request = conn.recv(4096)
+                        if request:
+                            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                            answered.append(request)
+                    except OSError:
+                        continue
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        try:
+            yield server.getsockname()[1], answered
+        finally:
+            server.shutdown(socket.SHUT_RDWR)
+            thread.join(timeout=6)
+
+
+def _set_port(env: Env, port: int) -> None:
+    text = env.config_file.read_text(encoding="utf-8")
+    env.config_file.write_text(text.replace("port = 8765", f"port = {port}"), encoding="utf-8")
+
+
+def test_up_waits_for_an_answer_not_only_for_an_open_port(env: Env) -> None:
+    _install(env)
+    with _docker_like_port(refused=2) as (port, answered):
+        _set_port(env, port)
+        result = env.run("up", DLAD_START_TIMEOUT="10")
+        assert result.returncode == 0, result.stderr
+        assert answered, "the browser was opened before the app answered"
+        assert f"Host: 127.0.0.1:{port}\r\n".encode() in answered[0]
+    assert "jeszcze nie odpowiada" not in result.stderr
+    assert f"xdg-open http://127.0.0.1:{port}/" in env.calls()
+
+
+def test_up_warns_when_the_open_port_never_answers(env: Env) -> None:
+    _install(env)
+    with _docker_like_port(refused=1000) as (port, _):
+        _set_port(env, port)
+        result = env.run("up", DLAD_START_TIMEOUT="1")
+    assert result.returncode == 0, result.stderr
+    assert "jeszcze nie odpowiada" in result.stderr
 
 
 def test_down_logs_autostart(env: Env) -> None:

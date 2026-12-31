@@ -74,7 +74,7 @@ Padnie jedno pytanie, `Music library folder` albo `Folder biblioteki muzyki`. Wp
 ~/.local/bin/dlad up
 ```
 
-Otwórz w przeglądarce Windows adres `http://127.0.0.1:8765`. Jeśli strona się nie otwiera, odczekaj 5 sekund i odśwież.
+Otwórz w przeglądarce Windows adres `http://127.0.0.1:8765`.
 
 *Oczekiwane:* ekran dlad. Okno Ubuntu zostaw otwarte do końca testu.
 
