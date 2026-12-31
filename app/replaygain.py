@@ -22,6 +22,9 @@ https://github.com/complexlogic/rsgain src/scan.cpp). The previous single ffmpeg
 run differed only by the three blocks per track boundary that straddle two tracks; on a
 10-track synthetic album (2.5-4 min per track) the two agree within 0.01 dB.
 Tracks are measured in parallel, at most MAX_PARALLEL ffmpeg processes at a time.
+
+An album saved in parts (one track first, the rest later) has one album loudness too: after
+the new files are in place, level_album() pools their blocks with those of the older files.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ import math
 import os
 import re
 import subprocess
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -74,7 +78,7 @@ class Loudness:
 
 
 @dataclass
-class _TrackMeasurement:
+class Measurement:
     loudness: Loudness
     blocks: list[float] = field(default_factory=list)  # momentary loudness per 100 ms step
 
@@ -117,10 +121,10 @@ def _parse_summary(log: str) -> Loudness:
     return Loudness(lufs=_parse_number(integrated.group(1)), peak=peak)
 
 
-def _measure_one(path: str | Path) -> _TrackMeasurement:
+def _measure_one(path: str | Path) -> Measurement:
     log = _run_ebur128([path], _TRACK_GRAPH)
     blocks = [_parse_number(m) for m in _BLOCK_RE.findall(log)]
-    return _TrackMeasurement(loudness=_parse_summary(log), blocks=blocks)
+    return Measurement(loudness=_parse_summary(log), blocks=blocks)
 
 
 def _gated_loudness(blocks: list[float]) -> float:
@@ -138,6 +142,24 @@ def _gated_loudness(blocks: list[float]) -> float:
     return mean_lufs(gated)
 
 
+def _pool(jobs: int) -> ThreadPoolExecutor:
+    return ThreadPoolExecutor(max_workers=max(1, min(MAX_PARALLEL, jobs, os.cpu_count() or 1)))
+
+
+def measure_files(paths: list[str | Path]) -> dict[str, Measurement]:
+    """Every file decoded once, keyed by str(path)."""
+    with _pool(len(paths)) as pool:
+        return {str(p): m for p, m in zip(paths, pool.map(_measure_one, paths), strict=True)}
+
+
+def album_loudness(measured: Iterable[Measurement]) -> Loudness:
+    """Loudness over all tracks' blocks; peak = the highest track peak."""
+    measured = list(measured)
+    # Rounded like the ebur128 summary, so tag values keep the same precision as before.
+    lufs = round(_gated_loudness([b for m in measured for b in m.blocks]), 1)
+    return Loudness(lufs=lufs, peak=max(m.loudness.peak for m in measured))
+
+
 def measure(paths: list[str | Path], *, album: bool) -> tuple[dict[str, Loudness], Loudness | None]:
     """Track loudness for every file (keyed by str(path)) and, if `album`, album loudness.
 
@@ -145,16 +167,9 @@ def measure(paths: list[str | Path], *, album: bool) -> tuple[dict[str, Loudness
     """
     if album and not paths:
         raise ValueError("album measurement needs at least one track")
-    workers = max(1, min(MAX_PARALLEL, len(paths), os.cpu_count() or 1))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        measured = list(pool.map(_measure_one, paths))
-    tracks = {str(p): m.loudness for p, m in zip(paths, measured, strict=True)}
-    if not album:
-        return tracks, None
-    blocks = [b for m in measured for b in m.blocks]
-    # Rounded like the ebur128 summary, so tag values keep the same precision as before.
-    album_lufs = round(_gated_loudness(blocks), 1)
-    return tracks, Loudness(lufs=album_lufs, peak=max(m.loudness.peak for m in measured))
+    measured = measure_files(paths)
+    tracks = {path: m.loudness for path, m in measured.items()}
+    return tracks, album_loudness(measured.values()) if album else None
 
 
 def measure_track(path: str | Path) -> Loudness:
@@ -218,3 +233,41 @@ def apply(
     for path in paths:
         values = tag_values(fmt, results[str(path)], album_for_tags)
         tagging.write_replaygain(path, values)
+
+
+def level_album(new: dict[Path, Measurement], older: list[Path], fmt: Format) -> list[str]:
+    """One album loudness for files just saved and `older` files of the same album.
+
+    Only ReplayGain fields change, and only in files where they differ; an existing track gain
+    stays. A file that cannot be measured is left out, one that cannot be written keeps its
+    old value. Returns what went wrong.
+    """
+    errors: list[str] = []
+
+    def failed(path: Path, exc: Exception) -> None:
+        errors.append(f"{path.name}: {type(exc).__name__}: {exc}")
+
+    def measured_or_none(path: Path) -> Measurement | None:
+        try:
+            return _measure_one(path)
+        except MeasurementError as exc:
+            failed(path, exc)
+            return None
+
+    with _pool(len(older)) as pool:
+        found = zip(older, pool.map(measured_or_none, older), strict=True)
+        measured = new | {path: m for path, m in found if m is not None}
+    album = album_loudness(measured.values())
+    for path, m in measured.items():
+        try:
+            present = tagging.read_tags(path)["replaygain"]
+            values = {
+                key: value
+                for key, value in tag_values(fmt, m.loudness, album).items()
+                if key not in present or ("_ALBUM_" in key and present[key] != str(value))
+            }
+            if values:
+                tagging.write_replaygain(path, values)
+        except Exception as exc:  # broken tags, permissions, a file moved meanwhile
+            failed(path, exc)
+    return errors

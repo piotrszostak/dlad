@@ -31,7 +31,8 @@ Implementation notes (T13):
 - Work per album: archive check -> free space check -> downloads (pool, parallel_tracks at
   a time) -> PROCESSING (wait for metadata, naming in the helper) -> TAGGING (cover, basic
   tags, ReplayGain) -> move into place -> cover.jpg (ALBUM only) -> archive + library ->
-  temp folder removed. Heavy work (mutagen, ffmpeg, Pillow, file moves) runs in threads.
+  one album gain also in older files of the album -> temp folder removed. Heavy work
+  (mutagen, ffmpeg, Pillow, file moves) runs in threads.
 - The brake (bot_check / rate_limited) stops every running job; their unfinished tracks
   go back to the queue (not an error) and the jobs restart when the brake ends.
 """
@@ -69,6 +70,7 @@ from app.models import (
     FOLDER_CHARS_PROBLEM,
     SINGLES_FOLDER,
     AudioOrigin,
+    BasicTags,
     JobSpec,
     JobState,
     LayoutMode,
@@ -87,6 +89,7 @@ from app.redact import redact_secrets
 log = logging.getLogger("dlad.jobs")
 
 BRAKE_SECONDS = 600
+REPLAYGAIN_FAILED = N_("Nie udało się zmierzyć głośności (ReplayGain).")
 LOG_RETENTION_DAYS = 30
 METADATA_WAIT_S = 60.0
 
@@ -312,6 +315,29 @@ def _existing_files(target_root: str, dirs: set[str]) -> list[str]:
     return found
 
 
+def _older_album_files(new: set[Path], tags: BasicTags, fmt: str) -> tuple[list[Path], list[str]]:
+    """Files of this album and format lying next to the `new` ones, and what could not be read."""
+    from app import library
+
+    album = library.same_album_key(tags.album_artist, tags.album)
+    older: list[Path] = []
+    errors: list[str] = []
+    for folder in sorted({path.parent for path in new}) if album else []:
+        for path in sorted(folder.iterdir()):
+            if path in new or path.suffix.lower() != f".{fmt}" or path.name.startswith("."):
+                continue
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                found = tagging.read_tags(path)
+            except Exception as exc:  # a broken file; nobody knows whose it is
+                errors.append(f"{path.name}: {type(exc).__name__}: {exc}")
+                continue
+            if library.same_album_key(found["album_artist"], found["album"]) == album:
+                older.append(path)
+    return older, errors
+
+
 def _may_overwrite(spec: JobSpec, p: Preview, key: str, rel: str) -> bool:
     """Whether the track may replace a file at `rel`. The answer "overwrite" given in the preview
     covers only the files it was about; names may change and files appear until the job ends."""
@@ -363,6 +389,7 @@ class JobManager:
         self._only_ids: set[str] | None = None if resume else set()
         self._running: dict[str, asyncio.Task[None]] = {}
         self._interrupts: dict[str, str] = {}
+        self._level_lock = asyncio.Lock()
         self._percent: dict[str, dict[str, float]] = {}
         self._brake_until: float | None = None
         self._brake_reason: str | None = None
@@ -1415,7 +1442,7 @@ class JobManager:
         rows: list[Any],
         issue_reasons: list[str],
     ) -> list[str]:
-        """Naming, tags, ReplayGain, move, cover.jpg, archive and library.
+        """Naming, tags, ReplayGain, move, cover.jpg, archive, library, older files' album gain.
 
         Returns new review reasons (problems found here).
         """
@@ -1493,14 +1520,15 @@ class JobManager:
             tagged.append(track)
         self._publish_state(job_id)
 
+        measured: dict[str, replaygain.Measurement] = {}
         if spec.replaygain and tagged:
             self._progress(job_id, None, "replaygain")
             try:
-                await asyncio.to_thread(
+                measured = await asyncio.to_thread(
                     self._replaygain, [tmp_paths[t.key] for t in tagged], spec, p.layout
                 )
             except Exception as exc:
-                reasons.append(tr("Nie udało się zmierzyć głośności (ReplayGain)."))
+                reasons.append(tr(REPLAYGAIN_FAILED))
                 self._log(job_id, f"ReplayGain: {type(exc).__name__}: {exc}")
 
         if self._interrupts.get(job_id) == _CANCEL:
@@ -1565,12 +1593,64 @@ class JobManager:
                 self._record_library(
                     job_id, spec, p, placed, cover_files, [*errors, *issue_reasons, *reasons]
                 )
+
+        # After the library, so that closing the app during a long measurement loses nothing.
+        if placed and measured and p.layout is LayoutMode.ALBUM:
+            new = {final: measured[tmp_paths[track.key]] for track, final in placed}
+            tags = tagging.basic_tags_for(placed[0][0], p.release, p.layout)
+            if not await self._level_album(job_id, spec, new, tags):
+                reasons.append(tr(REPLAYGAIN_FAILED))
+                self._add_library_reason({final.parent for final in new}, reasons[-1])
         return reasons
 
     @staticmethod
-    def _replaygain(files: list[str], spec: JobSpec, layout: LayoutMode) -> None:
-        results, album = replaygain.measure(list(files), album=layout is LayoutMode.ALBUM)
+    def _replaygain(
+        files: list[str], spec: JobSpec, layout: LayoutMode
+    ) -> dict[str, replaygain.Measurement]:
+        measured = replaygain.measure_files(list(files))
+        results = {path: m.loudness for path, m in measured.items()}
+        album = replaygain.album_loudness(measured.values()) if layout is LayoutMode.ALBUM else None
         replaygain.apply(list(files), results, spec.format, layout, album=album)
+        return measured
+
+    async def _level_album(
+        self,
+        job_id: str,
+        spec: JobSpec,
+        new: dict[Path, replaygain.Measurement],
+        tags: BasicTags,
+    ) -> bool:
+        """Give the new files and the older ones of the same album one album gain."""
+
+        def work() -> list[str]:
+            older, unreadable = _older_album_files(set(new), tags, spec.format.value)
+            return unreadable + (replaygain.level_album(new, older, spec.format) if older else [])
+
+        try:
+            # One at a time: the later of two jobs saving to one album must see all its files.
+            async with self._level_lock:
+                errors = await asyncio.to_thread(work)
+        except Exception as exc:
+            errors = [f"{type(exc).__name__}: {exc}"]
+        for error in errors:
+            self._log(job_id, f"ReplayGain: {error}")
+        return not errors
+
+    @staticmethod
+    def _add_library_reason(folders: set[Path], reason: str) -> None:
+        with db.tx() as conn:
+            for folder in folders:
+                row = conn.execute(
+                    "SELECT id, review_reasons FROM library_albums WHERE folder_path = ?",
+                    (str(folder),),
+                ).fetchone()
+                if row is None:  # the album was moved meanwhile
+                    continue
+                merged = list(dict.fromkeys([*db.loads(row["review_reasons"], []), reason]))
+                conn.execute(
+                    "UPDATE library_albums SET needs_review = 1, review_reasons = ? WHERE id = ?",
+                    (db.dumps(merged), row["id"]),
+                )
 
     def _merged_titles(self, job_id: str, titles: dict[str, str]) -> dict[str, str]:
         row = db.query_one("SELECT track_titles FROM job_meta WHERE job_id = ?", (job_id,))

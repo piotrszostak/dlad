@@ -7,8 +7,9 @@ import dataclasses
 import io
 import os
 import shutil
+import subprocess
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -22,10 +23,12 @@ from app import (
     db,
     events,
     jobs,
+    library,
     paths,
     playlists,
     pool,
     preview,
+    replaygain,
     settings,
     tagging,
 )
@@ -1331,3 +1334,295 @@ async def test_nothing_is_downloaded_before_the_music_folder_is_chosen(
     config.save_library(chosen)
     job = await wait_job(manager, await manager.submit(make_spec(p)))
     assert job["state"] == "done"
+
+
+# ---------------------------------------------------------------- album loudness over older files
+
+
+def album_folder() -> Path:
+    return config.get_config().library / "Artist A" / "Album X"
+
+
+def sine_at(path: Path, volume_db: int) -> Path:
+    """3 s sine at the given level in the format of the suffix (conftest's one is at -20 dB)."""
+    args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"]
+    args += ["sine=frequency=1000:sample_rate=48000:duration=3", "-af", f"volume={volume_db}dB"]
+    subprocess.run([*args, str(path)], check=True, timeout=60)
+    return path
+
+
+@pytest.fixture
+def louder(tmp_path: Path, fake_pool: FakePool) -> Callable[[str], None]:
+    """Call it to make the next downloads much louder than the earlier ones."""
+
+    def switch(fmt: str) -> None:
+        fake_pool.sine[fmt] = sine_at(tmp_path / f"loud.{fmt}", -6)
+
+    return switch
+
+
+async def save_tracks(
+    manager: jobs.JobManager, p: Preview, numbers: list[int], fmt: str = "opus", **kw: Any
+) -> dict:
+    values = {"replaygain": True, "selected_keys": [vid(n) for n in numbers], **kw}
+    return await wait_job(manager, await manager.submit(make_spec(p, fmt, **values)))
+
+
+def gains(path: Path) -> dict[str, str]:
+    return tagging.read_tags(path)["replaygain"]
+
+
+def album_gains(path: Path) -> dict[str, str]:
+    return {k: v for k, v in gains(path).items() if "_ALBUM_" in k}
+
+
+def expected_album_gains(files: list[Path], fmt: str) -> dict[str, str]:
+    album = replaygain.measure_album(list(files))
+    values = replaygain.tag_values(Format(fmt), album, album)
+    return {k: str(v) for k, v in values.items() if "_ALBUM_" in k}
+
+
+def audio_md5(path: Path) -> str:
+    args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path), "-map", "0:a"]
+    out = subprocess.run(
+        [*args, "-c", "copy", "-f", "md5", "-"], check=True, capture_output=True, timeout=60
+    )
+    return out.stdout.decode()
+
+
+def all_but_gain(path: Path) -> tuple:
+    tags = tagging.read_tags(path)
+    del tags["replaygain"]
+    return tags, library._embedded_cover(path), audio_md5(path)
+
+
+@pytest.mark.parametrize("fmt", ["opus", "m4a", "mp3"])
+async def test_missing_tracks_give_the_whole_album_one_gain(
+    manager: jobs.JobManager, louder: Callable[[str], None], fmt: str
+) -> None:
+    p = await make_preview(3)
+    await save_tracks(manager, p, [1], fmt)
+    older = album_folder() / f"01 - Song 1.{fmt}"
+    # A track gain of its own, to see that it is kept and not measured again.
+    track_key = "R128_TRACK_GAIN" if fmt == "opus" else "REPLAYGAIN_TRACK_GAIN"
+    tagging.write_replaygain(older, {track_key: "-77"})
+    before, rest = gains(older), all_but_gain(older)
+
+    louder(fmt)
+    job = await save_tracks(manager, p, [2, 3], fmt)
+
+    assert job["state"] == "done" and not job["needs_review"]
+    files = sorted(album_folder().glob(f"*.{fmt}"))
+    assert len(files) == 3
+    expected = expected_album_gains(files, fmt)
+    assert [album_gains(f) for f in files] == [expected] * 3
+    after = gains(older)
+    assert after != before
+    assert {k: v for k, v in after.items() if "_TRACK_" in k} == {
+        k: v for k, v in before.items() if "_TRACK_" in k
+    }
+    assert rest[1] and all_but_gain(older) == rest
+    assert_clean_library()
+
+
+async def test_older_file_without_track_gain_gets_it(
+    manager: jobs.JobManager, louder: Callable[[str], None]
+) -> None:
+    p = await make_preview(2)
+    await save_tracks(manager, p, [1], replaygain=False)
+    older = album_folder() / "01 - Song 1.opus"
+    assert gains(older) == {}
+    louder("opus")
+    await save_tracks(manager, p, [2])
+    own = replaygain.tag_values(Format.OPUS, replaygain.measure_track(older), None)
+    files = sorted(album_folder().glob("*.opus"))
+    assert gains(older) == {
+        "R128_TRACK_GAIN": str(own["R128_TRACK_GAIN"]),
+        **expected_album_gains(files, "opus"),
+    }
+
+
+async def test_retried_track_gives_the_whole_album_one_gain(
+    manager: jobs.JobManager, fake_pool: FakePool, louder: Callable[[str], None]
+) -> None:
+    p = await make_preview(2)
+    fake_pool.fail[vid(2)] = "network"
+    job_id = await manager.submit(make_spec(p, replaygain=True))
+    await wait_job(manager, job_id)
+    fake_pool.fail.clear()
+    louder("opus")
+    await manager.retry(job_id)
+    await wait_job(manager, job_id)
+    files = sorted(album_folder().glob("*.opus"))
+    assert len(files) == 2
+    assert [album_gains(f) for f in files] == [expected_album_gains(files, "opus")] * 2
+
+
+async def test_older_file_with_the_right_gain_is_not_written(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_preview(2)
+    await save_tracks(manager, p, [1])
+    older = album_folder() / "01 - Song 1.opus"
+    before = (older.read_bytes(), older.stat().st_mtime_ns)
+    await save_tracks(manager, p, [2])  # the same sine: the album gain stays
+    assert (older.read_bytes(), older.stat().st_mtime_ns) == before
+    assert album_gains(older) == album_gains(album_folder() / "02 - Song 2.opus")
+
+
+async def test_only_files_of_the_same_album_and_format_get_its_gain(
+    manager: jobs.JobManager, fake_pool: FakePool, louder: Callable[[str], None]
+) -> None:
+    p = await make_preview(2)
+    folder = album_folder()
+    folder.mkdir(parents=True)
+    same = tagging.basic_tags_for(p.tracks[0], p.release, LayoutMode.ALBUM)
+    others = {
+        "other album.opus": dataclasses.replace(same, album="Album Y"),
+        "other artist.opus": dataclasses.replace(same, album_artist="Artist B"),
+        "no album.opus": dataclasses.replace(same, album=""),
+        "other format.mp3": same,
+        ".hidden.opus": same,
+    }
+    for name, tags in others.items():
+        shutil.copy2(fake_pool.sine[name.rsplit(".", 1)[1]], folder / name)
+        tagging.write_tags(folder / name, tags, None)
+    before = {name: (folder / name).read_bytes() for name in others}
+    # Another spelling, which the Library also takes for this album.
+    mine = folder / "mine.opus"
+    shutil.copy2(fake_pool.sine["opus"], mine)
+    tagging.write_tags(mine, dataclasses.replace(same, album="ALBUM X!"), None)
+
+    louder("opus")
+    job = await save_tracks(manager, p, [2])
+    assert job["state"] == "done" and not job["needs_review"]
+    assert {name: (folder / name).read_bytes() for name in others} == before
+    files = [mine, folder / "02 - Song 2.opus"]
+    assert [album_gains(f) for f in files] == [expected_album_gains(files, "opus")] * 2
+
+
+@pytest.mark.parametrize("case", ["replaygain off", "playlist"])
+async def test_older_files_stay_when_there_is_no_album_gain(
+    manager: jobs.JobManager, louder: Callable[[str], None], case: str
+) -> None:
+    layout = LayoutMode.PLAYLIST if case == "playlist" else LayoutMode.ALBUM
+    p = await make_preview(2, layout=layout)
+    await save_tracks(manager, p, [1])
+    older = next(f for f in library_files() if f.suffix == ".opus")
+    before = older.read_bytes()
+    louder("opus")
+    await save_tracks(manager, p, [2], replaygain=case == "playlist")
+    assert len([f for f in library_files() if f.suffix == ".opus"]) == 2
+    assert older.read_bytes() == before
+
+
+@pytest.mark.parametrize("case", ["cancelled", "not placed"])
+async def test_older_files_stay_when_nothing_is_placed(
+    manager: jobs.JobManager,
+    louder: Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+) -> None:
+    p = await make_preview(2)
+    await save_tracks(manager, p, [1])
+    before = {f: f.read_bytes() for f in library_files()}
+    louder("opus")
+    if case == "cancelled":
+        apply = replaygain.apply
+
+        def apply_then_cancel(*args: Any, **kw: Any) -> None:
+            apply(*args, **kw)
+            [job_id] = manager._running
+            manager._interrupts[job_id] = jobs._CANCEL
+
+        monkeypatch.setattr(replaygain, "apply", apply_then_cancel)
+    else:
+
+        def no_space(*_args: Any, **_kw: Any) -> Path:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(paths, "atomic_move", no_space)
+    job = await save_tracks(manager, p, [2])
+    assert job["state"] == ("cancelled" if case == "cancelled" else "error")
+    assert {f: f.read_bytes() for f in library_files()} == before
+
+
+@pytest.mark.parametrize("case", ["unreadable", "unmeasurable", "unwritable"])
+async def test_bad_older_file_needs_review_and_the_rest_gets_the_gain(
+    manager: jobs.JobManager,
+    louder: Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+) -> None:
+    p = await make_preview(3)
+    await save_tracks(manager, p, [1, 2])
+    bad, good = album_folder() / "01 - Song 1.opus", album_folder() / "02 - Song 2.opus"
+    if case == "unreadable":
+        bad.write_bytes(b"broken")
+    elif case == "unmeasurable":
+        measure_one = replaygain._measure_one
+
+        def measure(path: str | Path) -> replaygain.Measurement:
+            if Path(path) == bad:
+                raise replaygain.MeasurementError("ffmpeg")
+            return measure_one(path)
+
+        monkeypatch.setattr(replaygain, "_measure_one", measure)
+    else:
+        write = tagging.write_replaygain
+
+        def write_replaygain(path: str | Path, values: dict) -> None:
+            if Path(path) == bad:
+                raise PermissionError(13, "Permission denied")
+            write(path, values)
+
+        monkeypatch.setattr(tagging, "write_replaygain", write_replaygain)
+    before = bad.read_bytes()
+
+    louder("opus")
+    job = await save_tracks(manager, p, [3])
+    reason = "Nie udało się zmierzyć głośności (ReplayGain)."
+    assert job["state"] == "done" and job["review_reasons"] == [reason]
+    row = db.query_one("SELECT needs_review, review_reasons FROM library_albums")
+    assert row["needs_review"] == 1 and db.loads(row["review_reasons"]) == [reason]
+    assert any(
+        bad.name in line and "ReplayGain" in line
+        for line in manager.job_log(job["id"]).splitlines()
+    )
+    assert bad.read_bytes() == before
+    files = [good, album_folder() / "03 - Song 3.opus"]
+    measured = [bad, *files] if case == "unwritable" else files
+    assert [album_gains(f) for f in files] == [expected_album_gains(measured, "opus")] * 2
+
+
+async def test_overwritten_file_is_not_an_older_one(
+    manager: jobs.JobManager, louder: Callable[[str], None]
+) -> None:
+    p = await make_preview(1)
+    await save_tracks(manager, p, [1])
+    db.execute("DELETE FROM archive")
+    louder("opus")
+    job = await save_tracks(manager, p, [1], collision_policy="overwrite")
+    assert job["state"] == "done" and not job["needs_review"]
+    [file] = album_folder().glob("*.opus")
+    assert album_gains(file) == expected_album_gains([file], "opus")
+
+
+async def test_two_jobs_saving_to_one_album_agree_on_the_gain(
+    manager: jobs.JobManager, fake_pool: FakePool, tmp_path: Path
+) -> None:
+    settings.update_settings({"parallel_albums": 2})
+    p = await make_preview(3)
+    await save_tracks(manager, p, [1])
+    fake_pool.block = {vid(2), vid(3)}
+    specs = [make_spec(p, replaygain=True, selected_keys=[vid(n)]) for n in (2, 3)]
+    ids = [await manager.submit(spec) for spec in specs]
+    while len(fake_pool.calls) < 3:
+        await asyncio.sleep(0.01)
+    fake_pool.sine["opus"] = sine_at(tmp_path / "loud.opus", -6)
+    fake_pool.block.clear()
+    for job_id in ids:
+        assert (await wait_job(manager, job_id))["state"] == "done"
+    files = sorted(album_folder().glob("*.opus"))
+    assert len(files) == 3
+    assert [album_gains(f) for f in files] == [expected_album_gains(files, "opus")] * 3

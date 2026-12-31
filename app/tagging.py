@@ -17,8 +17,11 @@ SHOULD NOT carry REPLAYGAIN_* tags), so REPLAYGAIN_* in opus files is dropped.
 from __future__ import annotations
 
 import base64
+import functools
 import os
 import re
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -197,9 +200,25 @@ def _cover_picture_b64(jpeg: bytes) -> str:
     return base64.b64encode(pic.write()).decode("ascii")
 
 
+_WRITE_LOCK = threading.Lock()
+
+
+def _one_writer[**P, T](fn: Callable[P, T]) -> Callable[P, T]:
+    """A job and the Library may tag the same album file at once, each in its own thread.
+    Files are rewritten in place, so two writers would damage one."""
+
+    @functools.wraps(fn)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
+        with _WRITE_LOCK:
+            return fn(*args, **kwargs)
+
+    return wrapper
+
+
 # ---------------------------------------------------------------- write_tags
 
 
+@_one_writer
 def write_tags(path: str | Path, tags: BasicTags, cover_jpeg: bytes | None) -> None:
     """Replace all tags with `tags` (+ cover). Keeps existing ReplayGain tags."""
     p = paths.ensure_allowed(path)
@@ -307,6 +326,7 @@ def _write_mp3(path: Path, tags: BasicTags, cover_jpeg: bytes | None) -> None:
 # ---------------------------------------------------------------- write_replaygain
 
 
+@_one_writer
 def write_replaygain(path: str | Path, values: dict[str, str | int]) -> None:
     """Write only ReplayGain/R128 fields (keys as in replaygain.py), leave others intact."""
     p = paths.ensure_allowed(path)
@@ -342,6 +362,7 @@ def write_replaygain(path: str | Path, values: dict[str, str | int]) -> None:
         id3.save(p, v1=0, v2_version=4)
 
 
+@_one_writer
 def drop_album_gain(path: str | Path) -> None:
     """Remove the album ReplayGain: a copy of an album track saved outside its album."""
     p = paths.ensure_allowed(path)

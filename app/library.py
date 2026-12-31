@@ -105,6 +105,14 @@ def _norm_artist(text: str | None) -> str:
     return key[4:] if key.startswith("the ") else key
 
 
+def same_album_key(album_artist: str | None, album: str | None) -> tuple[str, str] | None:
+    """Equal for two files of one album, by the same rule as find_duplicate(). None when a
+    name is missing. Names made of signs only ("+", "÷") are compared as they are."""
+    artist_key = _norm_artist(album_artist) or (album_artist or "").strip()
+    album_key = _norm(album) or (album or "").strip()
+    return (artist_key, album_key) if artist_key and album_key else None
+
+
 def _root_of(folder: Path) -> Path | None:
     for root in paths.allowed_roots():
         if folder == root or folder.is_relative_to(root):

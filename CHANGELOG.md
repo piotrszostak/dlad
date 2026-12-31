@@ -8,6 +8,7 @@
 - One track picked from an album can be saved as a single: **Save as** in the preview, next to the format.
 - **Check completeness** and **Refresh metadata** work for an album with missing tracks. Before, only a release with exactly as many tracks as there are files counted, so an incomplete album was never found.
 - **Get the missing ones** opens the whole album also when only one song was saved from its own link, and selects tracks whose YouTube Music title has a "feat." credit.
+- Tracks added to an album that is already on disk get the same album loudness (ReplayGain) as the earlier files. Before, the earlier files kept their old value and played louder or quieter than the rest. An album completed with an older version keeps its values until something is downloaded to it again.
 - `dlad up` opens the browser only when the page answers. With Docker it did so about a second too early, so the browser could show an error.
 
 ## 0.1.0 (2026-12-29)
