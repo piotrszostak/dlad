@@ -20,9 +20,10 @@ Zmiany: `CHANGELOG.md` → „Unreleased”; decyzje: `docs/decyzje.md` (2026-12
 | Krok | Stan |
 |---|---|
 | E-mail MusicBrainz w Ustawieniach, ikona karty, liczba utworów na okładce, „Zapisz jako”, album z brakami, `dlad up` | zrobiony 2026-12-31 |
-| Próba na sieci: „Dobierz brakujące” do końca pobierania | wolny |
-| Próba na sieci: „Odśwież metadane” na albumie z brakami | wolny |
-| Próba na sieci: rozdział filmu zapisany jako singiel | wolny |
+| Próba na sieci: „Dobierz brakujące” do końca pobierania | zrobiona 2026-12-31 na OK Computer: z 1 utworu na 12 z 12, bez dubli; wyszedł błąd w następnym wierszu |
+| Po dobraniu utworów wcześniejszy plik zostaje ze starą głośnością albumu (1,6 dB różnicy w próbie), bo ReplayGain albumu liczy się tylko z plików bieżącego zadania | czeka na decyzję użytkownika: naprawa zmienia tag w plikach już leżących w Bibliotece |
+| Próba na sieci: „Odśwież metadane” na albumie z brakami | zrobiona 2026-12-31: poprawia tytuł, rok i nazwę pliku |
+| Próba na sieci: rozdział filmu zapisany jako singiel | zrobiona 2026-12-31: jeden plik w `Single`, dobra długość, bez `cover.jpg` |
 | Test na Windowsie przez WSL2 (`docs/test-windows.md`), potem wpis w README | czeka na osobę z Windowsem |
 | „Przeglądaj” z prawdziwym pendrivem | czeka na pendrive |
 | Następne wydanie z listą „Unreleased” | czeka na decyzję użytkownika |
