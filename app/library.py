@@ -1012,8 +1012,27 @@ _FIELD_LABELS = {
 }
 
 
+def _tagged_track_total(tracks: list[Any]) -> int | None:
+    """Number of tracks of the whole album from the tags; None when they do not tell it."""
+    per_disc: dict[int, int] = {}
+    discs = 1
+    for lt in tracks:
+        try:
+            tags = tagging.read_tags(lt["path"])
+        except Exception as exc:  # missing or broken file: the other files may still tell
+            log.info("MusicBrainz match: cannot read %s: %s", lt["path"], exc)
+            continue
+        disc = tags.get("disc_number") or 1
+        discs = max(discs, disc, tags.get("total_discs") or 1)
+        per_disc[disc] = max(per_disc.get(disc, 0), tags.get("total_tracks") or 0)
+    # The total is that of one disc, so every disc has to be there.
+    if len(per_disc) < discs or not all(per_disc.values()):
+        return None
+    return sum(per_disc.values())
+
+
 def _reference_release(row: Any, tracks: list[Any]) -> ReleaseMeta:
-    """The library album as a ReleaseMeta (for match_release)."""
+    """The library album as a ReleaseMeta (for match_release); it may lack some tracks."""
     fmt = _most_common(t["format"] for t in tracks)
     one = [t for t in tracks if t["format"] == fmt]
     metas = [
@@ -1034,7 +1053,7 @@ def _reference_release(row: Any, tracks: list[Any]) -> ReleaseMeta:
         album=row["album"] or "",
         album_artist=row["album_artist"] or "",
         release_year=row["release_year"],
-        total_tracks=len(metas),
+        total_tracks=max(len(metas), _tagged_track_total(one) or 0),
         total_discs=discs,
         compilation=False,
         mb_release_id=None,
@@ -1050,9 +1069,9 @@ async def _release_for(row: Any, tracks: list[Any]) -> ReleaseMeta:
     try:
         if row["mb_release_id"]:
             return await musicbrainz.fetch_release(row["mb_release_id"])
-        reference = _reference_release(row, tracks)
+        reference = await asyncio.to_thread(_reference_release, row, tracks)
         match, release = await musicbrainz.match_release(
-            reference, prefer_multi_disc=reference.total_discs > 1
+            reference, prefer_multi_disc=reference.total_discs > 1, incomplete=True
         )
     except fetch.FetchError as exc:
         raise LibraryError("network", tr("MusicBrainz nie odpowiada: {exc}", exc=exc), 502) from exc

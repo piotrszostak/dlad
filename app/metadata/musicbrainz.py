@@ -270,14 +270,31 @@ def _summary_differences(
     return diffs
 
 
-def _duration_differences(release: ReleaseMeta, reference: ReleaseMeta) -> list[str]:
-    if len(release.tracks) != len(reference.tracks):
-        if len(release.tracks) != reference.total_tracks:
-            return []  # already reported as a track count difference
-        return [tr("nie można porównać długości utworów")]
+def _same_positions(
+    release: ReleaseMeta, reference: ReleaseMeta
+) -> list[tuple[TrackMeta, TrackMeta]] | None:
+    """(release track, reference track) by disc and number; None when one has no counterpart."""
+    by_pos = {(t.disc_number or 1, t.track_number): t for t in release.tracks}
+    pairs = [(by_pos.get((t.disc_number or 1, t.track_number)), t) for t in reference.tracks]
+    found = [(mb_track, t) for mb_track, t in pairs if mb_track is not None]
+    return found if found and len(found) == len(pairs) else None
+
+
+def _duration_differences(
+    release: ReleaseMeta, reference: ReleaseMeta, *, incomplete: bool = False
+) -> list[str]:
+    if len(release.tracks) == len(reference.tracks):
+        pairs = list(zip(release.tracks, reference.tracks, strict=True))
+    elif len(release.tracks) != reference.total_tracks:
+        return []  # already reported as a track count difference
+    else:
+        by_position = _same_positions(release, reference) if incomplete else None
+        if by_position is None:
+            return [tr("nie można porównać długości utworów")]
+        pairs = by_position
     off = 0
     unknown = 0
-    for mb_track, ref_track in zip(release.tracks, reference.tracks, strict=True):
+    for mb_track, ref_track in pairs:
         if mb_track.duration_s is None or ref_track.duration_s is None:
             unknown += 1
             continue
@@ -301,13 +318,13 @@ def _duration_differences(release: ReleaseMeta, reference: ReleaseMeta) -> list[
 
 
 def _release_differences(
-    release: ReleaseMeta, raw: dict, reference: ReleaseMeta
+    release: ReleaseMeta, raw: dict, reference: ReleaseMeta, *, incomplete: bool = False
 ) -> tuple[list[str], list[str]]:
     """(differences blocking a confident match, all differences for the UI)."""
     s = _summary(raw)
     s.track_count = release.total_tracks
     s.disc_count = release.total_discs
-    durations = _duration_differences(release, reference)
+    durations = _duration_differences(release, reference, incomplete=incomplete)
     blocking = _summary_differences(s, reference, with_year=False) + durations
     return blocking, _summary_differences(s, reference) + durations
 
@@ -335,6 +352,7 @@ async def match_release(
     fallback_source: Source = Source.YTMUSIC,
     budget: RequestBudget | None = None,
     prefer_multi_disc: bool = False,
+    incomplete: bool = False,
 ) -> tuple[MatchResult, ReleaseMeta | None]:
     """Find the release matching `reference` (from YT Music / Deezer).
 
@@ -344,6 +362,8 @@ async def match_release(
     `fallback_source` (the source `reference` came from). FetchError propagates.
     Editions with the same track count: one disc wins, or several with prefer_multi_disc
     (a double vinyl of a one-disc album would give names like "1-01 - ...").
+    incomplete: `reference.tracks` may hold only some of `total_tracks` (a library album with
+    gaps); these are compared with the release tracks at the same disc and number.
     """
     budget = budget or RequestBudget()
     if not reference.album.strip() or not reference.album_artist.strip():
@@ -415,7 +435,7 @@ async def match_release(
     for s in to_fetch:
         raw = await _lookup(s.id, budget)
         release = release_from_json(raw)
-        blocking, diffs = _release_differences(release, raw, reference)
+        blocking, diffs = _release_differences(release, raw, reference, incomplete=incomplete)
         fetched[s.id] = diffs
         if not blocking:
             return MatchResult("confident", Source.MUSICBRAINZ, [], []), release

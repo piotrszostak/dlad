@@ -58,6 +58,7 @@ def _put(
     artist: str = "nora bright",
     album: str = "Two Rooms",
     track: int | None = None,
+    total: int = 3,
     cover: bytes | None = None,
 ) -> Path:
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -68,7 +69,7 @@ def _put(
         album=album,
         album_artist=artist,
         track_number=track,
-        total_tracks=3 if track else None,
+        total_tracks=total if track else None,
         disc_number=None,
         total_discs=None,
         release_year=None,
@@ -552,6 +553,54 @@ def test_completeness_lists_missing_tracks_and_marks_review(lib: config.Config, 
     assert row["needs_review"] == 1
     assert json.loads(row["review_reasons"]) == ["Brakuje 5 utworów z wydania w MusicBrainz."]
     assert api_client().get(f"/api/library/{album_id}").json()["incomplete"] is True
+
+
+def _northern_lights(
+    lib_root: Path, sine: dict[str, Path], monkeypatch: pytest.MonkeyPatch, *, length: float
+) -> int:
+    """One track (4 of 10) of an album without a MusicBrainz id; MusicBrainz knows the album."""
+    folder = lib_root / "Aurora Vale - Northern Lights"
+    tags = {"artist": "Aurora Vale", "album": "Northern Lights", "track": 4, "total": 10}
+    _put(sine["opus"], folder / "04 any.opus", title="any", **tags)
+    _scan()
+    db.execute("UPDATE library_tracks SET duration_s = ?", (length,))
+
+    async def get_json(url: str, *, params: dict, **_kw: Any) -> dict:
+        if "query" in params:
+            name = "search_northern"
+        elif "release-group" in params:
+            name = f"browse_{params['release-group']}"
+        else:
+            name = f"release_{url.rsplit('/', 1)[1]}"
+        return json.loads((MB_FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+
+    monkeypatch.setattr(musicbrainz.fetch, "get_json", get_json)
+    return _album_id(folder)
+
+
+def test_completeness_finds_the_release_of_an_incomplete_album(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    """One song saved from a 15-track album: "no release with the same number of tracks"."""
+    album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=201.0)
+
+    r = api_client().post(f"/api/library/{album_id}/completeness")
+
+    assert r.status_code == 200, r.text
+    info = r.json()
+    assert (info["present"], info["total"]) == (1, 10)
+    assert [m["track"] for m in info["missing"]] == [1, 2, 3, 5, 6, 7, 8, 9, 10]
+
+
+def test_completeness_of_an_incomplete_album_still_compares_lengths(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=230.0)
+
+    r = api_client().post(f"/api/library/{album_id}/completeness")
+
+    assert r.status_code == 409
+    assert r.json()["detail"]["code"] == "no_match"
 
 
 def test_fetch_missing_creates_preview_with_only_missing_selected(

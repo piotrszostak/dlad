@@ -6,6 +6,7 @@
 - The browser tab has an icon: the "d" of the dlad name.
 - Covers in the **Library** show how many tracks are on disk, so one track from an album no longer looks like the whole album.
 - One track picked from an album can be saved as a single: **Save as** in the preview, next to the format.
+- **Check completeness** and **Refresh metadata** work for an album with missing tracks. Before, only a release with exactly as many tracks as there are files counted, so an incomplete album was never found.
 
 ## 0.1.0 (2026-12-29)
 
