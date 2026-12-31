@@ -342,6 +342,26 @@ def write_replaygain(path: str | Path, values: dict[str, str | int]) -> None:
         id3.save(p, v1=0, v2_version=4)
 
 
+def drop_album_gain(path: str | Path) -> None:
+    """Remove the album ReplayGain: a copy of an album track saved outside its album."""
+    p = paths.ensure_allowed(path)
+    fmt, audio = _open(p)
+    if fmt is Format.MP3:
+        tags: Any = _load_id3(p)
+        gone = [f.HashKey for f in tags.getall("TXXX") if "_ALBUM_" in f.desc.upper()]
+    else:
+        tags = audio.tags or {}
+        gone = [k for k in tags.keys() if "_ALBUM_" in k.upper()]  # noqa: SIM118
+    if not gone:
+        return
+    for key in gone:
+        del tags[key]
+    if fmt is Format.MP3:
+        tags.save(p, v1=0, v2_version=4)
+    else:
+        audio.save()
+
+
 # ---------------------------------------------------------------- read_tags
 
 

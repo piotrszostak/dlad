@@ -85,6 +85,8 @@
  "W albumie YouTube Music utwór {label} to film, a nie oficjalne audio. Nie ma pewności, czy znalezione „{artist} – {title}” to ten sam utwór. ": "In the YouTube Music album, track {label} is a video, not official audio. It is not certain that the “{artist} – {title}” found is the same track. ",
  "W albumie YouTube Music utwór {label} to film, a nie oficjalne audio. Zostanie pobrany dźwięk z filmu. ": "In the YouTube Music album, track {label} is a video, not official audio. The sound of the video will be downloaded. ",
  "Ten podgląd nie jest albumem, więc nie ma pól albumu do poprawienia.": "This preview is not an album, so it has no album fields to correct.",
+ "Ten podgląd nie jest albumem, więc nie ma wyboru zapisu.": "This preview is not an album, so there is no choice of how to save it.",
+ "Zapisać można jako „album” albo „single”.": "It can be saved as “album” or “single”.",
  "Nieprawidłowe dane albumu.": "Invalid album data.",
  "Nieznane pola albumu: {items}.": "Unknown album fields: {items}.",
  "Nieprawidłowa lista utworów.": "Invalid track list.",

@@ -15,7 +15,8 @@ API shapes (contract, coordinator):
      "issue": {"id": str, "action": str, "value": Any},   # resolve an Issue with an action id
      "cover": str,                          # CoverCandidate.id
      "track_version": {track_key: "official"|"original"}, # chosen audio vs pasted video
-     "format": "opus"|"m4a"|"mp3", "template": str, "target_root": str}  # recompute paths
+     "format": "opus"|"m4a"|"mp3", "template": str, "target_root": str,  # recompute paths
+     "save_as": "album"|"single"}           # albums only; counts while one track is selected
 
 How a preview is built (T14):
 - YT Music album: ytmusic.album -> first preview (layout ALBUM), then in the background
@@ -43,7 +44,8 @@ release_year, total_tracks, total_discs, compilation, mb ids, "ref", "tracks"), 
 the user's own corrections ({"release": {...}, "cover": id, "allow_duplicate": true,
 "missing": {format: [track_key]}, "collision": action, "overwrite_files": {track_key: rel_path}
 (files the answer "overwrite" is about; kept, or empty, when the answer is dropped or changed,
-because a job may already run with it), "target_root": str (only when it is not the library)}).
+because a job may already run with it), "target_root": str (only when it is not the library),
+"save_as": "single" (only when chosen, also while it does not count, see saves_as_single)}).
 The data needed to continue after a restart is rebuilt from these summaries and from resolved
 issues.
 A preview that failed as a whole (album not found, extraction error) has no tracks, its
@@ -220,6 +222,7 @@ class _Ctx:
     selected: dict[str, bool] = field(default_factory=dict)
     names: dict[str, str] = field(default_factory=dict)
     user_cover: bool = False
+    save_as: Literal["album", "single"] = "album"
 
 
 _ctxs: dict[str, _Ctx] = {}
@@ -388,6 +391,34 @@ def full_release(p: Preview) -> ReleaseMeta | None:
     return None
 
 
+def saves_as_single(p: Preview) -> bool:
+    """Whether the preview saves its one selected album track as a single ("Zapisz jako").
+
+    The only place with this rule. The choice stays in the preview when more tracks are
+    selected, but they are saved as an album.
+    """
+    return (
+        p.layout is LayoutMode.ALBUM
+        and p.release is not None
+        and (p.sources.get(Source.USER) or {}).get("save_as") == "single"
+        and sum(t.selected for t in p.tracks) == 1
+    )
+
+
+def as_single(p: Preview) -> Preview:
+    """The album preview seen as a plain single, which is all that naming, tags and the library
+    need. `p` itself stays an album: the screen shows its fields and all its tracks."""
+    if p.layout is not LayoutMode.ALBUM:
+        return p
+    issues = [i for i in p.issues if i.kind != "duplicate"]
+    return replace(p, layout=LayoutMode.SINGLE, release=None, issues=issues)
+
+
+def saved_view(p: Preview) -> Preview:
+    """The preview as it would be saved now."""
+    return as_single(p) if saves_as_single(p) else p
+
+
 def _user_summary(ctx: _Ctx) -> dict:
     out: dict[str, Any] = {}
     if ctx.release_patch:
@@ -405,6 +436,8 @@ def _user_summary(ctx: _Ctx) -> dict:
     # Only a folder other than the library, so that other previews follow a moved library.
     if ctx.options["target_root"] != str(get_config().library):
         out["target_root"] = ctx.options["target_root"]
+    if ctx.save_as == "single":
+        out["save_as"] = ctx.save_as
     return out
 
 
@@ -578,6 +611,7 @@ async def patch_preview(preview_id: str, patch: dict) -> Preview:
             _check_versions(ctx, patch["track_version"]) if "track_version" in patch else None
         )
         options = _check_options(patch)
+        save_as = _check_save_as(p, patch["save_as"]) if "save_as" in patch else None
         issue = _check_issue(p, patch["issue"]) if "issue" in patch else None
 
         if issue is not None and issue[0].kind == "collision":
@@ -608,6 +642,8 @@ async def patch_preview(preview_id: str, patch: dict) -> Preview:
             ctx.user_cover = True
         if versions:
             _set_version(ctx, versions)
+        if save_as is not None:
+            ctx.save_as = save_as
         if issue is not None:
             await _apply_issue(ctx, *issue)
         await _refresh(ctx)
@@ -1609,10 +1645,22 @@ async def _compute_paths(ctx: _Ctx) -> None:
     if not p.tracks:
         p.paths = {}
         return
+    found = await _build_paths(ctx, p, p.tracks)
+    if found is not None and saves_as_single(p):
+        # The other tracks keep the album names they would get when selected.
+        single = await _build_paths(ctx, as_single(p), [t for t in p.tracks if t.selected])
+        found = None if single is None else found | single
+    if found is not None:
+        p.paths = found
+
+
+async def _build_paths(
+    ctx: _Ctx, p: Preview, tracks: list[TrackMeta]
+) -> dict[str, PathResult] | None:
     payload = {
         "layout": p.layout.value,
         "release": to_dict(p.release),
-        "tracks": to_dict(p.tracks),
+        "tracks": to_dict(tracks),
         "template": ctx.options["template"],
         "ext": ctx.options["format"],
         "playlist_name": p.playlist_name,
@@ -1628,7 +1676,7 @@ async def _compute_paths(ctx: _Ctx) -> None:
     result = await helper.helper("naming.build_paths", payload)
     if "error" in result:
         log.warning("build_paths failed: %s", (result.get("error") or {}).get("detail"))
-        return
+        return None
     first = result.get("paths") or {}
     folders = sorted({str(Path(v["rel_path"]).parent) for v in first.values()})
     existing = await asyncio.to_thread(_existing_files, ctx.options["target_root"], folders)
@@ -1637,8 +1685,8 @@ async def _compute_paths(ctx: _Ctx) -> None:
         result = await helper.helper("naming.build_paths", payload)
         if "error" in result:
             log.warning("build_paths failed: %s", (result.get("error") or {}).get("detail"))
-            return
-    p.paths = {k: from_dict(PathResult, v) for k, v in (result.get("paths") or {}).items()}
+            return None
+    return {k: from_dict(PathResult, v) for k, v in (result.get("paths") or {}).items()}
 
 
 def _existing_files(target_root: str, folders: list[str]) -> list[str]:
@@ -1884,8 +1932,10 @@ def _issues(ctx: _Ctx) -> list[Issue]:
     ids = {i.id for i in out}
     # A resolved issue stays listed when its cause is gone; not the collision, whose count
     # follows the selection (its choice is kept in ctx.collision_resolved).
+    # Nor the question about the album already there when a single is saved instead.
+    gone = {"collision", "duplicate"} if saves_as_single(p) else {"collision"}
     out += [
-        i for i in p.issues if i.resolved is not None and i.id not in ids and i.kind != "collision"
+        i for i in p.issues if i.resolved is not None and i.id not in ids and i.kind not in gone
     ]
     return out
 
@@ -1916,7 +1966,8 @@ async def _refresh(ctx: _Ctx, *, with_paths: bool = True) -> None:
         p.sources[Source.USER] = _user_summary(ctx)
         if ctx.collision_policy == "number":
             await _compute_paths(ctx)
-    if p.layout is LayoutMode.ALBUM and p.release is not None and not ctx.allow_duplicate:
+    album = saved_view(p).layout is LayoutMode.ALBUM and p.release is not None
+    if album and not ctx.allow_duplicate:
         ctx.duplicate = await asyncio.to_thread(_find_duplicate, p)
     else:
         ctx.duplicate = None
@@ -1951,6 +2002,7 @@ _PATCH_KEYS = frozenset(
         "format",
         "template",
         "target_root",
+        "save_as",
     }
 )
 
@@ -2066,6 +2118,14 @@ def _check_options(patch: dict) -> dict:
     except ValueError as exc:
         raise PreviewError(str(exc)) from None
     return out
+
+
+def _check_save_as(p: Preview, value: Any) -> Literal["album", "single"]:
+    if p.layout is not LayoutMode.ALBUM or p.release is None:
+        raise PreviewError(tr("Ten podgląd nie jest albumem, więc nie ma wyboru zapisu."))
+    if value not in ("album", "single"):
+        raise PreviewError(tr("Zapisać można jako „album” albo „single”."))
+    return value
 
 
 def _check_issue(p: Preview, value: Any) -> tuple[Issue, str, Any]:
@@ -2196,6 +2256,8 @@ def _restore(p: Preview) -> _Ctx:
     missing = user.get("missing")
     if isinstance(missing, dict):
         ctx.missing = {str(f): [str(k) for k in keys] for f, keys in missing.items()}
+    if user.get("save_as") == "single":
+        ctx.save_as = "single"
     folder_gone = False
     if user.get("target_root") is not None:
         try:

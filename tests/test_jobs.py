@@ -834,6 +834,161 @@ async def test_single_without_cover_file(manager: jobs.JobManager, fake_pool: Fa
     assert row["layout"] == "single" and row["cover_path"] is None
 
 
+async def make_single_choice(count: int = 3, selected: int = 1) -> Preview:
+    """An album preview with "Zapisz jako: Singiel" and the first `selected` tracks chosen."""
+    p = await make_preview(count)
+    for t in p.tracks[selected:]:
+        t.selected = False
+    p.sources[Source.USER] = {"save_as": "single"}
+    preview.store_preview(p)
+    return p
+
+
+def selected_spec(p: Preview, **kw: Any) -> JobSpec:
+    return make_spec(p, selected_keys=[t.key for t in p.tracks if t.selected], **kw)
+
+
+def library_paths() -> list[str]:
+    root = config.get_config().library
+    return [f.relative_to(root).as_posix() for f in library_files()]
+
+
+def assert_single_tags(path: Path) -> None:
+    tags = tagging.read_tags(path)
+    assert (tags["title"], tags["album"], tags["album_artist"]) == ("Song 1", "Song 1", "Artist A")
+    assert tags["track_number"] is None and tags["total_tracks"] is None
+    assert tags["release_year"] is None and tags["has_cover"] is True
+
+
+async def test_album_track_saved_as_a_single(manager: jobs.JobManager, fake_pool: FakePool) -> None:
+    p = await make_single_choice()
+    duplicate = Issue(id="duplicate", kind="duplicate", message="Już jest.", actions=[])
+    p.issues = [duplicate]
+    preview.store_preview(p)
+    job = await wait_job(manager, await manager.submit(selected_spec(p, replaygain=True)))
+
+    assert job["state"] == "done" and not job["needs_review"]
+    assert (job["title"], job["artist"], job["folder"]) == ("Song 1", "Artist A", "Artist A/Single")
+    assert library_paths() == ["Artist A/Single/Song 1.opus"]  # no cover.jpg
+    file = library_files()[0]
+    assert_single_tags(file)
+    keys = {k.upper() for k, _v in OggOpus(file).tags}
+    assert "R128_TRACK_GAIN" in keys and "R128_ALBUM_GAIN" not in keys
+    row = db.query_one("SELECT * FROM library_albums")
+    assert (row["layout"], row["album"], row["album_artist"]) == ("single", "Single", "Artist A")
+    assert row["release_year"] is None and row["mb_release_id"] is None
+    assert row["cover_path"] is None
+    assert db.query_one("SELECT track FROM library_tracks")["track"] is None
+    assert_clean_library()
+
+
+async def test_two_tracks_are_an_album_despite_the_single_choice(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_single_choice(3, selected=2)
+    job = await wait_job(manager, await manager.submit(selected_spec(p)))
+    assert job["title"] == "Album X"
+    assert library_paths() == [
+        "Artist A/Album X/01 - Song 1.opus",
+        "Artist A/Album X/02 - Song 2.opus",
+        "Artist A/Album X/cover.jpg",
+    ]
+    assert db.query_one("SELECT layout FROM library_albums")["layout"] == "album"
+
+
+@pytest.mark.parametrize("started_as", ["single", "album"])
+async def test_job_keeps_the_choice_it_started_with(
+    manager: jobs.JobManager, fake_pool: FakePool, started_as: str
+) -> None:
+    p = await make_single_choice()
+    p.sources[Source.USER] = {"save_as": "single"} if started_as == "single" else {}
+    preview.store_preview(p)
+    fake_pool.block.add(vid(1))
+    fake_pool.started = asyncio.Event()
+    job_id = await manager.submit(selected_spec(p))
+    await asyncio.wait_for(fake_pool.started.wait(), 5)
+
+    # The other choice, and in the single's case also more tracks, come after the start.
+    p.sources[Source.USER] = {} if started_as == "single" else {"save_as": "single"}
+    if started_as == "single":
+        for t in p.tracks:
+            t.selected = True
+    preview.store_preview(p)
+    fake_pool.block.clear()
+    job = await wait_job(manager, job_id)
+
+    assert job["state"] == "done"
+    files = {
+        "single": ["Artist A/Single/Song 1.opus"],
+        "album": ["Artist A/Album X/01 - Song 1.opus", "Artist A/Album X/cover.jpg"],
+    }
+    assert library_paths() == files[started_as]
+    assert db.query_one("SELECT layout FROM library_albums")["layout"] == started_as
+    title = tagging.read_tags(library_files()[0])["album"]
+    assert title == ("Song 1" if started_as == "single" else "Album X")
+
+
+async def test_single_choice_survives_a_restart_and_a_retry(fake_pool: FakePool) -> None:
+    p = await make_single_choice()
+    first = jobs.JobManager()  # never started: behaves like the app before a crash
+    job_id = await first.submit(selected_spec(p))
+    p.sources[Source.USER] = {}
+    preview.store_preview(p)
+    fake_pool.fail[vid(1)] = "network"
+    second = jobs.JobManager()
+    await second.start()
+    try:
+        assert (await wait_job(second, job_id))["state"] == "error"
+        fake_pool.fail.clear()
+        await second.retry(job_id)
+        assert (await wait_job(second, job_id))["state"] == "done"
+    finally:
+        await second.stop()
+    assert library_paths() == ["Artist A/Single/Song 1.opus"]
+
+
+@pytest.mark.parametrize("fmt", ["opus", "m4a", "mp3"])
+async def test_album_track_copied_to_a_single_leaves_the_album_alone(
+    manager: jobs.JobManager, fake_pool: FakePool, fmt: str
+) -> None:
+    album = await make_preview(2)
+    await wait_job(manager, await manager.submit(make_spec(album, fmt, replaygain=True)))
+    folder = config.get_config().library / "Artist A" / "Album X"
+    before = {f.name: f.read_bytes() for f in folder.iterdir()}
+    row = dict(db.query_one("SELECT * FROM library_albums"))
+    fake_pool.calls.clear()
+
+    p = await make_single_choice(2)
+    job = await wait_job(manager, await manager.submit(selected_spec(p, fmt=fmt)))
+    assert job["state"] == "done" and fake_pool.calls == []  # copied from disk
+    assert {f.name: f.read_bytes() for f in folder.iterdir()} == before
+    assert dict(db.query_one("SELECT * FROM library_albums WHERE layout = 'album'")) == row
+    single = folder.parent / "Single" / f"Song 1.{fmt}"
+    assert_single_tags(single)
+    gains = {k.upper() for k in tagging.read_tags(single)["replaygain"]}
+    assert gains and not any("ALBUM" in k for k in gains)
+
+    # Once more: the single is already there.
+    again = await wait_job(manager, await manager.submit(selected_spec(p, fmt=fmt)))
+    assert [t["state"] for t in again["tracks"]] == ["skipped"]
+
+
+async def test_single_copied_to_its_album_stays(
+    manager: jobs.JobManager, fake_pool: FakePool
+) -> None:
+    p = await make_single_choice(2)
+    await wait_job(manager, await manager.submit(selected_spec(p)))
+    single = library_files()[0]
+    before = single.read_bytes()
+    fake_pool.calls.clear()
+    album = await make_preview(2)
+    job = await wait_job(manager, await manager.submit(make_spec(album)))
+    assert job["state"] == "done" and fake_pool.calls == [vid(2)]
+    assert single.read_bytes() == before
+    copied = single.parent.parent / "Album X" / "01 - Song 1.opus"
+    assert OggOpus(copied)["album"] == ["Album X"]
+
+
 async def test_playlist_without_cover_file(manager: jobs.JobManager, fake_pool: FakePool) -> None:
     p = await make_preview(2, layout=LayoutMode.PLAYLIST)
     job = await wait_job(manager, await manager.submit(make_spec(p)))

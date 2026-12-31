@@ -471,6 +471,12 @@ class JobManager:
         if not keys:
             raise JobError("nothing_selected", tr("Nie wybrano żadnego utworu do pobrania."))
         spec.selected_keys = keys
+        # The choice made in the preview counts as it is now, like the format; the key is outside
+        # JobSpec (a contract) and jobs without it are what their preview says.
+        stored = to_dict(spec)
+        if len(keys) == 1 and preview.saves_as_single(p):
+            stored["save_as"] = "single"
+            p = preview.as_single(p)
         job_id = uuid.uuid4().hex
         title, artist = _preview_title(p)
         folder = None
@@ -485,7 +491,7 @@ class JobManager:
             conn.execute(
                 "INSERT INTO jobs (id, preview_id, spec, state, error, log_path, created_at) "
                 "VALUES (?, ?, ?, ?, NULL, ?, ?)",
-                (job_id, p.id, db.dumps(to_dict(spec)), JobState.QUEUED.value, str(log_path), now),
+                (job_id, p.id, db.dumps(stored), JobState.QUEUED.value, str(log_path), now),
             )
             conn.execute(
                 "INSERT INTO job_meta (job_id, title, artist, search_text, cover_thumb, folder, "
@@ -1039,12 +1045,16 @@ class JobManager:
 
     async def _process(self, job_id: str) -> None:
         row = self._job_row_or_raise(job_id)
-        spec = from_dict(JobSpec, db.loads(row["spec"]))
+        stored = db.loads(row["spec"])
+        spec = from_dict(JobSpec, stored)
+        single = stored.get("save_as") == "single"
         p = current_preview(spec.preview_id)
         if p is None:
             raise _Failed(
                 "unknown", tr("Podgląd tego zadania już nie istnieje. Wklej link ponownie.")
             )
+        if single:
+            p = preview.as_single(p)
         self._set_job(
             job_id,
             state=JobState.DOWNLOADING.value,
@@ -1083,7 +1093,7 @@ class JobManager:
         if reason in (_BRAKE, _STOP):
             self._requeue_after_interrupt(job_id)
             return
-        await self._finalize(job_id, spec, tmp)
+        await self._finalize(job_id, spec, tmp, single)
 
     async def _prepare_tracks(
         self, job_id: str, spec: JobSpec, p: Preview, tmp: Path
@@ -1376,7 +1386,7 @@ class JobManager:
             )
             return None, True
 
-    async def _finalize(self, job_id: str, spec: JobSpec, tmp: Path) -> None:
+    async def _finalize(self, job_id: str, spec: JobSpec, tmp: Path, single: bool) -> None:
         if not any(TrackState(r["state"]) in _HAS_TMP_FILE for r in self._track_rows(job_id)):
             self._complete(job_id, spec, [])  # nothing new to place (archive, errors)
             return
@@ -1386,6 +1396,8 @@ class JobManager:
         p = await _settled_preview(spec.preview_id)
         if p is None:
             raise _Failed("unknown", tr("Podgląd tego zadania już nie istnieje."))
+        if single:
+            p = preview.as_single(p)
         by_key = {t.key: t for t in p.tracks}
         rows = [r for r in self._track_rows(job_id) if TrackState(r["state"]) in _HAS_TMP_FILE]
         rows = [r for r in rows if r["track_key"] in by_key]
@@ -1471,6 +1483,8 @@ class JobManager:
             tags = tagging.basic_tags_for(track, p.release, p.layout, full=full)
             try:
                 await asyncio.to_thread(tagging.write_tags, tmp_paths[track.key], tags, cover)
+                if p.layout is not LayoutMode.ALBUM:
+                    await asyncio.to_thread(tagging.drop_album_gain, tmp_paths[track.key])
             except Exception as exc:
                 self._track_error(job_id, track, "unknown", tr("Nie udało się zapisać tagów."))
                 self._log(job_id, f"{track.title}: tags: {type(exc).__name__}: {exc}")

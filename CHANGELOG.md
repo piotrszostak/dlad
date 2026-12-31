@@ -5,6 +5,7 @@
 - `dlad install` no longer asks for an e-mail address for MusicBrainz; it is now an optional field in **Settings** → **Downloads**. An address given earlier keeps working.
 - The browser tab has an icon: the "d" of the dlad name.
 - Covers in the **Library** show how many tracks are on disk, so one track from an album no longer looks like the whole album.
+- One track picked from an album can be saved as a single: **Save as** in the preview, next to the format.
 
 ## 0.1.0 (2026-12-29)
 

@@ -17,6 +17,8 @@ const FORMATS = [
   { value: 'mp3', label: 'mp3', hint: tr('Najbardziej zgodny ze sprzętem; jedyny format kodowany od nowa (V0).') },
 ];
 const FORMAT_HINT = tr('YouTube trzyma dźwięk w opusie lub AAC, więc opus i m4a omijają drugą stratną konwersję, a mp3 jest najbardziej zgodny ze sprzętem.');
+const SAVE_AS = [{ value: 'album', label: tr('Album') }, { value: 'single', label: tr('Singiel') }];
+const SAVE_AS_HINT = tr('Singiel trafia do folderu Single wykonawcy, a odtwarzacz pokazuje go pod tytułem utworu, nie albumu.');
 const SOURCE_LABELS = {
   ytmusic: 'YouTube Music', deezer: 'Deezer', musicbrainz: 'MusicBrainz', itunes: 'iTunes',
   youtube: 'YouTube', user: tr('Ręcznie'), coverartarchive: 'Cover Art Archive',
@@ -493,7 +495,7 @@ function renderWhere(entry) {
 // completes one (allow_duplicate); elsewhere silence does not mean "not in the library".
 function knownMissing(p) {
   const user = (p.sources && p.sources.user) || {};
-  return p.layout === 'album' && !!p.release && !user.allow_duplicate && !p.issues.some((i) => i.kind === 'duplicate');
+  return p.layout === 'album' && !!p.release && !isSingle(p) && !user.allow_duplicate && !p.issues.some((i) => i.kind === 'duplicate');
 }
 
 const countedTracks = (n) => counted(n, 'utwór', 'utwory', 'utworów');
@@ -523,7 +525,27 @@ function setOption(entry, change) {
   patchPreview(entry, change).catch(() => {});
 }
 
+// "Zapisz jako" is offered for one track of an album; the same rule as saves_as_single in app/preview.py.
+const canBeSingle = (p) => p.layout === 'album' && !!p.release && p.tracks.filter((t) => t.selected).length === 1;
+const isSingle = (p) => canBeSingle(p) && p.sources?.user?.save_as === 'single';
+// Tracks that say where the music goes: next to a single, the other tracks still show the album's folder.
+const placedTracks = (p) => (isSingle(p) ? p.tracks.filter((t) => t.selected) : p.tracks);
+
+function setSaveAs(entry, value) {
+  const { sources } = entry.preview;
+  const before = sources.user;
+  sources.user = { ...before, save_as: value };
+  renderCard(entry);
+  // startJob waits for it: the job saves what the server knows.
+  entry.savingAs = patchPreview(entry, { save_as: value }).then(() => true, () => {
+    sources.user = before;
+    renderCard(entry);
+    return false;
+  });
+}
+
 function renderOptions(entry) {
+  const p = entry.preview;
   const { opts } = entry;
   const formats = ui.buttonRow(FORMATS, opts.format, (format) => setOption(entry, { format }), { label: 'Format' }).el;
   for (const b of formats.children) keyed(b, `format:${b.dataset.value}`);
@@ -531,6 +553,13 @@ function renderOptions(entry) {
     el('div', { class: 'dl-option' },
       el('div', { class: 'dl-option-head small muted' }, el('span', { text: 'Format' }), ui.info(FORMAT_HINT, { label: tr('Jak wybrać format') }).el),
       formats));
+  if (canBeSingle(p)) {
+    const saveAs = ui.buttonRow(SAVE_AS, isSingle(p) ? 'single' : 'album', (value) => setSaveAs(entry, value), { label: tr('Zapisz jako') }).el;
+    for (const b of saveAs.children) keyed(b, `save-as:${b.dataset.value}`);
+    box.append(el('div', { class: 'dl-option' },
+      el('div', { class: 'dl-option-head small muted' }, el('span', { text: tr('Zapisz jako') }), ui.info(SAVE_AS_HINT, { label: tr('Czym różni się singiel od albumu') }).el),
+      saveAs));
+  }
   if (state.roots.length > 1) {
     const toggle = keyed(el('button', {
       class: 'dl-root', attrs: { type: 'button', 'aria-expanded': String(entry.rootsOpen), 'aria-label': tr('Folder docelowy: {folder}. Zmień', { folder: rootLabel(opts.target_root) }) },
@@ -678,7 +707,7 @@ function pickCover(entry, onPick) {
 const folderCharsProblem = () => tr('zamieniono niedozwolone znaki w nazwie folderu');
 
 function folderCharsChanged(p) {
-  return p.tracks.some((t) => p.paths && p.paths[t.key] && (p.paths[t.key].problems || []).includes(folderCharsProblem()));
+  return placedTracks(p).some((t) => p.paths && p.paths[t.key] && (p.paths[t.key].problems || []).includes(folderCharsProblem()));
 }
 
 // Track list with selection (all, Shift range, single). "Wersje i nazwy plików" swaps the titles
@@ -861,7 +890,7 @@ function sourcesSentence(p) {
 }
 
 function autoFolder(p) {
-  const first = p.tracks.find((t) => p.paths && p.paths[t.key]);
+  const first = placedTracks(p).find((t) => p.paths && p.paths[t.key]);
   return first ? dirName(p.paths[first.key].rel_path) : '';
 }
 
@@ -993,6 +1022,11 @@ async function sendJob(entry) {
     const { format, target_root } = entry.opts;
     return api.post('/jobs', { preview_id: entry.id, preset_id: BASE_PRESET, format, target_root, overrides: {} });
   };
+  if (entry.savingAs) {
+    const saved = await entry.savingAs;
+    entry.savingAs = null;
+    if (!saved || openIssues(entry).length) return null;
+  }
   if (await folderGone(entry)) return null;
   if (rootDiffers(entry)) {
     setPreview(entry, await api.patch(`/preview/${encodeURIComponent(entry.id)}`, { target_root: entry.opts.target_root }));

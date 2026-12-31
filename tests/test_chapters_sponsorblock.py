@@ -502,6 +502,20 @@ async def test_preview_chapter_album(world: World, segments: list) -> None:  # n
     assert p.tracks[0].sponsorblock_cut_s == 20.0
 
 
+async def test_one_chapter_saved_as_a_single(world: World, segments: list) -> None:  # noqa: F811
+    world.pool.results["extract_full"] = _chapter_video()
+    world.deezer_found = False
+    p = await settled(VIDEO_URL)
+    first, second, third = (t.key for t in p.tracks)
+    patch = {"selected": {first: False, third: False}, "save_as": "single"}
+    p = await pv.patch_preview(p.id, patch)
+    assert p.layout is LayoutMode.ALBUM and len(p.tracks) == 3
+    assert p.paths[second].rel_path == "Radiohead/Single/Paranoid Android.opus"
+    pv._ctxs.clear()
+    p = await pv.patch_preview(p.id, {"selected": {first: True}})
+    assert p.paths[second].rel_path == "Radiohead/OK Computer/02 - Paranoid Android.opus"
+
+
 async def test_same_chapter_video_warns_after_names_were_corrected(
     world: World,  # noqa: F811
     segments: list,

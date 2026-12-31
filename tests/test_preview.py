@@ -765,6 +765,9 @@ async def test_patch_fields(world: World, app_env: Any) -> None:
         {"target_root": "/etc"},
         {"issue": {"id": "nope", "action": "x"}},
         {"track_version": {"x": "official"}},
+        {"save_as": "playlist"},
+        {"save_as": None},
+        {"save_as": True},
     ],
 )
 async def test_patch_validation(world: World, patch: dict) -> None:
@@ -1280,6 +1283,169 @@ async def test_video_without_official_audio(world: World) -> None:
         await pv.patch_preview(p.id, {"track_version": {t.key: "official"}})
     with pytest.raises(pv.PreviewError):
         await pv.patch_preview(p.id, {"release": {"album": "X"}})
+
+
+# ------------------------------------------------------------------ "Zapisz jako" (save_as)
+
+
+SINGLE_PATH = "Radiohead/Single/Airbag.opus"
+ALBUM_PATH = "Radiohead/OK Computer/01 - Airbag.opus"
+
+
+async def _one_selected(p: pv.Preview, **patch: Any) -> pv.Preview:
+    first = p.tracks[0].key
+    return await pv.patch_preview(
+        p.id, {"selected": {t.key: t.key == first for t in p.tracks}, **patch}
+    )
+
+
+def _saved_layout(p: pv.Preview) -> LayoutMode:
+    return pv.saved_view(p).layout
+
+
+async def test_one_album_track_is_saved_as_album_by_default(world: World) -> None:
+    p = await _one_selected(await settled())
+    assert _saved_layout(p) is LayoutMode.ALBUM
+    assert p.paths[p.tracks[0].key].rel_path == ALBUM_PATH
+    assert "save_as" not in p.sources[Source.USER]
+
+
+async def test_save_as_single_keeps_the_album_on_screen(world: World) -> None:
+    p = await _one_selected(await settled(), save_as="single")
+    first, second = p.tracks[0].key, p.tracks[1].key
+    assert p.sources[Source.USER]["save_as"] == "single"
+    assert _saved_layout(p) is LayoutMode.SINGLE
+    assert p.paths[first].rel_path == SINGLE_PATH
+    # The album, its fields and all its tracks are still there.
+    assert p.layout is LayoutMode.ALBUM and p.release is not None and len(p.tracks) == 12
+    assert p.paths[second].rel_path == "Radiohead/OK Computer/02 - Paranoid Android.opus"
+    p = await pv.patch_preview(p.id, {"release": {"album": "Inny"}})
+    assert p.release is not None and p.release.album == "Inny"
+    assert p.paths[first].rel_path == SINGLE_PATH and p.auto_ready
+    p = await pv.patch_preview(p.id, {"save_as": "album"})
+    assert "save_as" not in p.sources[Source.USER]
+    assert p.paths[first].rel_path == "Radiohead/Inny/01 - Airbag.opus"
+
+
+async def test_save_as_single_counts_only_for_one_selected_track(world: World) -> None:
+    p = await _one_selected(await settled(), save_as="single")
+    first, second = p.tracks[0].key, p.tracks[1].key
+    p = await pv.patch_preview(p.id, {"selected": {second: True}})
+    assert _saved_layout(p) is LayoutMode.ALBUM and p.paths[first].rel_path == ALBUM_PATH
+    p = await pv.patch_preview(p.id, {"selected": {first: False, second: False}})
+    assert _saved_layout(p) is LayoutMode.ALBUM
+    # Back to one track: the choice is still there, and the screen shows it.
+    p = await pv.patch_preview(p.id, {"selected": {second: True}})
+    assert _saved_layout(p) is LayoutMode.SINGLE
+    assert p.paths[second].rel_path == "Radiohead/Single/Paranoid Android.opus"
+
+
+async def test_save_as_single_for_a_video_matched_to_an_album(world: World) -> None:
+    world.pool.results["extract_full"] = _video_info()
+    world.official = _official()
+    p = await settled(VIDEO_URL)
+    p = await pv.patch_preview(p.id, {"save_as": "single"})
+    assert p.layout is LayoutMode.ALBUM and p.paths["AAAAAAAAAAA"].rel_path == SINGLE_PATH
+    p = await pv.patch_preview(p.id, {"save_as": "album"})
+    assert p.paths["AAAAAAAAAAA"].rel_path == ALBUM_PATH
+
+
+@pytest.mark.parametrize("answer", [None, "download"])
+async def test_duplicate_album_does_not_stop_a_single(world: World, answer: str | None) -> None:
+    folder = config.get_config().library / "Moje" / "OKC"
+    folder.mkdir(parents=True)
+    db.execute(
+        "INSERT INTO library_albums (folder_path, layout, album_artist, album, origin, formats) "
+        "VALUES (?, 'album', 'Radiohead', 'OK Computer', 'scan', '[\"mp3\"]')",
+        (str(folder),),
+    )
+    p = await _one_selected(await settled())
+    first = p.tracks[0].key
+    assert issue(p, "duplicate") is not None and not p.auto_ready
+    if answer:
+        p = await pv.patch_preview(p.id, {"issue": {"id": "duplicate", "action": answer}})
+    p = await pv.patch_preview(p.id, {"save_as": "single"})
+    assert issue(p, "duplicate") is None and p.auto_ready
+    assert p.paths[first].rel_path == SINGLE_PATH
+    p = await pv.patch_preview(p.id, {"save_as": "album"})
+    assert issue(p, "duplicate").resolved is None and not p.auto_ready
+    assert p.paths[first].rel_path == "Moje/OKC/01 - Airbag.opus"
+
+
+async def test_single_collides_with_singles_only(world: World, app_env: Any) -> None:
+    _put_file(app_env, ALBUM_PATH)
+    p = await _one_selected(await settled())
+    p = await pv.patch_preview(p.id, {"issue": {"id": "collision", "action": "overwrite"}})
+    p = await pv.patch_preview(p.id, {"save_as": "single"})
+    assert issue(p, "collision") is None and p.auto_ready
+    # The answer was about the album file, so the file of the single is asked about.
+    _put_file(app_env, SINGLE_PATH)
+    p = await pv.patch_preview(p.id, {"selected": {}})
+    assert p.paths[p.tracks[0].key].collision
+    assert issue(p, "collision").resolved is None and not p.auto_ready
+
+
+async def test_single_does_not_collide_with_other_tracks_of_the_same_title(world: World) -> None:
+    p = await settled()
+    last = p.tracks[-1].key
+    ctx = pv._ctxs[p.id]
+    assert ctx.yt is not None and ctx.deezer is not None and ctx.mb is not None
+    for release in (ctx.yt, ctx.deezer, ctx.mb):
+        release.tracks[-1].title = release.tracks[0].title
+    p = await pv.patch_preview(
+        p.id, {"selected": {t.key: t.key == last for t in p.tracks}, "save_as": "single"}
+    )
+    assert p.paths[last].rel_path == SINGLE_PATH and not p.paths[last].collision
+
+
+async def test_single_follows_the_folder_and_the_name_from_edit(world: World) -> None:
+    p = await settled()
+    first = p.tracks[0].key
+    p = await _one_selected(p, save_as="single", folder="A/B", names={first: "Moje"})
+    assert p.paths[first].rel_path == "A/B/Moje.opus"
+
+
+async def test_save_as_survives_restart(world: World) -> None:
+    p = await _one_selected(await settled(), save_as="single")
+    first, second = p.tracks[0].key, p.tracks[1].key
+    pv._ctxs.clear()
+    got = pv.get_preview(p.id)
+    assert got is not None and _saved_layout(got) is LayoutMode.SINGLE
+    p = await pv.patch_preview(p.id, {"format": "mp3"})
+    assert p.sources[Source.USER]["save_as"] == "single"
+    assert p.paths[first].rel_path == "Radiohead/Single/Airbag.mp3"
+    p = await pv.patch_preview(p.id, {"selected": {second: True}})
+    assert p.paths[first].rel_path == "Radiohead/OK Computer/01 - Airbag.mp3"
+
+
+async def test_preview_stored_before_save_as_is_an_album(world: World) -> None:
+    data = _load("preview", "album_one_track_before_save_as.json")
+    db.execute(
+        "INSERT INTO previews (id, url, data, created_at, updated_at) VALUES (?, ?, ?, 1, 1)",
+        (data["id"], data["url"], json.dumps(data)),
+    )
+    p = pv.get_preview("old-preview")
+    assert p is not None and _saved_layout(p) is LayoutMode.ALBUM
+    p = await pv.patch_preview("old-preview", {"format": "opus"})
+    assert _saved_layout(p) is LayoutMode.ALBUM and p.paths[p.tracks[0].key].rel_path == ALBUM_PATH
+    p = await pv.patch_preview("old-preview", {"save_as": "single"})
+    assert p.paths[p.tracks[0].key].rel_path == SINGLE_PATH
+
+
+async def test_save_as_is_only_for_albums(world: World) -> None:
+    world.pool.results["extract_full"] = _video_info()
+    world.official = (None, None, MatchResult("not_found", Source.YTMUSIC, [], []))
+    p = await settled(VIDEO_URL)
+    assert p.layout is LayoutMode.SINGLE
+    with pytest.raises(pv.PreviewError):
+        await pv.patch_preview(p.id, {"save_as": "single"})
+    entries = [{"id": "AAAAAAAAAAA", "title": "Radiohead - Airbag", "duration": 290}]
+    world.pool.results["extract_flat"] = {"info": {"title": "Składanka", "entries": entries}}
+    p = await settled(PLAYLIST_URL)
+    assert p.layout is LayoutMode.PLAYLIST and len(p.tracks) == 1
+    with pytest.raises(pv.PreviewError):
+        await pv.patch_preview(p.id, {"save_as": "single"})
+    assert "save_as" not in p.sources[Source.USER]
 
 
 def test_artist_title_rules() -> None:

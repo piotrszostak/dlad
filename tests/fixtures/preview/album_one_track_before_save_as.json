@@ -1,0 +1,210 @@
+{
+ "id": "old-preview",
+ "url": "https://music.youtube.com/browse/MPREb_yXhSI4FCUo6",
+ "kind": "ytm_album",
+ "layout": "album",
+ "release": {
+  "album": "OK Computer",
+  "album_artist": "Radiohead",
+  "release_year": 1997,
+  "total_tracks": 12,
+  "total_discs": 1,
+  "compilation": false,
+  "mb_release_id": null,
+  "mb_release_group_id": null,
+  "tracks": [
+   {
+    "key": "jNY_wLukVW0",
+    "video_id": "jNY_wLukVW0",
+    "chapter_index": null,
+    "title": "Airbag",
+    "artist": "Radiohead",
+    "duration_s": 288.0,
+    "track_number": 1,
+    "disc_number": null,
+    "mb_recording_id": null,
+    "origin": "official",
+    "original_video_id": null,
+    "chapter_start_s": null,
+    "chapter_end_s": null,
+    "sponsorblock_cut_s": 0.0,
+    "playlist_position": null,
+    "release": null,
+    "selected": true,
+    "name_override": null
+   },
+   {
+    "key": "fHiGbolFFGw",
+    "video_id": "atvParanoid",
+    "chapter_index": null,
+    "title": "Paranoid Android",
+    "artist": "Radiohead",
+    "duration_s": 388.0,
+    "track_number": 2,
+    "disc_number": null,
+    "mb_recording_id": null,
+    "origin": "official",
+    "original_video_id": "fHiGbolFFGw",
+    "chapter_start_s": null,
+    "chapter_end_s": null,
+    "sponsorblock_cut_s": 0.0,
+    "playlist_position": null,
+    "release": null,
+    "selected": false,
+    "name_override": null
+   }
+  ],
+  "cover_url": "https://yt3.googleusercontent.com/SPHeXqlEhzw-pPbAx3AQU4HSD-XuSMlPtLsptfvHOjOTd6F_1ZbELaOYn1d8-jGZ5HW8O1R0pLqausuVZw=w3000-h3000-l90-rj"
+ },
+ "playlist_name": null,
+ "tracks": [
+  {
+   "key": "jNY_wLukVW0",
+   "video_id": "jNY_wLukVW0",
+   "chapter_index": null,
+   "title": "Airbag",
+   "artist": "Radiohead",
+   "duration_s": 288.0,
+   "track_number": 1,
+   "disc_number": null,
+   "mb_recording_id": null,
+   "origin": "official",
+   "original_video_id": null,
+   "chapter_start_s": null,
+   "chapter_end_s": null,
+   "sponsorblock_cut_s": 0.0,
+   "playlist_position": null,
+   "release": null,
+   "selected": true,
+   "name_override": null
+  },
+  {
+   "key": "fHiGbolFFGw",
+   "video_id": "atvParanoid",
+   "chapter_index": null,
+   "title": "Paranoid Android",
+   "artist": "Radiohead",
+   "duration_s": 388.0,
+   "track_number": 2,
+   "disc_number": null,
+   "mb_recording_id": null,
+   "origin": "official",
+   "original_video_id": "fHiGbolFFGw",
+   "chapter_start_s": null,
+   "chapter_end_s": null,
+   "sponsorblock_cut_s": 0.0,
+   "playlist_position": null,
+   "release": null,
+   "selected": false,
+   "name_override": null
+  }
+ ],
+ "match": {
+  "status": "not_found",
+  "chosen": "ytmusic",
+  "candidates": [],
+  "reasons": [
+   "MusicBrainz nie zna."
+  ]
+ },
+ "sources": {
+  "ytmusic": {
+   "ref": "MPREb_yXhSI4FCUo6",
+   "album": "OK Computer",
+   "album_artist": "Radiohead",
+   "release_year": 1997,
+   "total_tracks": 12,
+   "total_discs": 1,
+   "compilation": false,
+   "mb_release_id": null,
+   "mb_release_group_id": null,
+   "tracks": [
+    {
+     "key": "jNY_wLukVW0",
+     "video_id": "jNY_wLukVW0",
+     "title": "Airbag",
+     "artist": "Radiohead",
+     "track_number": 1,
+     "disc_number": null,
+     "duration_s": 288.0,
+     "mb_recording_id": null
+    },
+    {
+     "key": "fHiGbolFFGw",
+     "video_id": "atvParanoid",
+     "title": "Paranoid Android",
+     "artist": "Radiohead",
+     "track_number": 2,
+     "disc_number": null,
+     "duration_s": 388.0,
+     "mb_recording_id": null,
+     "original_video_id": "fHiGbolFFGw"
+    }
+   ],
+   "album_audio": {
+    "fHiGbolFFGw": {
+     "status": "confident",
+     "reasons": [
+      "Wybrano oficjalne audio z YouTube Music: „Radiohead – Paranoid Android”."
+     ],
+     "video": {
+      "key": "fHiGbolFFGw",
+      "video_id": "fHiGbolFFGw",
+      "title": "Paranoid Android",
+      "artist": "Radiohead",
+      "track_number": 2,
+      "disc_number": null,
+      "duration_s": 388.0,
+      "mb_recording_id": null,
+      "origin": "video"
+     },
+     "official": {
+      "key": "atvParanoid",
+      "video_id": "atvParanoid",
+      "title": "Paranoid Android",
+      "artist": "Radiohead",
+      "track_number": null,
+      "disc_number": null,
+      "duration_s": 388.0,
+      "mb_recording_id": null
+     }
+    }
+   }
+  },
+  "user": {}
+ },
+ "source_status": {
+  "ytmusic": "ok",
+  "deezer": "empty",
+  "musicbrainz": "empty"
+ },
+ "covers": [
+  {
+   "id": "8340d990515e4c41a0b3fe0287ffcd6e",
+   "source": "ytmusic",
+   "width": 1000,
+   "height": 1000,
+   "thumb_url": "/api/covers/8340d990515e4c41a0b3fe0287ffcd6e/thumb",
+   "full_url": "/api/covers/8340d990515e4c41a0b3fe0287ffcd6e/full"
+  }
+ ],
+ "chosen_cover": "8340d990515e4c41a0b3fe0287ffcd6e",
+ "issues": [],
+ "auto_ready": true,
+ "paths": {
+  "jNY_wLukVW0": {
+   "rel_path": "Radiohead/OK Computer/01 - Airbag.opus",
+   "problems": [],
+   "collision": false
+  },
+  "fHiGbolFFGw": {
+   "rel_path": "Radiohead/OK Computer/02 - Paranoid Android.opus",
+   "problems": [],
+   "collision": false
+  }
+ },
+ "folder_override": null,
+ "full_info_path": null,
+ "full_info_fetched_at": null,
+ "created_at": 1767000000.0
+}
