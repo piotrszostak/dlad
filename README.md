@@ -1,6 +1,6 @@
 # dlad
 
-Local web app that turns YouTube Music links into tidy albums – tags, cover art, consistent file names. Interface in English and Polish.
+Local web app for Linux that turns YouTube Music links into tidy albums – tags, cover art, consistent file names.
 
 ![Downloads screen in the light theme: a preview of "Whenever You Need Somebody" by Rick Astley with one Download button, a choice of opus, m4a or mp3 and the track list; on the right another album is downloading, track 3 of 31](docs/img/download-preview.png)
 
