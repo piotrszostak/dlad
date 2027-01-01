@@ -430,6 +430,19 @@ def test_find_official_same_number_written_differently_is_offered(
     assert track is not None and track.video_id == "samePart002"
 
 
+@pytest.mark.parametrize(
+    ("wanted", "other"),
+    [("I'm Only Sleeping", "Im Only Sleeping"), ("Part I: The Arrival", "Part 1: The Arrivall")],
+)
+def test_find_official_the_word_i_is_not_a_number(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch, wanted: str, other: str
+) -> None:
+    monkeypatch.setattr(fake, "search", lambda *a, **k: [_song("sameSong001", other, 180)])
+    track, _, match = run(ytmusic.find_official("Kimiko Ishizaka", wanted, 180))
+    assert match.status == "uncertain"
+    assert track is not None and track.video_id == "sameSong001"
+
+
 def test_find_official_lyric_video_original_still_wants_song(fake: FakeYTMusic) -> None:
     track, _, match = run(
         ytmusic.find_official(

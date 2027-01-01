@@ -39,6 +39,7 @@ STUDIO_ALBUM_TYPE = "Album"
 MAX_ALBUM_LOOKUPS = 3
 SEARCH_LIMIT = 20
 TITLE_CLOSE_RATIO = 0.85
+_PART_WORDS = frozenset({"part", "pt", "no", "vol", "volume", "act", "book", "chapter"})
 _ROMAN = {
     word: number
     for number, word in enumerate(
@@ -193,8 +194,14 @@ def title_core(title: str) -> str:
 
 def _title_numbers(core: str) -> list[int]:
     """Numbers in a normalized title, digits and Roman numerals alike ("Part II" = "Part 2")."""
-    words = [w for w in core.split() if w.isdecimal() or w in _ROMAN]
-    return sorted(_ROMAN.get(w) or int(w) for w in words)
+    words = core.split()
+    found = []
+    for before, word in zip(["", *words], words, strict=False):
+        if word == "i" and before not in _PART_WORDS:
+            continue  # "I'm" and "Am I"
+        if word.isdecimal() or word in _ROMAN:
+            found.append(_ROMAN.get(word) or int(word))
+    return sorted(found)
 
 
 def artist_names(artist: str) -> tuple[str, list[str]]:
