@@ -26,10 +26,10 @@ Zmiany: `CHANGELOG.md` → 0.1.1; decyzje: `docs/decyzje.md` (2026-12-31).
 | Próba na sieci: rozdział filmu zapisany jako singiel | zrobiona 2026-12-31: jeden plik w `Single`, dobra długość, bez `cover.jpg` |
 | Krótkie README, szczegóły w `docs/`, nowe zrzuty | zrobiony 2027-01-01 |
 | Test na Windowsie przez WSL2, potem wpis w README | odwołany 2027-01-01 decyzją użytkownika: dlad nie wychodzi na Windows |
-| Próby z pendrivem exFAT: „Przeglądaj”, pobranie, nazwy, „Zmień folder”, odłączenie, pełny dysk, wyjęcie w trakcie | w toku (ja) |
+| Próby z pendrivem exFAT: „Przeglądaj”, pobranie, nazwy, „Zmień folder”, odłączenie, pełny dysk, odłączenie w trakcie pobierania | zrobione 2027-01-01; wyszły błędy z wielkością liter, odłączonym folderem i pełnym dyskiem, poprawione |
 | To samo na FAT32 i NTFS (pendrive sformatowany za zgodą użytkownika; dawny stan przywraca on sam) | do zrobienia (ja) |
 | Podman i Docker z biblioteką na pendrivie: pobranie, odłączenie i podłączenie, prawa do plików | do zrobienia (ja) |
-| „Zmień wydanie” na stronie albumu: lista wydań, po wyborze od razu braki | w toku (Opus, niski) |
+| „Zmień wydanie” na stronie albumu: lista wydań, po wyborze od razu braki | zrobiony 2027-01-01, sprawdzony w podglądzie na prawdziwym MusicBrainz (OK Computer: 6 wydań) |
 | Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`), wysłane na serwer |
 | „Sprawdź kompletność” bez liczby utworów w tagach i bez całej płyty, z listą wydań | zrobiony 2027-01-01, sprawdzony na prawdziwym MusicBrainz |
 | Wydanie 0.1.2 | po czterech krokach wyżej, gdy nie ma błędów do poprawy (decyzja użytkownika 2027-01-01) |

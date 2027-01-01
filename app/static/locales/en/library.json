@@ -89,5 +89,9 @@
  "Szukam plików w folderach…": "Looking for files in the folders…",
  "Skan zatrzymany: nowe lub zmienione pliki {added}, usunięte {removed}.": "Scan stopped: new or changed files {added}, removed {removed}.",
  "Wykonawca, album, folder": "Artist, album, folder",
- "Które wydanie masz?": "Which edition do you have?"
+ "Które wydanie masz?": "Which edition do you have?",
+ "Zmień wydanie": "Change edition",
+ "Szukam wydań w MusicBrainz…": "Looking for editions in MusicBrainz…",
+ "Nie udało się pobrać listy wydań.": "Could not get the list of editions.",
+ "MusicBrainz nie ma innego wydania, do którego pasują Twoje pliki.": "MusicBrainz has no other edition that fits your files."
 }

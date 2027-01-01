@@ -477,33 +477,16 @@ async def match_unknown_size(reference: ReleaseMeta, hints: DiscHints) -> Incomp
     a whole edition, and the track lengths agree. Otherwise the user has to choose, because
     a guessed size would give a made-up list of missing tracks.
     """
-    if not reference.album.strip() or not reference.album_artist.strip():
-        return IncompleteMatch(reasons=[tr("Brak tytułu albumu lub wykonawcy do wyszukania.")])
     budget = RequestBudget()
-    same_title = [
-        s for s in await _search(reference, budget) if _same_title(s.title, reference.album)
-    ]
-    pool = [s for s in same_title if _same_artist(reference.album_artist, s.credit)]
-    if not pool:
-        reason = (
-            tr("MusicBrainz zna album o tym tytule, ale innego wykonawcy.")
-            if same_title
-            else tr("MusicBrainz nie zna tego albumu.")
-        )
+    pool, album_group, reason = await _editions_by_title(reference, budget)
+    if reason:
         return IncompleteMatch(reasons=[reason])
-    # The search gives only some editions; a single of the same title is another group.
-    groups = Counter(s.group_id for s in pool if s.group_id)
-    album_group = groups.most_common(1)[0][0] if groups else None
-    if album_group:
-        pool += await _other_editions(album_group, pool, budget)
 
     fitting = [s for s in pool if hints.fit(s.disc_tracks)]
     if not fitting and not hints.discs_known:
         fitting = [s for s in pool if hints.fit(s.disc_tracks, more_discs=True)]
     if not fitting:
-        return IncompleteMatch(
-            reasons=[tr("MusicBrainz nie ma wydania, do którego pasują numery tych utworów.")]
-        )
+        return IncompleteMatch(reasons=[_nothing_fits()])
     fitting.sort(
         key=lambda s: (
             reference.release_year is not None and _year(s.date) != reference.release_year,
@@ -511,9 +494,7 @@ async def match_unknown_size(reference: ReleaseMeta, hints: DiscHints) -> Incomp
             -s.score,
         )
     )
-    by_size: dict[tuple[int, int], _Summary] = {}
-    for s in fitting:
-        by_size.setdefault((s.track_count, s.disc_count), s)
+    by_size = _first_of_each_size(fitting)
 
     # A few files may be just as long as the single, so only the album itself counts as whole.
     whole = [
@@ -530,8 +511,91 @@ async def match_unknown_size(reference: ReleaseMeta, hints: DiscHints) -> Incomp
         return IncompleteMatch(
             reasons=[tr("Żadne wydanie w MusicBrainz nie zgadza się w pełni z albumem.")]
         )
-    sizes = sorted(by_size.values(), key=lambda s: (s.track_count, s.disc_count))
-    return IncompleteMatch(choices=[_candidate(s, []) for s in sizes])
+    return IncompleteMatch(choices=_size_choices(by_size))
+
+
+async def editions(
+    reference: ReleaseMeta,
+    hints: DiscHints,
+    *,
+    group_id: str | None = None,
+    current_id: str | None = None,
+) -> IncompleteMatch:
+    """Editions the user may switch the album to: `choices`, else `reasons` why there are none.
+
+    One edition (the oldest) for each size that the numbers of the files fit into. The sizes in
+    the tags do not count, because they come from the edition stored before. `current_id`, the
+    stored edition, is always on the list and stands for its size. `group_id` saves the search.
+    """
+    budget = RequestBudget()
+    reason = None
+    if group_id:
+        pool = await _other_editions(group_id, [], budget)
+    else:
+        pool, _, reason = await _editions_by_title(reference, budget)
+
+    numbers = replace(hints, discs=max(hints.at_least, default=1), totals={})
+    fitting = [s for s in pool if numbers.fit(s.disc_tracks, more_discs=True)]
+    by_size = _first_of_each_size(sorted(fitting, key=lambda s: s.date or "9999"))
+    if current_id:
+        current = next((s for s in pool if s.id == current_id), None)
+        current = current or await _stored_edition(current_id, budget)
+        if current:
+            by_size[(current.track_count, current.disc_count)] = current
+    if not by_size:
+        return IncompleteMatch(reasons=[reason or _nothing_fits()])
+    return IncompleteMatch(choices=_size_choices(by_size))
+
+
+async def _stored_edition(mbid: str, budget: RequestBudget) -> _Summary | None:
+    try:
+        raw = await _lookup(mbid, budget)
+    except fetch.FetchError as exc:
+        if exc.status == 404:  # deleted from MusicBrainz: the user can still pick another one
+            return None
+        raise
+    # A merged release answers with its new id, but the album still has the old one.
+    return replace(_summary(raw), id=mbid)
+
+
+def _nothing_fits() -> str:
+    return tr("MusicBrainz nie ma wydania, do którego pasują numery tych utworów.")
+
+
+def _first_of_each_size(pool: list[_Summary]) -> dict[tuple[int, int], _Summary]:
+    by_size: dict[tuple[int, int], _Summary] = {}
+    for s in pool:
+        by_size.setdefault((s.track_count, s.disc_count), s)
+    return by_size
+
+
+def _size_choices(by_size: dict[tuple[int, int], _Summary]) -> list[ReleaseCandidate]:
+    return [_candidate(by_size[size], []) for size in sorted(by_size)]
+
+
+async def _editions_by_title(
+    reference: ReleaseMeta, budget: RequestBudget
+) -> tuple[list[_Summary], str | None, str | None]:
+    """(editions with this title and artist, group of the album, reason when there are none)."""
+    if not reference.album.strip() or not reference.album_artist.strip():
+        return [], None, tr("Brak tytułu albumu lub wykonawcy do wyszukania.")
+    same_title = [
+        s for s in await _search(reference, budget) if _same_title(s.title, reference.album)
+    ]
+    pool = [s for s in same_title if _same_artist(reference.album_artist, s.credit)]
+    if not pool:
+        reason = (
+            tr("MusicBrainz zna album o tym tytule, ale innego wykonawcy.")
+            if same_title
+            else tr("MusicBrainz nie zna tego albumu.")
+        )
+        return [], None, reason
+    # The search gives only some editions; a single of the same title is another group.
+    groups = Counter(s.group_id for s in pool if s.group_id)
+    album_group = groups.most_common(1)[0][0] if groups else None
+    if album_group:
+        pool += await _other_editions(album_group, pool, budget)
+    return pool, album_group, None
 
 
 async def _search(reference: ReleaseMeta, budget: RequestBudget) -> list[_Summary]:
@@ -555,7 +619,7 @@ async def _other_editions(
         kind="metadata",
     )
     known = {s.id for s in pool}
-    credit = next(s.credit for s in pool if s.group_id == group_id)
+    credit = next((s.credit for s in pool if s.group_id == group_id), None)
     return [
         _summary(raw, group_id=group_id, credit=credit)
         for raw in browse.get("releases") or []

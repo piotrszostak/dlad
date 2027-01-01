@@ -9,9 +9,11 @@ POST /library/{id}/move {"folder", "target_root"?}
 POST /library/{id}/refresh                    -> differences (nothing changes)
 POST /library/{id}/refresh/apply              -> album after writing tags and names
 POST /library/{id}/completeness {"fetch_missing"?} -> missing tracks / {"preview_id"}
+GET /library/{id}/releases                    -> {"releases"}: editions that fit the files,
+                                                 the stored one with "current": true
 PUT /library/{id}/release {"mb_release_id"}    -> {"mb_release_id"}; the edition picked from
-                                                 the "releases" that refresh and completeness
-                                                 give with 409 choose_release
+                                                 GET releases or from the "releases" that refresh
+                                                 and completeness give with 409 choose_release
 POST /library/{id}/cover {"cover_id"}
 POST /library/{id}/open                       -> native mode only (409 container_mode)
 DELETE /library/{id}/archive                  -> {"removed"}
@@ -137,6 +139,14 @@ async def post_library_album_id_completeness(
         if body is not None and body.fetch_missing:
             return await library.fetch_missing(album_id)
         return await library.completeness(album_id)
+    except LibraryError as exc:
+        _raise(exc)
+
+
+@router.get("/library/{album_id}/releases")
+async def get_library_album_id_releases(album_id: int) -> dict:
+    try:
+        return await library.list_releases(album_id)
     except LibraryError as exc:
         _raise(exc)
 

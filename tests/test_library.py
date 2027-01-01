@@ -756,6 +756,26 @@ def test_completeness_asks_for_the_edition_when_tags_do_not_tell_the_size(
     assert (info["present"], info["total"]) == (1, 13)
 
 
+def test_chosen_edition_survives_reading_the_files_again(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    """Files from Picard carry the id of their edition; the one picked on the screen wins."""
+    album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=201.0)
+    tagged = "b2a7d1f0-0000-4000-8000-000000000001"
+    _tags_say(monkeypatch, mb_release_id=tagged, mb_release_group_id="other")
+    asyncio.run(library.scan(full=True))
+    stored = "SELECT mb_release_id, mb_release_group_id FROM library_albums"
+    assert dict(db.query_one(stored)) == {"mb_release_id": tagged, "mb_release_group_id": "other"}
+
+    r = api_client().put(f"/api/library/{album_id}/release", json={"mb_release_id": DELUXE})
+    assert r.status_code == 200, r.text
+    picked = dict(db.query_one(stored))
+    asyncio.run(library.scan(full=True))
+
+    assert picked["mb_release_id"] == DELUXE
+    assert dict(db.query_one(stored)) == picked
+
+
 def test_choosing_an_edition_rejects_a_bad_id(lib: config.Config, sine_files, monkeypatch) -> None:
     album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=201.0)
     r = api_client().put(f"/api/library/{album_id}/release", json={"mb_release_id": "../x"})
@@ -772,6 +792,101 @@ def test_completeness_without_a_total_skips_editions_too_small_for_the_files(
     info = api_client().post(f"/api/library/{album_id}/completeness").json()
 
     assert (info["present"], info["total"]) == (1, 13)
+
+
+# ---------------------------------------------------------------- change edition
+
+
+NORTHERN_GROUP = "4c75e77d-9959-5307-a607-194725e54a1d"
+STANDARD = "5e6dbe18-107e-5ec1-964d-c9396f6bf3e7"
+
+
+def _stored_release(album_id: int) -> tuple[str | None, str | None]:
+    row = db.query_one("SELECT * FROM library_albums WHERE id = ?", (album_id,))
+    return row["mb_release_id"], row["mb_release_group_id"]
+
+
+def test_releases_lists_every_size_and_marks_the_stored_one(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    """The tags say "4 of 10", but that total comes from the edition stored before."""
+    album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=201.0)
+    client = api_client()
+
+    r = client.get(f"/api/library/{album_id}/releases")
+    assert r.status_code == 200, r.text
+    releases = r.json()["releases"]
+    assert [c["total_tracks"] for c in releases] == [10, 11, 13]
+    assert not any(c["current"] for c in releases)
+    assert _stored_release(album_id) == (None, None)
+
+    client.put(f"/api/library/{album_id}/release", json={"mb_release_id": STANDARD})
+    stored = _stored_release(album_id)
+    assert stored == (STANDARD, NORTHERN_GROUP)
+    releases = client.get(f"/api/library/{album_id}/releases").json()["releases"]
+    assert [(c["total_tracks"], c["current"]) for c in releases] == [
+        (10, True),
+        (11, False),
+        (13, False),
+    ]
+    assert releases[2] == {
+        "mb_release_id": DELUXE,
+        "release_year": 2020,
+        "total_tracks": 13,
+        "total_discs": 1,
+        "current": False,
+    }
+    assert _stored_release(album_id) == stored
+
+
+def test_releases_keeps_the_stored_one_that_does_not_fit(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=201.0)
+    _tags_say(monkeypatch, track_number=12)
+    client = api_client()
+    client.put(f"/api/library/{album_id}/release", json={"mb_release_id": STANDARD})
+
+    releases = client.get(f"/api/library/{album_id}/releases").json()["releases"]
+
+    assert [(c["total_tracks"], c["current"]) for c in releases] == [(10, True), (13, False)]
+
+
+def test_releases_says_why_there_are_none(lib: config.Config, sine_files, monkeypatch) -> None:
+    album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=201.0)
+    _tags_say(monkeypatch, track_number=14)
+
+    r = api_client().get(f"/api/library/{album_id}/releases")
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == {
+        "code": "no_match",
+        "message_pl": "MusicBrainz nie ma wydania, do którego pasują numery tych utworów.",
+    }
+
+
+def test_releases_errors(lib: config.Config, sine_files, monkeypatch) -> None:
+    album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=201.0)
+    client = api_client()
+    url = f"/api/library/{album_id}/releases"
+
+    async def offline(*_a: Any, **_kw: Any) -> dict:
+        raise musicbrainz.fetch.FetchError("brak sieci")
+
+    monkeypatch.setattr(musicbrainz.fetch, "get_json", offline)
+    r = client.get(url)
+    assert (r.status_code, r.json()["detail"]["code"]) == (502, "network")
+
+    db.execute("UPDATE library_albums SET layout = 'playlist'")
+    r = client.get(url)
+    assert (r.status_code, r.json()["detail"]["code"]) == (400, "not_album")
+
+    db.execute("UPDATE library_albums SET layout = 'album'")
+    db.execute("DELETE FROM library_tracks")
+    r = client.get(url)
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "no_files")
+
+    assert client.get("/api/library/999999/releases").status_code == 404
 
 
 @pytest.mark.parametrize("total", [3, 6])  # 6: older files have the total of the whole album

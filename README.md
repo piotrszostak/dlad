@@ -32,7 +32,7 @@ The screen adapts to a narrow window, but dlad opens only on the computer it run
 - **Basic tags and a cover, nothing else.** Metadata comes from YouTube Music, Deezer and MusicBrainz, without API keys, and can be edited. Covers come from Cover Art Archive, iTunes, Deezer, YouTube, an image address or your own file.
 - **Opus and M4A as they come from YouTube, or MP3 (V0).** Names follow one template, by default `Artist/Album/01 - Title`, and are always safe for Windows. One track picked from an album can be saved as a single.
 - **Queue and library.** Downloads run in the background with progress per track. The library is the start screen; it plays your files, scans folders you already have, warns about duplicates, and can change covers, move folders and refresh metadata.
-- **Incomplete albums.** **Check completeness** shows what is missing and **Get the missing ones** downloads it. Tracks added later get the same album loudness (ReplayGain) as the earlier files.
+- **Incomplete albums.** **Check completeness** shows what is missing and **Get the missing ones** downloads it. Tracks added later get the same album loudness (ReplayGain) as the earlier files. **Change edition** picks another MusicBrainz edition to compare with.
 - **Extras.** Splitting a full-album video by chapters, cutting non-music parts of videos with SponsorBlock, `cookies.txt` import, and a button that updates yt-dlp.
 
 ## Install

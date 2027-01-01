@@ -343,6 +343,7 @@ function actions(ctx) {
   ctx.mbButtons = [
     row('rotate-ccw', tr('Odśwież metadane'), (b) => refreshDiff(ctx, b), unfolds),
     row('list-ordered', tr('Sprawdź kompletność'), (b) => completeness(ctx, b), unfolds),
+    row('disc', tr('Zmień wydanie'), (b) => changeEdition(ctx, b), unfolds),
   ];
   setMbBusy(ctx, ctx.mbBusy);
   if (album.source_url) {
@@ -445,20 +446,21 @@ function removeFromArchive(ctx, from) {
 }
 
 // ---------------------------------------------------------------- MusicBrainz requests
-// "Odśwież metadane" and "Sprawdź kompletność" ask MusicBrainz, which can take 18 s and more
-// when it is overloaded (503, the server retries). One such request per album page at a time:
-// both buttons stay disabled until it settles, also when the page is drawn again.
+// "Odśwież metadane", "Sprawdź kompletność" and "Zmień wydanie" ask MusicBrainz, which can take
+// 18 s and more when it is overloaded (503, the server retries). One such request per album page at
+// a time: all three buttons stay disabled until it settles, also when the page is drawn again.
 const SLOW_MB_MS = 5000;
+const EDITION_ROW = 2; // "Zmień wydanie" in ctx.mbButtons
 
 function setMbBusy(ctx, busy) {
   ctx.mbBusy = busy;
   for (const b of ctx.mbButtons) b.disabled = busy;
 }
 
-// Shows the spinner, posts and returns {data} or {error}, with stale: true when the user closed the
-// panel, opened another one or left the page meanwhile, so a late answer never replaces it.
+// Shows the spinner, sends the request and returns {data} or {error}, with stale: true when the user
+// closed the panel, opened another one or left the page meanwhile, so a late answer never replaces it.
 // releaseId: the edition the user has just picked, saved first.
-async function mbRequest(ctx, from, heading, waitText, url, releaseId) {
+async function mbRequest(ctx, from, heading, waitText, url, releaseId, send = api.post) {
   const label = el('span', { text: waitText });
   const token = ctx.showPanel(from, heading, spinner(label));
   ctx.panelTimer = setTimeout(() => { label.textContent = tr('MusicBrainz odpowiada wolno, czekam…'); }, SLOW_MB_MS);
@@ -466,7 +468,7 @@ async function mbRequest(ctx, from, heading, waitText, url, releaseId) {
   let result;
   try {
     if (releaseId) await api.put(`/library/${ctx.album.id}/release`, { mb_release_id: releaseId });
-    result = { data: await api.post(url) };
+    result = { data: await send(url) };
   } catch (err) {
     result = { error: err };
   }
@@ -474,14 +476,21 @@ async function mbRequest(ctx, from, heading, waitText, url, releaseId) {
   return { ...result, stale: ctx.panelToken !== token || !ctx.isOpen() };
 }
 
+function releaseButtons(releases, pick) {
+  return el('div', { class: 'lib-panel-foot' }, releases.map((r) => {
+    const b = button(
+      [tracksText(r.total_tracks), r.total_discs > 1 ? counted(r.total_discs, 'płyta', 'płyty', 'płyt') : null, r.release_year].filter(Boolean).join(' · '),
+      () => pick(r.mb_release_id), { kind: 'outline lib-big', iconName: r.current ? 'check' : null });
+    if (r.current) b.setAttribute('aria-current', 'true');
+    return b;
+  }));
+}
+
 // The files do not tell how many tracks the album has and editions of different sizes fit them.
 // Returns false when the error is another one.
 function releaseChoice(ctx, from, title, err, pick) {
   if (api.errorCode(err) !== 'choose_release') return false;
-  const choices = api.errorReleases(err).map((r) => button(
-    [tracksText(r.total_tracks), r.total_discs > 1 ? counted(r.total_discs, 'płyta', 'płyty', 'płyt') : null, r.release_year].filter(Boolean).join(' · '),
-    () => pick(r.mb_release_id), { kind: 'outline lib-big' }));
-  ctx.showPanel(from, title, el('p', { text: tr('Które wydanie masz?') }), el('div', { class: 'lib-panel-foot' }, choices));
+  ctx.showPanel(from, title, el('p', { text: tr('Które wydanie masz?') }), releaseButtons(api.errorReleases(err), pick));
   return true;
 }
 
@@ -539,7 +548,9 @@ async function refreshDiff(ctx, from, releaseId) {
 
 async function completeness(ctx, from, releaseId) {
   const { album } = ctx;
-  const res = await mbRequest(ctx, from, tr('Sprawdź kompletność'), tr('Porównuję z wydaniem w MusicBrainz…'), `/library/${album.id}/completeness`, releaseId);
+  const at = ctx.mbButtons.indexOf(from);
+  const title = at === EDITION_ROW ? tr('Zmień wydanie') : tr('Sprawdź kompletność');
+  const res = await mbRequest(ctx, from, title, tr('Porównuję z wydaniem w MusicBrainz…'), `/library/${album.id}/completeness`, releaseId);
   // The check may change the reasons to review: the tile follows even if the panel moved on, but then
   // the page is not drawn again, because that would close whatever the user has opened since.
   const next = res.data ? await act(api.get(`/library/${album.id}`)) : null;
@@ -548,22 +559,38 @@ async function completeness(ctx, from, releaseId) {
     else ctx.update(next);
   }
   if (res.stale || !ctx.isOpen()) return;
-  if (res.error && releaseChoice(ctx, ctx.mbButtons[1], tr('Sprawdź kompletność'), res.error, (id) => completeness(ctx, ctx.mbButtons[1], id))) return;
+  const row = ctx.mbButtons[at]; // drawing the page again has replaced `from`
+  if (res.error && releaseChoice(ctx, row, title, res.error, (id) => completeness(ctx, row, id))) return;
   if (res.error) {
-    ctx.showPanel(ctx.mbButtons[1], tr('Sprawdź kompletność'), errorLine(api.errorMessage(res.error, tr('Nie udało się sprawdzić kompletności.'))));
+    ctx.showPanel(row, title, errorLine(api.errorMessage(res.error, tr('Nie udało się sprawdzić kompletności.'))));
     return;
   }
   const { present, total, missing = [], can_fetch_missing: canFetch } = res.data;
   if (!missing.length) {
-    ctx.showPanel(ctx.mbButtons[1], tr('Album jest kompletny'), el('p', { text: tr('Masz {present} z {total} utworów.', { present, total }) }));
+    ctx.showPanel(row, tr('Album jest kompletny'), el('p', { text: tr('Masz {present} z {total} utworów.', { present, total }) }));
     return;
   }
   const multi = (album.formats || []).length > 1;
   const names = missing.map((t) => (multi ? `${t.title} (${t.formats.join(', ')})` : t.title)).join(', ');
-  ctx.showPanel(ctx.mbButtons[1], tr('Masz {present} z {total} utworów', { present, total }),
+  ctx.showPanel(row, tr('Masz {present} z {total} utworów', { present, total }),
     el('p', {}, el('strong', { text: `${tr('Brakuje')}: ` }), names),
     canFetch && album.source_url ? fetchButton(ctx)
       : el('p', { class: 'muted small', text: tr('Nie wiadomo, skąd pobrano ten album: dodaj go na ekranie „Pobieranie”.') }));
+}
+
+// Every edition that fits the files; picking one saves it and shows what is missing from it.
+async function changeEdition(ctx, from) {
+  const title = tr('Zmień wydanie');
+  const res = await mbRequest(ctx, from, title, tr('Szukam wydań w MusicBrainz…'), `/library/${ctx.album.id}/releases`, null, api.get);
+  if (res.stale) return;
+  if (res.error) {
+    ctx.showPanel(from, title, errorLine(api.errorMessage(res.error, tr('Nie udało się pobrać listy wydań.'))));
+    return;
+  }
+  const { releases } = res.data;
+  const only = releases.length === 1 && releases[0].current;
+  ctx.showPanel(from, title, el('p', { text: only ? tr('MusicBrainz nie ma innego wydania, do którego pasują Twoje pliki.') : tr('Które wydanie masz?') }),
+    releaseButtons(releases, (id) => completeness(ctx, from, id)));
 }
 
 // The server builds the preview with only the missing tracks selected; the download screen

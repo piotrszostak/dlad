@@ -524,3 +524,113 @@ async def test_unknown_size_choices_differ_and_show_the_first_year(editions) -> 
     )
     found = await mb.match_unknown_size(_first_track(), _hints(1))
     assert [(c.total_tracks, c.release_year) for c in found.choices] == [(10, 2000), (12, 2005)]
+
+
+# ------------------------------------------------------------------ change edition
+
+
+def _sizes(found: mb.IncompleteMatch) -> list[tuple[str, int, int, int | None]]:
+    return [(c.ref, c.total_tracks, c.total_discs, c.release_year) for c in found.choices]
+
+
+NORTHERN_GROUP = "4c75e77d-9959-5307-a607-194725e54a1d"
+
+
+async def test_editions_of_a_known_group_need_no_search(fake) -> None:
+    f = fake("search_northern.json")
+    found = await mb.editions(_first_track(), _hints(4), group_id=NORTHERN_GROUP)
+
+    assert [c.total_tracks for c in found.choices] == [10, 11, 13]
+    assert f.kinds == ["browse"]
+
+
+async def test_editions_without_a_group_search_by_title(fake) -> None:
+    f = fake("search_northern.json")
+    reference = make_ref("Northern Lights", "Aurora Vale", [201.0])
+    found = await mb.editions(reference, _hints(4))
+
+    assert [c.total_tracks for c in found.choices] == [10, 11, 13]
+    assert f.kinds == ["search", "browse"]
+
+
+async def test_editions_ignore_the_size_in_the_tags(editions) -> None:
+    """Twelve files tagged "x of 12", "disc 1 of 1" may come from the double album."""
+    editions(
+        _edition(_rid(1), "album", "1997", 12),
+        _edition(_rid(2), "album", "2017", 12, 11),
+        _edition(_rid(3), "album", "1998", 11),
+    )
+    hints = mb.DiscHints(discs=1, discs_known=True, totals={1: 12}, at_least={1: 12})
+    found = await mb.editions(_first_track(), hints, group_id="album", current_id=_rid(1))
+
+    assert _sizes(found) == [(_rid(1), 12, 1, 1997), (_rid(2), 23, 2, 2017)]
+
+
+async def test_editions_need_every_disc_with_files(editions) -> None:
+    editions(
+        _edition(_rid(1), "album", "1997", 12),
+        _edition(_rid(2), "album", "2017", 12, 11),
+        _edition(_rid(3), "album", "2018", 12, 3),
+    )
+    # The tags claim three discs; only the discs that have files count.
+    hints = mb.DiscHints(discs=3, discs_known=True, totals={}, at_least={2: 5})
+    found = await mb.editions(_first_track(), hints, group_id="album")
+
+    assert _sizes(found) == [(_rid(2), 23, 2, 2017)]
+
+
+async def test_editions_show_the_oldest_of_a_size_or_the_stored_one(editions) -> None:
+    editions(
+        _edition(_rid(1), "album", None, 10),
+        _edition(_rid(2), "album", "2000", 10),
+        _edition(_rid(3), "album", "2003", 10),
+        _edition(_rid(4), "album", "2005", 12),
+    )
+    reference = _first_track()
+    reference.release_year = 2003  # the year in the tags does not matter here
+    found = await mb.editions(reference, _hints(1), group_id="album")
+    assert _sizes(found) == [(_rid(2), 10, 1, 2000), (_rid(4), 12, 1, 2005)]
+
+    found = await mb.editions(reference, _hints(1), group_id="album", current_id=_rid(3))
+    assert _sizes(found) == [(_rid(3), 10, 1, 2003), (_rid(4), 12, 1, 2005)]
+
+
+@pytest.mark.parametrize("group", ["album", None])
+async def test_editions_ask_for_the_stored_one_missing_from_the_answers(
+    editions, monkeypatch, group: str | None
+) -> None:
+    editions(
+        _edition(_rid(1), "album", "2000", 10),
+        _edition(_rid(2), "other", "2001", 3),
+    )
+    inner, calls = fetch.get_json, []
+
+    async def get_json(url: str, *, params: dict, **kw: Any) -> dict:
+        calls.append(url)
+        data = await inner(url, params=params, **kw)
+        if "query" in params:
+            return {"releases": data["releases"][:1]}
+        return data
+
+    monkeypatch.setattr(fetch, "get_json", get_json)
+    found = await mb.editions(_first_track(), _hints(5), group_id=group, current_id=_rid(2))
+
+    assert _sizes(found) == [(_rid(2), 3, 1, 2001), (_rid(1), 10, 1, 2000)]
+    assert len(calls) <= mb.MAX_REQUESTS_PER_ALBUM
+
+
+async def test_editions_leave_out_a_stored_one_deleted_from_musicbrainz(
+    editions, monkeypatch
+) -> None:
+    editions(_edition(_rid(1), "album", "2000", 10))
+    inner = fetch.get_json
+
+    async def get_json(url: str, **kw: Any) -> dict:
+        if url.endswith(_rid(9)):
+            raise fetch.FetchError("404", status=404)
+        return await inner(url, **kw)
+
+    monkeypatch.setattr(fetch, "get_json", get_json)
+    found = await mb.editions(_first_track(), _hints(1), group_id="album", current_id=_rid(9))
+
+    assert _sizes(found) == [(_rid(1), 10, 1, 2000)]
