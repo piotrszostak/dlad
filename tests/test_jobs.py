@@ -597,6 +597,44 @@ async def test_album_in_library_gets_new_files_in_its_folder(
     assert len(db.query("SELECT * FROM library_albums")) == 1
 
 
+async def test_folder_typed_in_another_letter_case_is_the_same_album_on_exfat(
+    manager: jobs.JobManager, fake_pool: FakePool, ignores_case: None
+) -> None:
+    await wait_job(manager, await manager.submit(make_spec(await make_preview(1))))
+    p = await make_preview(1)
+    p.folder_override = "ARTIST a/album X"
+    preview.store_preview(p)
+
+    job = await wait_job(manager, await manager.submit(make_spec(p, "mp3")))
+
+    folder = config.get_config().library / "Artist A" / "Album X"
+    assert job["tracks"][0]["final_path"] == str(folder / "01 - Song 1.mp3")
+    assert [r["folder_path"] for r in db.query("SELECT * FROM library_albums")] == [str(folder)]
+
+
+async def test_disconnected_folder_fails_before_the_download(
+    manager: jobs.JobManager, fake_pool: FakePool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    gone = tmp_path / "media" / "stick" / "Muzyka"
+    monkeypatch.setattr(
+        config, "_current", dataclasses.replace(config.get_config(), library=gone, folders=())
+    )
+    p = await make_preview(1)
+    gone.parent.parent.mkdir()
+    gone.parent.parent.chmod(0o500)  # the system removed the mount point, like /run/media/<user>
+    try:
+        job_id = await manager.submit(make_spec(p, target_root=str(gone)))
+        job = await wait_job(manager, job_id)
+    finally:
+        gone.parent.parent.chmod(0o700)
+
+    assert fake_pool.calls == []
+    assert job["error"]["code"] == "folder_denied"
+    assert job["error"]["message_pl"] == (
+        f"Folder {gone} jest odłączony albo niedostępny. Podłącz dysk i kliknij „Ponów”."
+    )
+
+
 async def test_archive_entry_without_file_downloads_again(
     manager: jobs.JobManager, fake_pool: FakePool
 ) -> None:

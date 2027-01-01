@@ -172,6 +172,26 @@ class _Failed(Exception):
         self.detail = detail
 
 
+def _reachable(root: Path) -> bool:
+    """The target folder is there, or can be created (a new library)."""
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        log.warning("Target folder %s: %s", root, exc)
+        return False
+    return True
+
+
+def _disconnected(root: str) -> _Failed:
+    return _Failed(
+        "folder_denied",
+        tr(
+            "Folder {folder} jest odłączony albo niedostępny. Podłącz dysk i kliknij „Ponów”.",
+            folder=root,
+        ),
+    )
+
+
 class _Cancelled(Exception):
     """Raised inside finalization when the user cancelled the job."""
 
@@ -1090,6 +1110,8 @@ class JobManager:
         )
         self._log(job_id, tr("Start zadania."))
         self._publish_state(job_id)
+        if not await asyncio.to_thread(_reachable, Path(spec.target_root)):
+            raise _disconnected(spec.target_root)
         try:
             tmp = await asyncio.to_thread(paths.tmp_dir_for, spec.target_root, job_id)
         except paths.PathError as exc:
@@ -1545,7 +1567,9 @@ class JobManager:
                     rel = playlists.current_path(spec.target_root, rel)
                 self._progress(job_id, track.key, "move")
                 try:
-                    dst = paths.safe_join(spec.target_root, rel)
+                    dst = await asyncio.to_thread(
+                        paths.spelled_on_disk, paths.safe_join(spec.target_root, rel)
+                    )
                     final = await asyncio.to_thread(
                         paths.atomic_move,
                         tmp_paths[track.key],
@@ -1558,11 +1582,12 @@ class JobManager:
                     continue
                 except OSError as exc:
                     code = "no_space" if getattr(exc, "errno", None) == 28 else "unknown"
-                    message = (
-                        tr("Plik już istnieje: {rel}.", rel=rel)
-                        if isinstance(exc, FileExistsError)
-                        else error_message(code)
-                    )
+                    message = error_message(code)
+                    if isinstance(exc, FileExistsError):
+                        message = tr("Plik już istnieje: {rel}.", rel=rel)
+                    elif not await asyncio.to_thread(_reachable, Path(spec.target_root)):
+                        code = "folder_denied"
+                        message = _disconnected(spec.target_root).message_pl
                     self._track_error(job_id, track, code, message)
                     self._log(
                         job_id, tr("{title}: przeniesienie: {exc}", title=track.title, exc=exc)

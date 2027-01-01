@@ -21,6 +21,7 @@ import asyncio
 import base64
 import contextlib
 import dataclasses
+import errno
 import functools
 import logging
 import os
@@ -50,6 +51,7 @@ from app.models import (
     ReleaseMeta,
     Source,
     TrackMeta,
+    error_message,
     to_dict,
 )
 
@@ -323,6 +325,11 @@ def _most_common(values: Iterable[Any]) -> Any:
     return counted.most_common(1)[0][0] if counted else None
 
 
+def _gone(path: Path) -> bool:
+    """Not on the disk, or only under another letter case (then the scan has added that file)."""
+    return not path.exists() or paths.spelled_on_disk(path) != path
+
+
 def _scan_sync(full: bool) -> dict:
     global _scan_progress
     stats = {"files": 0, "added": 0, "removed": 0, "unreadable": 0}
@@ -358,7 +365,7 @@ def _scan_sync(full: bool) -> dict:
     gone = [
         r
         for p, r in known.items()
-        if p not in seen and _root_of(Path(p)) in roots and not Path(p).exists()
+        if p not in seen and _root_of(Path(p)) in roots and _gone(Path(p))
     ]
     if gone and not _scan_stop.is_set():
         with db.tx() as conn:
@@ -887,6 +894,12 @@ async def set_cover(album_id: int, cover_id: str) -> dict:
         )
     except paths.PathError as exc:
         raise LibraryError("folder_denied", exc.message_pl) from exc
+    except OSError as exc:
+        raise LibraryError(
+            "cover_failed",
+            tr("Nie udało się zmienić okładki: {exc}", exc=_disk_error(exc)),
+            500,
+        ) from exc
     if cover_path:
         db.execute("UPDATE library_albums SET cover_path = ? WHERE id = ?", (cover_path, album_id))
     db.execute("DELETE FROM library_covers WHERE album_id = ?", (album_id,))
@@ -963,10 +976,40 @@ def _move_files(pairs: list[tuple[Path, Path]]) -> dict[str, str]:
     return {str(s): str(d) for s, d in done}
 
 
+def _store_move(row: Any, dst: Path, moved: dict[str, str]) -> None:
+    with db.tx() as conn:
+        _update_paths(conn, moved)
+        cover = dst / COVER_FILE
+        conn.execute(
+            "UPDATE library_albums SET folder_path = ?, cover_path = ? WHERE id = ?",
+            (str(dst), str(cover) if cover.is_file() else None, row["id"]),
+        )
+        conn.execute("DELETE FROM library_covers WHERE album_id = ?", (row["id"],))
+
+
+def _respell_folder(row: Any, src: Path, name: str) -> Path:
+    """Change only the letter case of the album folder on a disk that ignores it."""
+    dst = src.with_name(name)
+    moved = {str(f): str(dst / f.name) for f in _folder_files(src)}
+    paths.rename_dir(src, dst)
+    _store_move(row, dst, moved)
+    return dst
+
+
+def _disk_error(exc: OSError) -> str:
+    return error_message("no_space") if exc.errno == errno.ENOSPC else str(exc)
+
+
 def _move_sync(row: Any, target_root: Path, rel: str) -> Path:
     src = paths.ensure_allowed(row["folder_path"], allow_data_dir=False)
     dst = paths.safe_join(target_root, rel)
+    typed_name = dst.name
+    dst = paths.spelled_on_disk(dst)
     if dst == src:
+        # The disk ignores letter case and only that differs. Files and albums in subfolders
+        # would keep the old spelling in the database, so a folder with them stays as it is.
+        if typed_name != src.name and not any(e.is_dir() for e in src.iterdir()):
+            return _respell_folder(row, src, typed_name)
         raise LibraryError("same_folder", tr("Album już leży w tym folderze."))
     if dst.is_relative_to(src):
         raise LibraryError("bad_folder", tr("Nie można przenieść albumu do jego podfolderu."))
@@ -988,15 +1031,7 @@ def _move_sync(row: Any, target_root: Path, rel: str) -> Path:
             tr("W nowym folderze są już pliki: {items}.", items=", ".join(taken[:5])),
             409,
         )
-    moved = _move_files(pairs)
-    with db.tx() as conn:
-        _update_paths(conn, moved)
-        cover = dst / COVER_FILE
-        conn.execute(
-            "UPDATE library_albums SET folder_path = ?, cover_path = ? WHERE id = ?",
-            (str(dst), str(cover) if cover.is_file() else None, row["id"]),
-        )
-        conn.execute("DELETE FROM library_covers WHERE album_id = ?", (row["id"],))
+    _store_move(row, dst, _move_files(pairs))
     old_root = _root_of(src)
     if old_root is not None:
         _remove_empty_dirs(src, old_root)
@@ -1024,7 +1059,9 @@ async def move_album(album_id: int, folder: str, target_root: str | None = None)
         raise LibraryError("folder_denied", exc.message_pl) from exc
     except OSError as exc:
         raise LibraryError(
-            "move_failed", tr("Nie udało się przenieść plików: {exc}", exc=exc), 500
+            "move_failed",
+            tr("Nie udało się przenieść plików: {exc}", exc=_disk_error(exc)),
+            500,
         ) from exc
     return await get_album(album_id)
 
@@ -1258,6 +1295,7 @@ async def _plan_refresh(album_id: int) -> dict:
     ]
     planned: list[dict] = []
     unmatched: list[dict] = []
+    spelled: dict[Path, Path] = {}
     # Compare with the tags in the files: another program may have changed them since the
     # library row was stored.
     on_disk = await asyncio.to_thread(_current_track_fields, tracks)
@@ -1298,6 +1336,11 @@ async def _plan_refresh(album_id: int) -> dict:
             lt = by_id[int(meta.key.split(":", 1)[1])]
             cur = on_disk.get(lt["id"], lt)
             new_path = paths.safe_join(root, result["paths"][meta.key]["rel_path"])
+            if new_path.parent not in spelled:
+                spelled[new_path.parent] = await asyncio.to_thread(
+                    paths.spelled_on_disk, new_path.parent
+                )
+            new_path = spelled[new_path.parent] / new_path.name
             changes = [
                 {"field": f, "label": tr(_FIELD_LABELS[f]), "old": old, "new": new}
                 for f, old, new in (
@@ -1393,15 +1436,7 @@ def _apply_sync(plan: dict) -> dict:
     release: ReleaseMeta = plan["release"]
     old_folder = Path(row["folder_path"])
     errors: list[str] = []
-    # 1. tags (keep the embedded cover and ReplayGain)
-    for t in plan["tracks"]:
-        src = Path(t["old_path"])
-        try:
-            tags = tagging.basic_tags_for(t["meta"], release, LayoutMode.ALBUM)
-            tagging.write_tags(src, tags, _embedded_cover(src))
-        except Exception as exc:
-            errors.append(tr("{name}: tagi: {exc}", name=src.name, exc=exc))
-    # 2. file names; the album folder follows the renamed tracks
+    # 1. new file names, checked before anything changes; the folder follows the renamed tracks
     renames = [(Path(t["old_path"]), Path(t["new_path"])) for t in plan["tracks"]]
     renames = [(s, d) for s, d in renames if s != d]
     new_folder = (
@@ -1425,12 +1460,24 @@ def _apply_sync(plan: dict) -> dict:
             if f not in planned:
                 renames.append((f, new_folder / f.name))  # unmatched tracks and cover.jpg
     sources = {s for s, _d in renames}
-    taken = [d.name for _s, d in renames if d.exists() and d not in sources]
+    taken = [
+        d.name
+        for _s, d in renames
+        if d.exists() and d not in sources and paths.spelled_on_disk(d) not in sources
+    ]
     if taken:
         raise LibraryError(
             "collision", tr("Pliki już istnieją: {items}.", items=", ".join(taken[:5])), 409
         )
-    # Two phases, so names swapped between tracks do not collide.
+    # 2. tags (keep the embedded cover and ReplayGain)
+    for t in plan["tracks"]:
+        src = Path(t["old_path"])
+        try:
+            tags = tagging.basic_tags_for(t["meta"], release, LayoutMode.ALBUM)
+            tagging.write_tags(src, tags, _embedded_cover(src))
+        except Exception as exc:
+            errors.append(tr("{name}: tagi: {exc}", name=src.name, exc=exc))
+    # 3. renames in two phases, so names swapped between tracks do not collide
     staged = [
         (s, s.with_name(f".dlad-refresh-{i}{s.suffix}"), d) for i, (s, d) in enumerate(renames)
     ]

@@ -136,6 +136,28 @@ def safe_join(root: str | Path, rel: str) -> Path:
     return joined
 
 
+def spelled_on_disk(path: str | Path) -> Path:
+    """`path` with the parts that already exist spelled as on the disk.
+
+    exFAT, FAT and the like ignore letter case: "BACH" opens the folder "Bach", but listing it
+    gives "Bach". Paths are compared as text here, so without this one folder becomes two albums
+    and a rename from "airbag" to "Airbag" runs into its own file.
+    """
+    wanted = ensure_allowed(path)
+    current = _root_of(wanted)
+    if current is None:
+        return wanted
+    parts = wanted.relative_to(current).parts
+    for i, part in enumerate(parts):
+        if not os.path.lexists(current / part):
+            return current.joinpath(*parts[i:])
+        names = os.listdir(current)
+        if part not in names:
+            part = next((n for n in names if n.casefold() == part.casefold()), part)
+        current /= part
+    return current
+
+
 # --------------------------------------------------------------------------- files
 
 
@@ -235,14 +257,26 @@ def safe_unlink(path: str | Path) -> bool:
 
 
 def rename_dir(src: str | Path, dst: str | Path) -> None:
-    """Rename a folder within its parent; `dst` must not exist or be an empty folder."""
+    """Rename a folder within its parent; `dst` must not exist or be an empty folder.
+
+    A change of letter case alone also works where the disk ignores it (exFAT, FAT)."""
     s, d = _check_raw(src), _check_raw(dst)
     if s.is_symlink() or d.is_symlink():
         raise PathError(tr("Folder nie może być dowiązaniem."), detail=str(s))
     s, d = ensure_allowed(s), ensure_allowed(d)
     if s.parent != d.parent or any(r == s or r.is_relative_to(s) for r in allowed_roots()):
         raise PathError(tr("Nie można zmienić nazwy tego folderu."), detail=str(s))
-    os.rename(s, d)
+    if s == d or not d.exists() or not os.path.samefile(s, d):
+        os.rename(s, d)
+        return
+    # Linux does nothing when both names are the same folder, hence the step in between.
+    tmp = s.with_name(f".dlad-{uuid.uuid4().hex}")
+    os.rename(s, tmp)
+    try:
+        os.rename(tmp, d)
+    except BaseException:
+        os.rename(tmp, s)
+        raise
 
 
 def _is_job_tmp_dir(resolved: Path) -> bool:

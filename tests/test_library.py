@@ -8,8 +8,10 @@ in tests/fixtures/musicbrainz (no network). File names run through the real nami
 from __future__ import annotations
 
 import asyncio
+import errno
 import io
 import json
+import os
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -345,6 +347,97 @@ def test_move_rejects_unsafe_targets(lib: config.Config, sine_files, body, code)
     assert len(list(folder.iterdir())) == 4
 
 
+def _names(folder: Path) -> list[str]:
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*"))
+
+
+def test_move_changes_only_the_letter_case_on_exfat(
+    lib: config.Config, sine_files, ignores_case
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id = _album_id(folder)
+    client = api_client()
+
+    r = client.post(f"/api/library/{album_id}/move", json={"folder": "nora bright/two rooms"})
+
+    assert r.status_code == 200, r.text
+    new = lib.library / "nora bright" / "two rooms"
+    assert r.json()["folder_path"] == str(new)
+    assert _names(lib.library)[:2] == ["nora bright", "nora bright/two rooms"]
+    assert len(_names(new)) == 4
+    _scan()
+    assert [r["folder_path"] for r in db.query("SELECT * FROM library_albums")] == [str(new)]
+    assert all(t["exists"] for t in client.get(f"/api/library/{album_id}").json()["tracks"])
+
+
+def test_move_keeps_the_spelling_of_an_existing_artist_folder_on_exfat(
+    lib: config.Config, sine_files, ignores_case
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id = _album_id(folder)
+    client = api_client()
+
+    r = client.post(f"/api/library/{album_id}/move", json={"folder": "NORA Bright/Live"})
+    assert r.json()["folder_path"] == str(lib.library / "nora bright" / "Live")
+    r = client.post(f"/api/library/{album_id}/move", json={"folder": "NORA Bright/Live"})
+    assert r.json()["detail"]["code"] == "same_folder"
+
+
+def test_scan_drops_rows_under_another_spelling_on_exfat(
+    lib: config.Config, sine_files, ignores_case
+) -> None:
+    """Versions before 0.1.2 stored a folder typed in another letter case as a second album."""
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    twin = str(folder).replace("Two Rooms", "TWO rooms")
+    db.execute("UPDATE library_albums SET folder_path = ?", (twin,))
+    db.execute("UPDATE library_tracks SET path = replace(path, 'Two Rooms', 'TWO rooms')")
+
+    _scan()
+
+    assert [r["folder_path"] for r in db.query("SELECT * FROM library_albums")] == [str(folder)]
+    assert len(db.query("SELECT * FROM library_tracks")) == 3
+
+
+def test_move_to_a_full_disk_says_so(lib: config.Config, sine_files, monkeypatch) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+
+    def full(*_a: Any, **_kw: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(library.paths, "atomic_move", full)
+    r = api_client().post(f"/api/library/{_album_id(folder)}/move", json={"folder": "X/Y"})
+
+    assert r.status_code == 500
+    message = r.json()["detail"]["message_pl"]
+    assert message == "Nie udało się przenieść plików: Za mało miejsca na dysku."
+
+
+def test_cover_on_a_full_disk_says_so(lib: config.Config, sine_files, monkeypatch) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    before = {f.name: f.read_bytes() for f in folder.iterdir()}
+    monkeypatch.setattr(library.covers, "get_candidate", lambda _id: object())
+
+    async def image(_id: str) -> Path:
+        return folder / "cover.jpg"
+
+    def full(*_a: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(library.covers, "full_image", image)
+    monkeypatch.setattr(library.tagging, "write_cover_file", full)
+    r = api_client().post(f"/api/library/{_album_id(folder)}/cover", json={"cover_id": "c1"})
+
+    assert r.status_code == 500
+    message = r.json()["detail"]["message_pl"]
+    assert message == "Nie udało się zmienić okładki: Za mało miejsca na dysku."
+    assert {f.name: f.read_bytes() for f in folder.iterdir()} == before
+
+
 def test_move_to_other_allowed_root_and_collision(lib: config.Config, sine_files) -> None:
     folder = _two_rooms(lib.library, sine_files)
     extra = lib.folders[0]
@@ -441,6 +534,34 @@ def test_refresh_apply_rewrites_tags_and_names(lib: config.Config, sine_files) -
     assert db.query_one("SELECT path FROM archive")["path"] == str(new / "1-02 - Hall.opus")
     again = api_client().post(f"/api/library/{album_id}/refresh").json()
     assert not again["has_changes"]
+
+
+def test_refresh_apply_changes_the_letter_case_on_exfat(
+    lib: config.Config, sine_files, ignores_case
+) -> None:
+    folder, album_id = _with_release(lib.library, sine_files)
+    client = api_client()
+    assert client.post(f"/api/library/{album_id}/refresh/apply").status_code == 200
+    old, new = folder / "1-01 - ROOM one.opus", folder / "1-01 - Room One.opus"
+    os.rename(new, folder / "x")
+    os.rename(folder / "x", old)
+    db.execute("UPDATE library_tracks SET path = ? WHERE path = ?", (str(old), str(new)))
+
+    r = client.post(f"/api/library/{album_id}/refresh/apply")
+
+    assert r.status_code == 200, r.text
+    assert new.name in _names(folder) and old.name not in _names(folder)
+
+
+def test_refresh_that_cannot_rename_leaves_the_tags(lib: config.Config, sine_files) -> None:
+    folder, album_id = _with_release(lib.library, sine_files)
+    (folder / "1-02 - Hall.opus").write_bytes(b"not mine")
+    before = (folder / "02 - Hall.opus").read_bytes()
+
+    r = api_client().post(f"/api/library/{album_id}/refresh/apply")
+
+    assert r.json()["detail"]["code"] == "collision"
+    assert (folder / "02 - Hall.opus").read_bytes() == before
 
 
 def test_refresh_diff_sees_tags_changed_by_another_program(lib: config.Config, sine_files):

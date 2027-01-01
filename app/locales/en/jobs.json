@@ -91,5 +91,6 @@
  "Nie udało się wczytać yt-dlp {candidate} z {root} ({kind}: {exc}); używam wersji bazowej.": "Could not load yt-dlp {candidate} from {root} ({kind}: {exc}); using the base version.",
  "Najpierw wybierz folder na muzykę.": "First choose a music folder.",
  "Folder {old} nie jest już używany, pobieram do {new}.": "The folder {old} is no longer used, downloading to {new}.",
- "{title}: plik leży poza Biblioteką ({path}), pobieram ponownie.": "{title}: the file is outside the Library ({path}), downloading again."
+ "{title}: plik leży poza Biblioteką ({path}), pobieram ponownie.": "{title}: the file is outside the Library ({path}), downloading again.",
+ "Folder {folder} jest odłączony albo niedostępny. Podłącz dysk i kliknij „Ponów”.": "The folder {folder} is disconnected or unavailable. Connect the drive and click “Retry”."
 }

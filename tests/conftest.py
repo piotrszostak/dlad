@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import builtins
+import io
+import os
 import shutil
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -37,6 +41,43 @@ def app_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[config.
     db.set_db_path(None)
     yield config.get_config()
     config.reset_config_cache()
+
+
+@pytest.fixture
+def ignores_case(app_env: config.Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The library folder behaves like exFAT: a name in another letter case is the same file,
+    it is created as typed and keeps its first spelling."""
+    root = str(app_env.library.resolve())
+    listdir = os.listdir
+
+    def real(path: Any) -> Any:
+        if not isinstance(path, (str, os.PathLike)) or not os.fspath(path).startswith(root + "/"):
+            return path
+        current = root
+        for name in os.fspath(path)[len(root) + 1 :].split("/"):
+            twins = (
+                [n for n in listdir(current) if n.casefold() == name.casefold()]
+                if os.path.isdir(current)
+                else []
+            )
+            current = f"{current}/{twins[0] if twins else name}"
+        return current
+
+    def one(func: Any) -> Any:
+        return lambda path, *a, **kw: func(real(path), *a, **kw)
+
+    def two(func: Any) -> Any:
+        # Linux does nothing when both names are the same file, so the spelling stays.
+        return lambda src, dst, **kw: func(real(src), real(dst), **kw)
+
+    for name in ("stat", "lstat", "mkdir", "rmdir", "unlink", "remove", "open", "scandir", "utime"):
+        monkeypatch.setattr(os, name, one(getattr(os, name)))
+    monkeypatch.setattr(os, "listdir", lambda path=".": listdir(real(path)))
+    for name in ("rename", "replace"):
+        monkeypatch.setattr(os, name, two(getattr(os, name)))
+    opened = one(open)
+    for module in (builtins, io):
+        monkeypatch.setattr(module, "open", opened)
 
 
 @pytest.fixture(autouse=True)

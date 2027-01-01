@@ -5,6 +5,10 @@
 - **Check completeness** and **Refresh metadata** work for an album whose files do not tell how many tracks it has, or that lacks a whole disc. When editions of different sizes fit, dlad asks which one you have and remembers the answer.
 - Official audio is no longer taken for a video now and then. About one YouTube Music answer in 100 to 200 describes some tracks as videos of an "… - Topic" channel; the preview then showed up to 10 needless questions.
 - An album link no longer fails now and then with "YouTube Music did not respond correctly." About one answer in 75 to 200 comes back empty; dlad now asks once more by itself.
+- On a disk that ignores letter case (exFAT, FAT32: most USB sticks) a change of letter case alone works in **Refresh metadata** and **Change folder**. Before, both ended with "files already exist", and **Refresh metadata** had already changed the tags by then.
+- A folder typed in another letter case on such a disk no longer shows up in the **Library** as a second album. Albums doubled this way disappear after **Scan folders**.
+- When the disk with the music folder is disconnected, a download stops at once and says so, instead of "Unknown error" after everything has been downloaded.
+- Changing a cover or moving an album on a full disk says that there is not enough space.
 
 ## 0.1.1 (2026-12-31)
 

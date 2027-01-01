@@ -62,5 +62,6 @@
  "W {root} jest już „{new}”, więc folder „{old}” zostaje bez zmian. Nowe playlisty trafią do „{new}”.": "{root} already has “{new}”, so the folder “{old}” stays as it is. New playlists will go to “{new}”.",
  "Nie udało się zmienić nazwy folderu {path}: {exc}. Playlisty dalej będą do niego trafiać.": "Could not rename the folder {path}: {exc}. Playlists will still be saved there.",
  "Pasuje kilka wydań o różnej liczbie utworów. Wybierz swoje.": "Several editions with different numbers of tracks fit. Pick yours.",
- "MusicBrainz nie ma wydania, do którego pasują numery tych utworów.": "MusicBrainz has no release that fits the numbers of these tracks."
+ "MusicBrainz nie ma wydania, do którego pasują numery tych utworów.": "MusicBrainz has no release that fits the numbers of these tracks.",
+ "Nie udało się zmienić okładki: {exc}": "Could not change the cover: {exc}"
 }
