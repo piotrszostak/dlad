@@ -123,6 +123,9 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - Obrazy z domeny publicznej do prób: API Met Museum (v1) zwraca 410, Art Institute of Chicago 403, a Wikimedia Commons szybko 429 (2026-12-27). Działa API The Cleveland Museum of Art (`openaccess-api.clevelandart.org/api/artworks/?q=…&cc0=1&has_image=1`, 2027-01-01): z niego są grafiki zamiast okładek na zrzutach w README (`docs/img/ZRODLA.md`). Album CC0 do pobrania: `MPREb_7EHRRsL6kQG` (The Open Goldberg Variations).
 - YouTube Music czasem (ok. 1 na 100 pytań) daje odpowiedź ubogą (utwory jako `UGC` z kanału „… - Topic”) albo pustą (`Unable to find 'contents'`), a następna jest dobra: błąd „raz tak, raz nie” łap setkami pytań przez ok. 45 s (3–4 wątki, `ytmusicapi`), nie kilkoma (bywa, że przez 90 s nie ma żadnej: powtórz), i nagraj złą odpowiedź do `tests/fixtures/ytmusic/`.
 - Powiadomienie systemowe i „Otwórz folder” sprawdzisz bez użytkownika: `chromium` z tymczasowym `--user-data-dir` i `--remote-debugging-port`, sterowanie przez CDP (`websockets` z `.venv`; `Browser.grantPermissions`, druga karta na wierzchu), wynik z `dbus-monitor` (`member=Notify`, `org.freedesktop.FileManager1`).
+- exFAT i FAT32 nie rozróżniają wielkości liter, a ścieżki w bazie to tekst: przed zapisem i porównaniem ścieżki bierz `paths.spelled_on_disk`. Test takiego dysku: fixture `ignores_case` z `tests/conftest.py`.
+- Pendrive w próbach obsłużysz bez `sudo`: `udisksctl mount`/`unmount -b /dev/sdX1`, formatowanie przez D-Bus (`org.freedesktop.UDisks2.Block.Format`). Najpierw sprawdź model dysku i co na nim leży.
+- Pełny dysk w próbie: `fallocate` na FAT32 zapisuje gigabajty zer i zawiesza próbę. Rezerwuj miejsce trybem KEEP_SIZE i trzymaj plik otwarty, bo po zamknięciu miejsce wraca.
 
 # Jak ze mną pracować
 

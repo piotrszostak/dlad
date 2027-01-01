@@ -27,7 +27,8 @@ Zmiany: `CHANGELOG.md` → 0.1.1; decyzje: `docs/decyzje.md` (2026-12-31).
 | Krótkie README, szczegóły w `docs/`, nowe zrzuty | zrobiony 2027-01-01 |
 | Test na Windowsie przez WSL2, potem wpis w README | odwołany 2027-01-01 decyzją użytkownika: dlad nie wychodzi na Windows |
 | Próby z pendrivem exFAT: „Przeglądaj”, pobranie, nazwy, „Zmień folder”, odłączenie, pełny dysk, odłączenie w trakcie pobierania | zrobione 2027-01-01; wyszły błędy z wielkością liter, odłączonym folderem i pełnym dyskiem, poprawione |
-| To samo na FAT32 i NTFS (pendrive sformatowany za zgodą użytkownika; dawny stan przywraca on sam) | do zrobienia (ja) |
+| To samo na FAT32 (pendrive sformatowany za zgodą użytkownika; dawny stan przywraca on sam) | zrobione 2027-01-01, bez nowych błędów |
+| To samo na NTFS | do zrobienia (ja) |
 | Podman i Docker z biblioteką na pendrivie: pobranie, odłączenie i podłączenie, prawa do plików | do zrobienia (ja) |
 | „Zmień wydanie” na stronie albumu: lista wydań, po wyborze od razu braki | zrobiony 2027-01-01, sprawdzony w podglądzie na prawdziwym MusicBrainz (OK Computer: 6 wydań) |
 | Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`), wysłane na serwer |
