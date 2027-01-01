@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import re
 from collections.abc import Iterator
@@ -22,6 +23,7 @@ OK_COMPUTER = "MPREb_yXhSI4FCUo6"
 OK_COMPUTER_OLAK = "OLAK5uy_nc6afxSnmK8OFML8dF9q_0D1MBMXsGnL4"
 REVIVAL = "MPREb_4pL8gzRtw1p"
 COMPILATION = "MPREb_vpcKDWEsVjw"
+SHADE = "MPREb_NLW2nn1u20j"
 
 
 def _fixture_name(method: str, arg: str) -> str:
@@ -115,6 +117,61 @@ def test_album_music_video_tracks_are_not_official_audio() -> None:
     rel = ytmusic.parse_album(data)
     assert rel.tracks[0].origin is AudioOrigin.VIDEO
     assert rel.tracks[2].origin is AudioOrigin.OFFICIAL
+
+
+def _shade(kind: str) -> dict[str, Any]:
+    return json.loads((FIXTURES / _fixture_name(kind, SHADE)).read_text("utf-8"))
+
+
+def test_topic_channel_tracks_are_official_audio() -> None:
+    # Recorded 2027-01-01: now and then YouTube Music describes 10 tracks of an album as user
+    # videos of the "<artist> - Topic" channel, which only holds official audio.
+    rel = ytmusic.parse_album(_shade("get_album_reduced"))
+    assert [t.track_number for t in rel.tracks] == list(range(1, 13))
+    assert {t.artist for t in rel.tracks} == {"Josh Woodward"}
+    videos = [(t.track_number, t.title) for t in rel.tracks if t.origin is AudioOrigin.VIDEO]
+    assert videos == [(7, "The Rival Within")]  # a real music video stays a video
+
+
+def _album_answers(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch, *answers: dict[str, Any] | Exception
+) -> list[str]:
+    """Make get_album give `answers` in turn (then fail the test); returns the asked ids."""
+    asked: list[str] = []
+
+    def get_album(browse_id: str) -> dict[str, Any]:
+        asked.append(browse_id)
+        answer = answers[len(asked) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(fake, "get_album", get_album)
+    return asked
+
+
+def test_reduced_album_answer_is_asked_again(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    full = _shade("get_album")
+    asked = _album_answers(fake, monkeypatch, _shade("get_album_reduced"), full)
+    link = classify(f"https://music.youtube.com/browse/{SHADE}")
+    assert run(ytmusic.album(link)) == ytmusic.parse_album(full)
+    # The full answer is the cached one.
+    assert run(ytmusic.album(link)) == ytmusic.parse_album(full)
+    assert asked == [SHADE, SHADE]
+
+
+@pytest.mark.parametrize("second", ["reduced", "error"])
+def test_reduced_album_answer_is_used_when_the_second_is_no_better(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch, second: str
+) -> None:
+    reduced = _shade("get_album_reduced")
+    again = reduced if second == "reduced" else ConnectionError("offline")
+    asked = _album_answers(fake, monkeypatch, reduced, again)
+    rel = run(ytmusic.album(classify(f"https://music.youtube.com/browse/{SHADE}")))
+    assert rel == ytmusic.parse_album(reduced)
+    assert asked == [SHADE, SHADE]
 
 
 def test_album_from_olak_playlist_link(fake: FakeYTMusic) -> None:
@@ -327,6 +384,25 @@ def test_pasted_official_audio_is_kept_without_album_data(
     monkeypatch.setattr(fake, "get_album", broken)
     found = run(ytmusic.pasted_official("JrIoKNaM-8w"))
     assert found is not None and found[0].video_id == "JrIoKNaM-8w" and found[1] is None
+
+
+def test_pasted_official_audio_survives_a_reduced_answer(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Shape seen on real data 2027-01-01: a user video of the "- Topic" channel, no album.
+    full = fake.get_watch_playlist("JrIoKNaM-8w")
+    reduced = copy.deepcopy(full)
+    raw = next(t for t in reduced["tracks"] if t["videoId"] == "JrIoKNaM-8w")
+    raw.update(
+        videoType="MUSIC_VIDEO_TYPE_UGC",
+        artists=[{"name": "Eminem - Topic", "id": None}],
+        album=None,
+    )
+    answers = [reduced, full]
+    monkeypatch.setattr(fake, "get_watch_playlist", lambda videoId, limit: answers.pop(0))
+    found = run(ytmusic.pasted_official("JrIoKNaM-8w"))
+    assert found is not None and found[1] is not None and found[1].album == "Revival"
+    assert answers == []
 
 
 def test_pasted_music_video_is_not_official_audio(fake: FakeYTMusic) -> None:

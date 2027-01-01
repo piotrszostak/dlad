@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Official audio is no longer taken for a video now and then. About one YouTube Music answer in 100 to 200 describes some tracks as videos of an "… - Topic" channel; the preview then showed up to 10 needless questions.
+
 ## 0.1.1 (2026-12-31)
 
 - `dlad install` no longer asks for an e-mail address for MusicBrainz; it is now an optional field in **Settings** → **Downloads**. An address given earlier keeps working.

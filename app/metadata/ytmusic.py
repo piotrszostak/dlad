@@ -42,6 +42,11 @@ TITLE_CLOSE_RATIO = 0.85
 VARIOUS_ARTISTS = "Various Artists"
 # get_album track videoType of the album audio ("Art Track"); OMV/UGC are videos.
 ALBUM_AUDIO_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_ATV"
+# About one answer in 200 (checked 2027-01-01) is reduced: up to 10 tracks come as user videos
+# of the channel "<artist> - Topic", without the album in watch data and sometimes with another
+# title. YouTube makes these channels itself and keeps only album audio there.
+USER_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_UGC"
+TOPIC_CHANNEL_SUFFIX = " - Topic"
 _VARIOUS_NAMES = frozenset({"various artists", "various", "va", "rozni wykonawcy"})
 
 # Thumbnail size suffix of lh3.googleusercontent.com / yt3.ggpht.com, e.g.
@@ -123,15 +128,34 @@ def _call_sync(method: str, kind: fetch.CacheKind, *args: Any, **kwargs: Any) ->
     cached = fetch.cache_get_json(key)
     if cached is not None:
         return cached
+    ask = getattr(_get_client(), method)
     try:
-        value = getattr(_get_client(), method)(*args, **kwargs)
+        value = ask(*args, **kwargs)
     except Exception as exc:  # ytmusicapi raises requests, parsing and its own errors
         log.warning("ytmusicapi %s failed: %s", method, exc)
         raise YTMusicError(
             tr("YouTube Music nie odpowiedział poprawnie."), detail=str(exc)
         ) from exc
+    if _is_reduced(value):
+        log.info("ytmusicapi %s gave a reduced answer, asking again", method)
+        try:
+            value = ask(*args, **kwargs)
+        except Exception as exc:  # the first answer is still usable
+            log.warning("ytmusicapi %s failed when asked again: %s", method, exc)
     fetch.cache_put_json(key, kind, f"ytmusicapi:{method}", value)
     return value
+
+
+def _is_topic_video(raw: dict[str, Any]) -> bool:
+    """Official audio described as a user video of a "<artist> - Topic" channel."""
+    return raw.get("videoType") == USER_VIDEO_TYPE and any(
+        str(a.get("name")).endswith(TOPIC_CHANNEL_SUFFIX) for a in raw.get("artists") or []
+    )
+
+
+def _is_reduced(value: Any) -> bool:
+    tracks = value.get("tracks") if isinstance(value, dict) else None
+    return any(_is_topic_video(t) for t in tracks or [])
 
 
 async def _call(method: str, kind: fetch.CacheKind, *args: Any, **kwargs: Any) -> Any:
@@ -189,7 +213,11 @@ def max_thumbnail_url(url: str) -> str:
 
 
 def _names(artists: Any) -> list[str]:
-    return [a["name"] for a in artists or [] if isinstance(a, dict) and a.get("name")]
+    return [
+        a["name"].removesuffix(TOPIC_CHANNEL_SUFFIX)
+        for a in artists or []
+        if isinstance(a, dict) and a.get("name")
+    ]
 
 
 def _year(value: Any) -> int | None:
@@ -214,10 +242,10 @@ def _album_track_origin(raw: dict[str, Any]) -> AudioOrigin:
     """OFFICIAL for album audio (ATV); a music video (OMV) or user video (UGC) is VIDEO.
 
     Albums sometimes list the official music video instead of the audio track. A track
-    without `videoType` is taken as official audio.
+    without `videoType` or from a "- Topic" channel is taken as official audio.
     """
     video_type = raw.get("videoType")
-    if not video_type or video_type == ALBUM_AUDIO_VIDEO_TYPE:
+    if not video_type or video_type == ALBUM_AUDIO_VIDEO_TYPE or _is_topic_video(raw):
         return AudioOrigin.OFFICIAL
     return AudioOrigin.VIDEO
 
