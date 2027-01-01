@@ -2,7 +2,7 @@
 
 Local web app for Linux that turns YouTube Music links into tidy albums – tags, cover art, consistent file names.
 
-![Downloads screen in the light theme: a preview of "Whenever You Need Somebody" by Rick Astley with one Download button, a choice of opus, m4a or mp3 and the track list; on the right another album is downloading, track 3 of 31](docs/img/download-preview.png)
+![Downloads screen in the light theme: a preview of "Whenever You Need Somebody" by Rick Astley with one Download button, a choice of opus, m4a or mp3 and the track list; on the right another album is downloading, track 18 of 31, its cover regaining colour from the bottom up](docs/img/download-preview.png)
 
 What you get on disk:
 
