@@ -627,13 +627,17 @@ async def _other_editions(
     ]
 
 
+def is_mbid(text: str) -> bool:
+    return _MBID_RE.fullmatch(text) is not None
+
+
 async def fetch_release(mbid: str) -> ReleaseMeta:
     """One release with recordings (for refresh / completeness / chosen candidate)."""
     return release_from_json(await _lookup(mbid, RequestBudget(limit=1)))
 
 
 async def _lookup(mbid: str, budget: RequestBudget) -> dict:
-    if not _MBID_RE.match(mbid):
+    if not is_mbid(mbid):
         raise ValueError(f"not a MusicBrainz id: {mbid!r}")
     return await budget.get(f"{API_ROOT}/release/{mbid}", {"inc": LOOKUP_INC}, kind="metadata")
 

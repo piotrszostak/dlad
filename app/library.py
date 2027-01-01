@@ -223,8 +223,9 @@ async def scan(*, full: bool = False) -> dict:
     """Read tags of files already in the allowed folders into the library (mutagen).
 
     Incremental by default: only files not yet in `library_tracks` are read; `full` re-reads
-    every file. Files that disappeared are removed, empty albums too. `.dlad-tmp` and
-    hidden folders are skipped. Returns the stats row (as in scan_status()).
+    every file. Files that disappeared are removed, empty albums too, except those of a
+    disconnected disk. `.dlad-tmp` and hidden folders are skipped. Returns the stats row
+    (as in scan_status()).
     """
     global _scan_progress
     if not scan_running():  # start_scan() cleared it, and a stop may have come since
@@ -297,7 +298,8 @@ def _walk_root(root: Path) -> dict[Path, list[Path]]:
         if folder == root:
             continue  # loose files in the root are not an album
         files = sorted(folder / f for f in filenames if not f.startswith("."))
-        audio = [f for f in files if _is_audio(f) and not f.is_symlink() and f.is_file()]
+        # os.path, not Path: before Python 3.14 Path.is_file() raises on a failing disk.
+        audio = [f for f in files if _is_audio(f) and not os.path.islink(f) and os.path.isfile(f)]
         if audio:
             found[folder] = audio
         if _scan_stop.is_set():
@@ -326,20 +328,47 @@ def _most_common(values: Iterable[Any]) -> Any:
     return counted.most_common(1)[0][0] if counted else None
 
 
+def _connected(root: Path) -> bool:
+    """False also for an empty folder: that is what an unplugged or unmounted disk leaves.
+
+    The app itself may have made its temporary folder there since."""
+    try:
+        with os.scandir(root) as entries:
+            return any(e.name != paths.TMP_DIR_NAME for e in entries)
+    except OSError:
+        return False
+
+
 def _gone(path: Path) -> bool:
-    """Not on the disk, or only under another letter case (then the scan has added that file)."""
-    return not path.exists() or paths.spelled_on_disk(path) != path
+    """Not on the disk, or only under another letter case (then the scan has added that file).
+
+    A file that cannot be checked is not gone: its row holds what the files do not (the source
+    link, the chosen edition)."""
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    try:
+        return paths.spelled_on_disk(path) != path
+    except (OSError, paths.PathError):  # PathError: a link to a folder outside the library
+        return False
 
 
 def _scan_sync(full: bool) -> dict:
     global _scan_progress
     stats = {"files": 0, "added": 0, "removed": 0, "unreadable": 0}
-    roots = [r for r in paths.allowed_roots() if r.is_dir()]
+    roots = paths.allowed_roots()
+    offline = {r for r in roots if not _connected(r)}
     known = {r["path"]: r for r in db.query("SELECT id, path, album_id FROM library_tracks")}
     seen: set[str] = set()
     touched: set[int] = set()
     folders = [
-        (root, folder, files) for root in roots for folder, files in _walk_root(root).items()
+        (root, folder, files)
+        for root in roots
+        if root not in offline
+        for folder, files in _walk_root(root).items()
     ]
     total = sum(len(files) for _root, _folder, files in folders)
     for root, folder, files in folders:
@@ -368,6 +397,14 @@ def _scan_sync(full: bool) -> dict:
         for p, r in known.items()
         if p not in seen and _root_of(Path(p)) in roots and _gone(Path(p))
     ]
+    # Checked again after the files: the disk may have been unplugged during the scan.
+    offline |= {r for r in roots if not _connected(r)}
+    for root in offline:
+        # Any folder holding the file counts, as one music folder may lie inside another.
+        kept = [r for r in gone if not Path(r["path"]).is_relative_to(root)]
+        if len(kept) < len(gone):
+            log.warning("Scan: %s is empty or unavailable, its albums stay in the library", root)
+        gone = kept
     if gone and not _scan_stop.is_set():
         with db.tx() as conn:
             for r in gone:
@@ -414,7 +451,7 @@ def _scan_store_folder(
                     fields["release_year"],
                     fields["mb_release_id"],
                     fields["mb_release_group_id"],
-                    str(cover) if cover.is_file() else None,
+                    str(cover) if os.path.isfile(cover) else None,
                     newest,
                 ),
             )
@@ -478,7 +515,7 @@ def _refresh_albums(album_ids: Iterable[int]) -> None:
                 "UPDATE library_albums SET formats = ?, cover_path = ? WHERE id = ?",
                 (
                     db.dumps(_sorted_formats(formats)),
-                    str(cover) if cover.is_file() else None,
+                    str(cover) if os.path.isfile(cover) else None,
                     album_id,
                 ),
             )
@@ -949,7 +986,8 @@ def _remove_empty_dirs(folder: Path, stop: Path) -> None:
     while current != stop and current.is_relative_to(stop):
         try:
             paths.ensure_allowed(current)
-            current.rmdir()  # only when empty
+            with contextlib.suppress(FileNotFoundError):  # mkdir stopped halfway on a full disk
+                current.rmdir()  # only when empty
         except (OSError, paths.PathError):
             return
         current = current.parent
@@ -963,9 +1001,17 @@ def _update_paths(conn: Any, moved: dict[str, str]) -> None:
         conn.execute("UPDATE job_tracks SET final_path = ? WHERE final_path = ?", (new, old))
 
 
+def _nearest_existing(folder: Path) -> Path:
+    while not os.path.lexists(folder):
+        folder = folder.parent
+    return folder
+
+
 def _move_files(pairs: list[tuple[Path, Path]]) -> dict[str, str]:
-    """Move all or nothing (moves already done are reverted on error)."""
+    """Move all or nothing: on error moves already done are reverted and the folders made for
+    them are removed."""
     done: list[tuple[Path, Path]] = []
+    existing = {dst.parent: _nearest_existing(dst.parent) for _src, dst in pairs}
     try:
         for src, dst in pairs:
             paths.atomic_move(src, dst)
@@ -974,6 +1020,8 @@ def _move_files(pairs: list[tuple[Path, Path]]) -> dict[str, str]:
         for src, dst in reversed(done):
             with contextlib.suppress(Exception):
                 paths.atomic_move(dst, src)
+        for folder, stop in existing.items():
+            _remove_empty_dirs(folder, stop)
         raise
     return {str(s): str(d) for s, d in done}
 
@@ -1180,6 +1228,12 @@ def _store_release(album_id: int, release: ReleaseMeta) -> None:
     )
 
 
+def _stored_mbid(row: Any, column: str) -> str | None:
+    """The stored MusicBrainz id; None for anything else, as file tags may hold any text there."""
+    value = row[column]
+    return value if value and musicbrainz.is_mbid(value) else None
+
+
 async def list_releases(album_id: int) -> dict:
     """Editions the user may switch the album to (nothing changes).
 
@@ -1192,11 +1246,10 @@ async def list_releases(album_id: int) -> dict:
         raise LibraryError("no_files", tr("Album nie ma utworów."), 409)
     _require_album(row)
     reference, hints = await asyncio.to_thread(_reference_release, row, tracks)
-    current = row["mb_release_id"]
+    current = _stored_mbid(row, "mb_release_id")
+    group = _stored_mbid(row, "mb_release_group_id")
     try:
-        found = await musicbrainz.editions(
-            reference, hints, group_id=row["mb_release_group_id"], current_id=current
-        )
+        found = await musicbrainz.editions(reference, hints, group_id=group, current_id=current)
     except fetch.FetchError as exc:
         raise LibraryError("network", tr("MusicBrainz nie odpowiada: {exc}", exc=exc), 502) from exc
     if not found.choices:
@@ -1225,8 +1278,8 @@ async def _release_for(row: Any, tracks: list[Any]) -> ReleaseMeta:
     """MusicBrainz release of the album (by stored id, else a confident match)."""
     _require_album(row)
     try:
-        if row["mb_release_id"]:
-            return await musicbrainz.fetch_release(row["mb_release_id"])
+        if stored := _stored_mbid(row, "mb_release_id"):
+            return await musicbrainz.fetch_release(stored)
         release, reasons = await _find_release(row, tracks)
     except fetch.FetchError as exc:
         raise LibraryError("network", tr("MusicBrainz nie odpowiada: {exc}", exc=exc), 502) from exc

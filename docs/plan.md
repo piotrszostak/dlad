@@ -28,8 +28,8 @@ Zmiany: `CHANGELOG.md` → 0.1.1; decyzje: `docs/decyzje.md` (2026-12-31).
 | Test na Windowsie przez WSL2, potem wpis w README | odwołany 2027-01-01 decyzją użytkownika: dlad nie wychodzi na Windows |
 | Próby z pendrivem exFAT: „Przeglądaj”, pobranie, nazwy, „Zmień folder”, odłączenie, pełny dysk, odłączenie w trakcie pobierania | zrobione 2027-01-01; wyszły błędy z wielkością liter, odłączonym folderem i pełnym dyskiem, poprawione |
 | To samo na FAT32 (pendrive sformatowany za zgodą użytkownika; dawny stan przywraca on sam) | zrobione 2027-01-01, bez nowych błędów |
-| To samo na NTFS | do zrobienia (ja) |
-| Podman i Docker z biblioteką na pendrivie: pobranie, odłączenie i podłączenie, prawa do plików | do zrobienia (ja) |
+| To samo na NTFS | zrobione 2027-01-01; wyszedł pusty folder po nieudanym przeniesieniu na pełny dysk, poprawiony |
+| Podman i Docker z biblioteką na pendrivie: pobranie, odłączenie i podłączenie, prawa do plików | zrobione 2027-01-01 (Podman na prawdziwym pendrivie, Docker na obrazie NTFS w jednorazowym kontenerze); wyszło znikanie albumów po skanie bez dysku i pusty folder roota z Dockera, poprawione |
 | „Zmień wydanie” na stronie albumu: lista wydań, po wyborze od razu braki | zrobiony 2027-01-01, sprawdzony w podglądzie na prawdziwym MusicBrainz (OK Computer: 6 wydań) |
 | Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`), wysłane na serwer |
 | „Sprawdź kompletność” bez liczby utworów w tagach i bez całej płyty, z listą wydań | zrobiony 2027-01-01, sprawdzony na prawdziwym MusicBrainz |

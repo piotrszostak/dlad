@@ -631,6 +631,7 @@ render_override() {
 			printf '      - type: bind\n'
 			printf '        source: %s\n' "$(yaml_quote "$folder")"
 			printf '        target: %s\n' "$(yaml_quote "$folder")"
+			printf '        bind:\n          create_host_path: false\n'
 		done
 	fi
 	# == T24: the token server restarts like the app ==

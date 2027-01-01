@@ -148,6 +148,193 @@ def test_scan_is_incremental_and_drops_missing_files(lib: config.Config, sine_fi
     assert db.query("SELECT * FROM library_albums") == []
 
 
+def _unplug(root: Path) -> None:
+    """What Docker and an unmounted disk leave: an empty folder in place of the library."""
+    root.rename(root.with_name("unplugged"))
+    root.mkdir()
+
+
+def _plug_in(root: Path) -> None:
+    if root.exists():
+        root.rmdir()
+    root.with_name("unplugged").rename(root)
+
+
+def _rows() -> tuple[list[dict], list[dict]]:
+    albums = db.query("SELECT * FROM library_albums ORDER BY id")
+    tracks = db.query("SELECT * FROM library_tracks ORDER BY id")
+    return [dict(r) for r in albums], [dict(r) for r in tracks]
+
+
+@pytest.mark.parametrize("mount_point", ["empty", "missing", "file", "temporary folder"])
+def test_scan_keeps_the_albums_of_an_unplugged_disk(
+    lib: config.Config, sine_files, caplog, mount_point: str
+) -> None:
+    _two_rooms(lib.library, sine_files)
+    _scan()
+    db.execute("UPDATE library_albums SET mb_release_id = ?", (RELEASE_ID,))
+    before = _rows()
+
+    _unplug(lib.library)
+    if mount_point == "temporary folder":  # a download tried while the disk was away
+        (lib.library / ".dlad-tmp" / "job1").mkdir(parents=True)
+    elif mount_point != "empty":
+        lib.library.rmdir()
+    if mount_point == "file":
+        lib.library.write_text("")
+    with caplog.at_level("INFO", logger="app.library"):
+        stats = _scan()
+
+    assert (stats["state"], stats["removed"]) == ("done", 0)
+    assert _rows() == before
+    assert str(lib.library) in caplog.text
+
+    if mount_point == "file":
+        lib.library.unlink()
+    if mount_point == "temporary folder":
+        shutil.rmtree(lib.library / ".dlad-tmp")
+    _plug_in(lib.library)
+    stats = _scan()
+    assert (stats["added"], stats["removed"]) == (0, 0)
+    assert _rows() == before
+
+
+def test_scan_says_nothing_about_an_empty_folder_without_albums(lib: config.Config, caplog) -> None:
+    with caplog.at_level("INFO", logger="app.library"):
+        _scan()
+    assert caplog.text == ""
+
+
+def test_scan_drops_albums_when_the_folder_holds_anything_else(
+    lib: config.Config, sine_files
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    shutil.rmtree(folder.parent)
+    (lib.library / ".hidden").write_text("")
+    (lib.library / ".dlad-tmp").mkdir()
+
+    assert _scan()["removed"] == 3
+    assert _rows() == ([], [])
+
+
+def test_scan_keeps_the_albums_of_a_disk_unplugged_meanwhile(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    _two_rooms(lib.library, sine_files)
+    _scan()
+    before = _rows()
+    walk = library._walk_root
+
+    def unplugged(root: Path) -> dict[Path, list[Path]]:
+        if root == lib.library:
+            _unplug(root)
+        return walk(root)
+
+    monkeypatch.setattr(library, "_walk_root", unplugged)
+    assert _scan()["removed"] == 0
+    assert _rows() == before
+
+
+@pytest.mark.parametrize("library_is", ["outer", "inner"])
+def test_scan_with_a_music_folder_inside_another(
+    lib: config.Config, sine_files, library_is: str
+) -> None:
+    outer = lib.library
+    inner = outer / "usb"
+    roots = (outer, inner) if library_is == "outer" else (inner, outer)
+    lib.config_file.write_text(
+        f'mode = "native"\nlibrary = "{roots[0]}"\nfolders = ["{roots[1]}"]\n', encoding="utf-8"
+    )
+    config.reset_config_cache()
+    for folder in (outer / "A" / "Kept", outer / "A" / "Deleted", inner / "B" / "On the stick"):
+        _put(sine_files["opus"], folder / "01.opus", title="t", album=folder.name)
+    _scan()
+
+    def albums() -> set[str]:
+        return {Path(r["folder_path"]).name for r in db.query("SELECT * FROM library_albums")}
+
+    assert albums() == {"Kept", "Deleted", "On the stick"}
+
+    shutil.rmtree(inner / "B")
+    shutil.rmtree(outer / "A" / "Deleted")
+    _scan()
+    assert albums() == {"Kept", "On the stick"}
+
+    # Nothing but the mount point of the inner folder is left: the outer one is not empty.
+    shutil.rmtree(outer / "A")
+    _scan()
+    assert albums() == {"On the stick"}
+
+
+@pytest.mark.parametrize("code", [errno.EIO, errno.ENOTCONN, errno.ESTALE, errno.EACCES])
+@pytest.mark.parametrize("broken", ["library", "album", "file"])
+def test_scan_keeps_what_the_disk_fails_to_read(
+    lib: config.Config, sine_files, monkeypatch, broken: str, code: int
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    other = _put(sine_files["opus"], lib.folders[0] / "A" / "B" / "01.opus", title="t")
+    _scan()
+    before = _rows()
+    other.unlink()
+    bad = {"library": lib.library, "album": folder, "file": folder / "02 - Hall.opus"}[broken]
+
+    def failing(func: Any) -> Any:
+        def call(path: Any = ".", *args: Any, **kwargs: Any) -> Any:
+            if isinstance(path, (str, os.PathLike)) and Path(path).is_relative_to(bad):
+                raise OSError(code, os.strerror(code), str(path))
+            return func(path, *args, **kwargs)
+
+        return call
+
+    with monkeypatch.context() as m:
+        for name in ("stat", "lstat", "scandir", "listdir"):
+            m.setattr(os, name, failing(getattr(os, name)))
+        stats = _scan()
+
+    assert (stats["state"], stats["removed"]) == ("done", 1)  # the scan still does its work
+    assert _rows() == (before[0][:1], before[1][:3])
+
+
+def test_scan_keeps_an_album_moved_out_and_linked(lib: config.Config, sine_files, tmp_path) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _put(sine_files["opus"], folder.parent / "Gone" / "01.opus", title="t", album="Gone")
+    _scan()
+    shutil.rmtree(folder.parent / "Gone")
+    shutil.move(folder, tmp_path / "other disk")
+    folder.symlink_to(tmp_path / "other disk")
+
+    stats = _scan()
+
+    assert (stats["state"], stats["removed"]) == ("done", 1)
+    assert [r["folder_path"] for r in _rows()[0]] == [str(folder)]
+    assert len(_rows()[1]) == 3
+
+
+def test_scan_keeps_an_album_in_a_folder_that_cannot_be_listed(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    before = _rows()
+
+    def denied(func: Any) -> Any:
+        def call(path: Any = ".") -> Any:
+            if Path(path) == folder:
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return func(path)
+
+        return call
+
+    with monkeypatch.context() as m:
+        for name in ("scandir", "listdir"):
+            m.setattr(os, name, denied(getattr(os, name)))
+        stats = _scan()
+
+    assert (stats["state"], stats["removed"]) == ("done", 0)
+    assert _rows() == before
+
+
 def test_scan_layouts_for_singles_and_playlists(lib: config.Config, sine_files) -> None:
     _put(sine_files["opus"], lib.library / "Artist" / "Single" / "Song.opus", title="Song")
     _put(sine_files["opus"], lib.library / "Playlisty" / "Mix" / "01 - A - B.opus", title="B")
@@ -416,6 +603,59 @@ def test_move_to_a_full_disk_says_so(lib: config.Config, sine_files, monkeypatch
     assert message == "Nie udało się przenieść plików: Za mało miejsca na dysku."
 
 
+@pytest.mark.parametrize(
+    ("fails", "existing", "left"),
+    [
+        *(
+            (fails, *folders)
+            for fails in ("first file", "second file", "folder")
+            for folders in ((None, []), ("X", ["X"]), ("X/Z", ["X", "X/Z"]))
+        ),
+        ("first file", "X/Y", ["X", "X/Y"]),
+        ("second file", "X/Y", ["X", "X/Y"]),
+    ],
+)
+def test_failed_move_removes_only_the_folders_it_made(
+    lib: config.Config, sine_files, monkeypatch, existing: str | None, left: list[str], fails: str
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    before = _rows()
+    target = lib.folders[0]
+    if existing:
+        (target / existing).mkdir(parents=True)
+    rename, mkdir = os.rename, os.mkdir
+    calls: list[Any] = []
+
+    def full(src: Any, dst: Any, **kw: Any) -> None:
+        if Path(dst).is_relative_to(target):
+            calls.append(dst)
+            if len(calls) == (1 if fails == "first file" else 2):
+                raise OSError(errno.ENOSPC, "No space left on device")
+        rename(src, dst, **kw)
+
+    def no_room(path: Any, *args: Any, **kw: Any) -> None:
+        if Path(path) == target / "X" / "Y" and Path(path).parent.exists():
+            raise OSError(errno.ENOSPC, "No space left on device")
+        mkdir(path, *args, **kw)
+
+    if fails == "folder":
+        monkeypatch.setattr(os, "mkdir", no_room)
+    else:
+        monkeypatch.setattr(os, "rename", full)
+    r = api_client().post(
+        f"/api/library/{_album_id(folder)}/move",
+        json={"folder": "X/Y", "target_root": str(target)},
+    )
+
+    assert r.status_code == 500
+    message = r.json()["detail"]["message_pl"]
+    assert message == "Nie udało się przenieść plików: Za mało miejsca na dysku."
+    assert _names(target) == left
+    assert len(_names(folder)) == 4
+    assert _rows() == before
+
+
 def test_cover_on_a_full_disk_says_so(lib: config.Config, sine_files, monkeypatch) -> None:
     folder = _two_rooms(lib.library, sine_files)
     _scan()
@@ -562,6 +802,49 @@ def test_refresh_that_cannot_rename_leaves_the_tags(lib: config.Config, sine_fil
 
     assert r.json()["detail"]["code"] == "collision"
     assert (folder / "02 - Hall.opus").read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("existing", "left"), [(None, []), ("New", ["New"]), ("New/Hall", ["New", "New/Hall"])]
+)
+@pytest.mark.parametrize("fails_at", [1, 3])
+def test_failed_refresh_removes_only_the_folders_it_made(
+    lib: config.Config,
+    sine_files,
+    monkeypatch,
+    existing: str | None,
+    left: list[str],
+    fails_at: int,
+) -> None:
+    folder, album_id = _with_release(lib.library, sine_files)
+    before = _rows()
+
+    async def template() -> str:  # a folder for each track, so the album folder changes
+        return "New/%(title)s/%(track_number)02d"
+
+    monkeypatch.setattr(library, "_template", template)
+    if existing:
+        (lib.library / existing).mkdir(parents=True)
+    rename = os.rename
+    calls: list[Any] = []
+
+    def full(src: Any, dst: Any, **kw: Any) -> None:
+        if Path(dst).is_relative_to(lib.library / "New"):
+            calls.append(dst)
+            if len(calls) == fails_at:
+                raise OSError(errno.ENOSPC, "No space left on device")
+        rename(src, dst, **kw)
+
+    monkeypatch.setattr(os, "rename", full)
+    r = api_client().post(f"/api/library/{album_id}/refresh/apply")
+
+    assert r.status_code == 500
+    message = r.json()["detail"]["message_pl"]
+    assert message == ("Nie udało się zmienić nazw plików: [Errno 28] No space left on device")
+    assert len(calls) >= fails_at
+    shutil.rmtree(folder.parent)
+    assert _names(lib.library) == left
+    assert _rows() == before
 
 
 def test_refresh_diff_sees_tags_changed_by_another_program(lib: config.Config, sine_files):
@@ -837,6 +1120,35 @@ def test_releases_lists_every_size_and_marks_the_stored_one(
         "current": False,
     }
     assert _stored_release(album_id) == stored
+
+
+@pytest.mark.parametrize("group", ["not an id", NORTHERN_GROUP, None])
+def test_an_invalid_stored_id_counts_as_none(
+    lib: config.Config, sine_files, monkeypatch, group: str | None
+) -> None:
+    """File tags may hold anything in the place of the MusicBrainz id."""
+    album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=201.0)
+    _tags_say(monkeypatch, mb_release_id="not an id", mb_release_group_id=group)
+    asyncio.run(library.scan(full=True))
+    db.execute("UPDATE library_tracks SET duration_s = 201")
+    bad = ("not an id", group)
+    assert _stored_release(album_id) == bad
+    client = api_client()
+
+    r = client.get(f"/api/library/{album_id}/releases")
+    assert r.status_code == 200, r.text
+    assert [(c["total_tracks"], c["current"]) for c in r.json()["releases"]] == [
+        (10, False),
+        (11, False),
+        (13, False),
+    ]
+    assert _stored_release(album_id) == bad
+
+    for action in ("completeness", "refresh"):
+        db.execute("UPDATE library_albums SET mb_release_id = ?, mb_release_group_id = ?", bad)
+        r = client.post(f"/api/library/{album_id}/{action}")
+        assert r.status_code == 200, r.text
+        assert _stored_release(album_id) == (STANDARD, NORTHERN_GROUP)
 
 
 def test_releases_keeps_the_stored_one_that_does_not_fit(

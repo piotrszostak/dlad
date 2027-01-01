@@ -50,6 +50,8 @@ The app writes music only to the library and to the folders on the list. To save
 1. Run `dlad folder add /path/to/folder`.
 2. Choose it under **Folder** in the album preview (**Downloads**).
 
+**Container mode and a USB stick:** run `dlad down` before you remove the stick, and `dlad up` after you plug it in again. A running container keeps the disk open and can still write to it after the system says it is safe to remove. In native mode you can unplug it at any time when nothing is downloading.
+
 `dlad folder list` shows the list and `dlad folder remove <path>` takes a folder off it; the files stay on the disk.
 
 ## Another port

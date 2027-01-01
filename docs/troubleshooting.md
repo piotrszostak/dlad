@@ -27,6 +27,8 @@ After a 429 or a bot check the queue pauses for 10 minutes on purpose (**Resume 
 | "Podman with root privileges is not supported" | Run `dlad` as your normal user, without `sudo`. |
 | `dlad install container` says the `compose` command is missing | Install `docker-compose` or `podman-compose` (Ubuntu: `docker-compose-v2`). |
 | The container starts without a folder you added (a USB stick) | `dlad` skips folders that are not present and warns. Plug the stick in and run `dlad up`, or remove the folder with `dlad folder remove <path>`. |
+| The container does not start after logging in, and the music folder or an added folder is on a USB stick | The disk was not plugged in when the container started. Plug it in and run `dlad up`. |
+| Container mode: a USB stick plugged in while dlad is running is empty or missing in the app | A running container does not see a disk plugged in later. Run `dlad down`, then `dlad up`. |
 | The container does not start after logging in | `dlad autostart on` was not set, or you stopped it with `dlad down`. Docker: the `docker.service` must be enabled (the script prints the command). Podman: `podman-restart.service` is enabled by `dlad autostart on`. |
 | The preview waits long for MusicBrainz | MusicBrainz limits requests and is sometimes slow; the app shows "MusicBrainz is responding slowly" and keeps the rest usable. The download button is active from the start. |
 | Old file names with `...` or a missing title | Use **Refresh metadata** on the album's page in the library; it proposes renaming the files. |

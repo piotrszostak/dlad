@@ -11,6 +11,11 @@
 - A folder typed in another letter case on such a disk no longer shows up in the **Library** as a second album. Albums doubled this way disappear after **Scan folders**.
 - When the disk with the music folder is disconnected, a download stops at once and says so, instead of "Unknown error" after everything has been downloaded.
 - Changing a cover or moving an album on a full disk says that there is not enough space.
+- Albums no longer disappear from the **Library** when a scan runs while the disk with the music folder is not connected and an empty folder is left in its place.
+- Container mode with Docker: starting without the USB stick no longer leaves an empty folder owned by root where the stick should be. The container waits until you plug the stick in and run `dlad up`.
+- An album folder that links to another disk no longer stops **Scan folders**.
+- **Change edition**, **Check completeness** and **Refresh metadata** work for files whose tags carry a broken MusicBrainz release ID.
+- Moving an album to a full disk no longer leaves an empty folder there.
 
 ## 0.1.1 (2026-12-31)
 

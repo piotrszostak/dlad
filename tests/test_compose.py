@@ -168,6 +168,9 @@ def test_compose_mounts_same_paths_only_allowed_folders(service: dict) -> None:
     ]
     config = next(v for v in volumes if v["source"] == "${DLAD_CONFIG_DIR}")
     assert config["read_only"] is True
+    # An unplugged music disk must not become an empty folder owned by root.
+    library = next(v for v in volumes if v["source"] == "${DLAD_LIBRARY}")
+    assert library["bind"] == {"create_host_path": False}
 
 
 def test_compose_has_no_engine_specific_options() -> None:
@@ -368,7 +371,14 @@ def test_folder_add_generates_override_and_recreates_running_container(docker: E
     assert result.returncode == 0, result.stderr
     volumes = _override(docker)["services"]["dlad"]["volumes"]
     escaped = str(usb).replace("$", "$$")  # compose turns $$ back into $
-    assert volumes == [{"type": "bind", "source": escaped, "target": escaped}]
+    assert volumes == [
+        {
+            "type": "bind",
+            "source": escaped,
+            "target": escaped,
+            "bind": {"create_host_path": False},
+        }
+    ]
     assert _compose_calls(docker)[-1].endswith(" up -d --force-recreate")
 
 

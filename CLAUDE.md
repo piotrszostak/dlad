@@ -126,6 +126,8 @@ Opcje yt-dlp, parametry API (MusicBrainz, Deezer, iTunes, Cover Art Archive, PyP
 - exFAT i FAT32 nie rozróżniają wielkości liter, a ścieżki w bazie to tekst: przed zapisem i porównaniem ścieżki bierz `paths.spelled_on_disk`. Test takiego dysku: fixture `ignores_case` z `tests/conftest.py`.
 - Pendrive w próbach obsłużysz bez `sudo`: `udisksctl mount`/`unmount -b /dev/sdX1`, formatowanie przez D-Bus (`org.freedesktop.UDisks2.Block.Format`). Najpierw sprawdź model dysku i co na nim leży.
 - Pełny dysk w próbie: `fallocate` na FAT32 zapisuje gigabajty zer i zawiesza próbę. Rezerwuj miejsce trybem KEEP_SIZE i trzymaj plik otwarty, bo po zamknięciu miejsce wraca.
+- NTFS na pendrivie bez `sudo` (system nie ma `mkfs.ntfs`): `mkntfs -F -Q` z pakietu `ntfsprogs` w jednorazowym kontenerze `archlinux` na rzadkim pliku wielkości partycji, przepisanie przez UDisks2 `Block.OpenForRestore`, potem `Block.Rescan`, bo system pamięta stary typ dysku.
+- Odmontowany dysk zostaje podłączony w działającym kontenerze i kontener dalej na nim zapisuje. Próba Dockera bez roota na komputerze: `archlinux` z systemd i `--privileged`, pendrive udaje obraz NTFS montowany przez `ntfs-3g` z `allow_other`.
 
 # Jak ze mną pracować
 

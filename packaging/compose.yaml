@@ -51,6 +51,9 @@ services:
       DENO_DIR: "${DLAD_DATA_DIR}/deno"
     # Every folder is mounted under the same path as on the host. The config
     # folder (config.toml: library and folder list) is mounted read-only.
+    # create_host_path: without it Docker, started at boot with the music disk
+    # unplugged, makes an empty root-owned folder in its place, and the disk then
+    # gets another mount point (seen live 2027-01-01). Podman never makes one.
     volumes:
       - type: bind
         source: "${DLAD_DATA_DIR}"
@@ -62,6 +65,8 @@ services:
       - type: bind
         source: "${DLAD_LIBRARY}"
         target: "${DLAD_LIBRARY}"
+        bind:
+          create_host_path: false
 
   # == T24: PO token server, only with `dlad pot on` (profile pot) ==
   # Official image with Deno, pinned by digest (the same as SERVER_IMAGE in app/pot.py).
