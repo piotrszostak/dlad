@@ -24,6 +24,7 @@ Zmiany: `CHANGELOG.md` → 0.1.1; decyzje: `docs/decyzje.md` (2026-12-31).
 | Jedna głośność albumu także we wcześniejszych plikach | zrobiony 2026-12-31, sprawdzony na sieci w opus i mp3 |
 | Próba na sieci: „Odśwież metadane” na albumie z brakami | zrobiona 2026-12-31: poprawia tytuł, rok i nazwę pliku |
 | Próba na sieci: rozdział filmu zapisany jako singiel | zrobiona 2026-12-31: jeden plik w `Single`, dobra długość, bez `cover.jpg` |
+| Krótkie README, szczegóły w `docs/`, nowe zrzuty | zrobiony 2027-01-01 |
 | Test na Windowsie przez WSL2 (`docs/test-windows.md`), potem wpis w README | czeka na osobę z Windowsem |
 | „Przeglądaj” z prawdziwym pendrivem | czeka na pendrive |
 | Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`), wysłane na serwer |
