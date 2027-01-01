@@ -13,6 +13,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -164,6 +165,10 @@ def _rows() -> tuple[list[dict], list[dict]]:
     albums = db.query("SELECT * FROM library_albums ORDER BY id")
     tracks = db.query("SELECT * FROM library_tracks ORDER BY id")
     return [dict(r) for r in albums], [dict(r) for r in tracks]
+
+
+def _contents(folder: Path) -> dict[str, bytes]:
+    return {f.name: f.read_bytes() for f in sorted(folder.iterdir())}
 
 
 @pytest.mark.parametrize("mount_point", ["empty", "missing", "file", "temporary folder"])
@@ -818,6 +823,7 @@ def test_failed_refresh_removes_only_the_folders_it_made(
 ) -> None:
     folder, album_id = _with_release(lib.library, sine_files)
     before = _rows()
+    files = _contents(folder)
 
     async def template() -> str:  # a folder for each track, so the album folder changes
         return "New/%(title)s/%(track_number)02d"
@@ -842,9 +848,125 @@ def test_failed_refresh_removes_only_the_folders_it_made(
     message = r.json()["detail"]["message_pl"]
     assert message == ("Nie udało się zmienić nazw plików: [Errno 28] No space left on device")
     assert len(calls) >= fails_at
+    assert _contents(folder) == files
     shutil.rmtree(folder.parent)
     assert _names(lib.library) == left
     assert _rows() == before
+
+
+@pytest.mark.parametrize("phase", ["staging", "final"])
+def test_refresh_that_fails_while_renaming_changes_nothing(
+    lib: config.Config, sine_files, monkeypatch, phase: str
+) -> None:
+    folder, album_id = _with_release(lib.library, sine_files)
+    files, rows = _contents(folder), _rows()
+    rename = os.rename
+    calls: list[str] = []
+
+    def full(src: Any, dst: Any, **kw: Any) -> None:
+        if Path(dst).name.startswith(".dlad-refresh") == (phase == "staging"):
+            calls.append(Path(dst).name)
+            if len(calls) == 2:
+                raise OSError(errno.ENOSPC, "No space left on device")
+        rename(src, dst, **kw)
+
+    monkeypatch.setattr(os, "rename", full)
+    r = api_client().post(f"/api/library/{album_id}/refresh/apply")
+
+    assert r.json()["detail"]["code"] == "move_failed"
+    assert len(calls) >= 2
+    assert _contents(folder) == files
+    assert _rows() == rows
+
+
+def test_refresh_that_cannot_store_the_new_names_restores_the_old(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    folder, album_id = _with_release(lib.library, sine_files)
+    files, rows = _contents(folder), _rows()
+
+    async def template() -> str:
+        return "New/%(track_number)02d"
+
+    def full(*_a: Any) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(library, "_template", template)
+    monkeypatch.setattr(library, "_update_paths", full)
+    with pytest.raises(sqlite3.OperationalError):
+        asyncio.run(library.refresh_apply(album_id))
+
+    assert _contents(folder) == files
+    assert _names(lib.library) == ["nora bright", "nora bright/Two Rooms"] + [
+        f"nora bright/Two Rooms/{name}" for name in files
+    ]
+    assert _rows() == rows
+
+
+def test_refresh_swaps_the_names_of_two_tracks(lib: config.Config, sine_files) -> None:
+    folder = lib.library / "nora bright" / "Two Rooms"
+    room, hall = folder / "1-01 - Room One.opus", folder / "1-02 - Hall.opus"
+    covers_of = {"Room One": _jpeg("blue"), "Hall": _jpeg("red")}
+    # Each file carries the name of the other one.
+    _put(sine_files["opus"], room, title="Hall", track=2, cover=covers_of["Hall"])
+    _put(sine_files["opus"], hall, title="Room One", track=1, cover=covers_of["Room One"])
+    for path, gain in ((room, "222"), (hall, "111")):
+        audio = mutagen.File(path)
+        audio["R128_TRACK_GAIN"] = gain
+        audio.save()
+    _scan()
+    album_id = _album_id(folder)
+    db.execute("UPDATE library_albums SET mb_release_id = ? WHERE id = ?", (RELEASE_ID, album_id))
+    for video_id, path in (("vid-hall", room), ("vid-room", hall)):
+        db.execute(
+            "INSERT INTO archive (video_id, chapter_index, format, path, album_id, downloaded_at) "
+            "VALUES (?, -1, 'opus', ?, ?, 0)",
+            (video_id, str(path), album_id),
+        )
+    ids = {t["title"]: t["id"] for t in _rows()[1]}
+
+    out = asyncio.run(library.refresh_apply(album_id))
+
+    assert out["errors"] == [] and out["renamed"] == 2
+    assert _names(folder) == [room.name, hall.name]
+    for path, title, track, gain in ((room, "Room One", 1, "111"), (hall, "Hall", 2, "222")):
+        tags = tagging.read_tags(path)
+        assert (tags["title"], tags["track_number"]) == (title, track)
+        assert tags["album_artist"] == "Nora Bright"
+        assert library._embedded_cover(path) == covers_of[title]
+        assert mutagen.File(path)["R128_TRACK_GAIN"] == [gain]
+    assert {t["id"]: t["path"] for t in _rows()[1]} == {
+        ids["Room One"]: str(room),
+        ids["Hall"]: str(hall),
+    }
+    assert {r["video_id"]: r["path"] for r in db.query("SELECT video_id, path FROM archive")} == {
+        "vid-room": str(room),
+        "vid-hall": str(hall),
+    }
+
+
+def test_refresh_reports_a_file_whose_tags_cannot_be_written(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    folder, album_id = _with_release(lib.library, sine_files)
+    write = tagging.write_tags
+
+    def broken(path: Any, tags: BasicTags, cover: bytes | None) -> None:
+        if tags.title == "Hall":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        write(path, tags, cover)
+
+    monkeypatch.setattr(library.tagging, "write_tags", broken)
+    out = asyncio.run(library.refresh_apply(album_id))
+
+    assert out["errors"] == ["1-02 - Hall.opus: tagi: [Errno 28] No space left on device"]
+    names = ["1-01 - Room One.mp3", "1-01 - Room One.opus", "1-02 - Hall.opus"]
+    assert _names(folder) == [*names, "cover.jpg"]
+    assert tagging.read_tags(folder / names[1])["album_artist"] == "Nora Bright"
+    assert tagging.read_tags(folder / names[2])["album_artist"] == "nora bright"
+    albums, tracks = _rows()
+    assert albums[0]["album_artist"] == "Nora Bright"
+    assert sorted(t["path"] for t in tracks) == [str(folder / name) for name in names]
 
 
 def test_refresh_diff_sees_tags_changed_by_another_program(lib: config.Config, sine_files):

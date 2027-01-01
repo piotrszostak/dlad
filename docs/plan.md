@@ -34,7 +34,8 @@ Zmiany: `CHANGELOG.md` → 0.1.1 i 0.1.2; decyzje: `docs/decyzje.md` (2026-12-31
 | Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`), wysłane na serwer |
 | „Sprawdź kompletność” bez liczby utworów w tagach i bez całej płyty, z listą wydań | zrobiony 2027-01-01, sprawdzony na prawdziwym MusicBrainz |
 | Wydanie 0.1.2 | zrobiony 2027-01-01 (tag `v0.1.2`), wysłane na serwer |
-| „Odśwież metadane”: gdy zmiana nazw plików się nie uda, tagi też zostają stare | czeka na użytkownika: decyzja, czy poprawiać (dziś nazwy wracają, a nowe tagi zostają) |
+| „Odśwież metadane”: gdy zmiana nazw plików się nie uda, tagi też zostają stare | zrobiony 2027-01-01 (zgoda użytkownika); przy okazji poprawiona zamiana nazw dwóch utworów |
+| Próby z wyjęciem pendrive'a ręką w trakcie zapisu, potem format exFAT | w toku od 2027-01-01 |
 
 ## T27 odbiór końcowy (zamknięty 2026-12-29)
 

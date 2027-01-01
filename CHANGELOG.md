@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Refresh metadata** changes nothing when the files cannot be renamed, for example on a full disk. Before, the names went back to the old ones, but the new tags stayed in the files.
+- **Refresh metadata** works when two tracks have to swap their names.
+
 ## 0.1.2 (2027-01-01)
 
 - **Check completeness** and **Refresh metadata** work for an album whose files do not tell how many tracks it has, or that lacks a whole disc. When editions of different sizes fit, dlad asks which one you have and remembers the answer.

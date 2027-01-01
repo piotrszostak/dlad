@@ -995,7 +995,10 @@ def _remove_empty_dirs(folder: Path, stop: Path) -> None:
 
 def _update_paths(conn: Any, moved: dict[str, str]) -> None:
     """Point library_tracks, archive and job_tracks at the new file paths."""
-    for old, new in moved.items():
+    # Two steps, as `path` is unique and two files may have swapped their names.
+    steps = [(old, f"moving:{old}") for old in moved]
+    steps += [(f"moving:{old}", new) for old, new in moved.items()]
+    for old, new in steps:
         conn.execute("UPDATE library_tracks SET path = ? WHERE path = ?", (new, old))
         conn.execute("UPDATE archive SET path = ? WHERE path = ?", (new, old))
         conn.execute("UPDATE job_tracks SET final_path = ? WHERE final_path = ?", (new, old))
@@ -1007,15 +1010,19 @@ def _nearest_existing(folder: Path) -> Path:
     return folder
 
 
-def _move_files(pairs: list[tuple[Path, Path]]) -> dict[str, str]:
+def _move_files(
+    pairs: list[tuple[Path, Path]], store: Callable[[], None] | None = None
+) -> dict[str, str]:
     """Move all or nothing: on error moves already done are reverted and the folders made for
-    them are removed."""
+    them are removed. `store` saves the new paths; when it fails, the files go back too."""
     done: list[tuple[Path, Path]] = []
     existing = {dst.parent: _nearest_existing(dst.parent) for _src, dst in pairs}
     try:
         for src, dst in pairs:
             paths.atomic_move(src, dst)
             done.append((src, dst))
+        if store is not None:
+            store()
     except BaseException:
         for src, dst in reversed(done):
             with contextlib.suppress(Exception):
@@ -1550,62 +1557,67 @@ def _apply_sync(plan: dict) -> dict:
         raise LibraryError(
             "collision", tr("Pliki już istnieją: {items}.", items=", ".join(taken[:5])), 409
         )
-    # 2. tags (keep the embedded cover and ReplayGain)
-    for t in plan["tracks"]:
-        src = Path(t["old_path"])
-        try:
-            tags = tagging.basic_tags_for(t["meta"], release, LayoutMode.ALBUM)
-            tagging.write_tags(src, tags, _embedded_cover(src))
-        except Exception as exc:
-            errors.append(tr("{name}: tagi: {exc}", name=src.name, exc=exc))
-    # 3. renames in two phases, so names swapped between tracks do not collide
+    # 2. renames in two phases, so names swapped between tracks do not collide; the library
+    # rows change together with the names, or neither does
     staged = [
         (s, s.with_name(f".dlad-refresh-{i}{s.suffix}"), d) for i, (s, d) in enumerate(renames)
     ]
+    moved = {str(s): str(d) for s, _tmp, d in staged}
+
+    def store() -> None:
+        with db.tx() as conn:
+            _update_paths(conn, moved)
+            for t in plan["tracks"]:
+                meta: TrackMeta = t["meta"]
+                conn.execute(
+                    "UPDATE library_tracks SET title = ?, artist = ?, track = ?, disc = ?, "
+                    "mb_recording_id = ? WHERE id = ?",
+                    (
+                        meta.title,
+                        meta.artist,
+                        meta.track_number,
+                        meta.disc_number,
+                        meta.mb_recording_id,
+                        t["id"],
+                    ),
+                )
+            cover = new_folder / COVER_FILE
+            conn.execute(
+                "UPDATE library_albums SET folder_path = ?, album_artist = ?, album = ?, "
+                "release_year = ?, mb_release_id = ?, mb_release_group_id = ?, cover_path = ? "
+                "WHERE id = ?",
+                (
+                    str(new_folder),
+                    release.album_artist,
+                    release.album,
+                    release.release_year,
+                    release.mb_release_id,
+                    release.mb_release_group_id,
+                    str(cover) if cover.is_file() else None,
+                    row["id"],
+                ),
+            )
+            conn.execute("DELETE FROM library_covers WHERE album_id = ?", (row["id"],))
+
     _move_files([(s, tmp) for s, tmp, _d in staged])
     try:
-        _move_files([(tmp, d) for _s, tmp, d in staged])
+        _move_files([(tmp, d) for _s, tmp, d in staged], store)
     except BaseException:
         _move_files([(tmp, s) for s, tmp, _d in staged])
         raise
-    moved = {str(s): str(d) for s, _tmp, d in staged}
-    with db.tx() as conn:
-        _update_paths(conn, moved)
-        for t in plan["tracks"]:
-            meta: TrackMeta = t["meta"]
-            conn.execute(
-                "UPDATE library_tracks SET title = ?, artist = ?, track = ?, disc = ?, "
-                "mb_recording_id = ? WHERE id = ?",
-                (
-                    meta.title,
-                    meta.artist,
-                    meta.track_number,
-                    meta.disc_number,
-                    meta.mb_recording_id,
-                    t["id"],
-                ),
-            )
-        cover = new_folder / COVER_FILE
-        conn.execute(
-            "UPDATE library_albums SET folder_path = ?, album_artist = ?, album = ?, "
-            "release_year = ?, mb_release_id = ?, mb_release_group_id = ?, cover_path = ? "
-            "WHERE id = ?",
-            (
-                str(new_folder),
-                release.album_artist,
-                release.album,
-                release.release_year,
-                release.mb_release_id,
-                release.mb_release_group_id,
-                str(cover) if cover.is_file() else None,
-                row["id"],
-            ),
-        )
-        conn.execute("DELETE FROM library_covers WHERE album_id = ?", (row["id"],))
     if new_folder != old_folder:
         root = _root_of(old_folder)
         if root is not None:
             _remove_empty_dirs(old_folder, root)
+    # 3. tags last, in the files under their new names: a failed rename leaves the files as they
+    # were, and a failed tag leaves no row with an old path
+    for t in plan["tracks"]:
+        path = Path(t["new_path"])
+        try:
+            tags = tagging.basic_tags_for(t["meta"], release, LayoutMode.ALBUM)
+            tagging.write_tags(path, tags, _embedded_cover(path))  # ReplayGain stays too
+        except Exception as exc:
+            errors.append(tr("{name}: tagi: {exc}", name=path.name, exc=exc))
     return {"errors": errors, "renamed": len(moved)}
 
 
