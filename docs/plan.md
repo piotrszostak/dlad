@@ -11,11 +11,11 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 - M5 tokeny PO, dokumentacja, przegląd bezpieczeństwa (T24–T26) — zrobiony
 - Naprawa luk z `SECURITY_REVIEW.md` (S-01…S-17) — zrobiony; sprawdzenie na prawdziwym systemie przeszło do T27
 - T27 odbiór końcowy (tabela na początku `TESTY_RECZNE.md`) — zamknięty 2026-12-29, wydanie 0.1.0 (`CHANGELOG.md`)
-- Po 0.1.0: poprawki z używania, wydanie 0.1.1 (2026-12-31) — teraz
+- Po 0.1.0: poprawki z używania, wydania 0.1.1 (2026-12-31) i 0.1.2 (2027-01-01) — teraz
 
 ## Teraz: po 0.1.0
 
-Zmiany: `CHANGELOG.md` → 0.1.1; decyzje: `docs/decyzje.md` (2026-12-31).
+Zmiany: `CHANGELOG.md` → 0.1.1 i 0.1.2; decyzje: `docs/decyzje.md` (2026-12-31, 2027-01-01).
 
 | Krok | Stan |
 |---|---|
@@ -33,7 +33,7 @@ Zmiany: `CHANGELOG.md` → 0.1.1; decyzje: `docs/decyzje.md` (2026-12-31).
 | „Zmień wydanie” na stronie albumu: lista wydań, po wyborze od razu braki | zrobiony 2027-01-01, sprawdzony w podglądzie na prawdziwym MusicBrainz (OK Computer: 6 wydań) |
 | Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`), wysłane na serwer |
 | „Sprawdź kompletność” bez liczby utworów w tagach i bez całej płyty, z listą wydań | zrobiony 2027-01-01, sprawdzony na prawdziwym MusicBrainz |
-| Wydanie 0.1.2 | po czterech krokach wyżej, gdy nie ma błędów do poprawy (decyzja użytkownika 2027-01-01) |
+| Wydanie 0.1.2 | zrobiony 2027-01-01 (tag `v0.1.2`), do wysłania przez użytkownika |
 
 ## T27 odbiór końcowy (zamknięty 2026-12-29)
 

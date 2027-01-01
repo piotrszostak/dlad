@@ -23,7 +23,7 @@ Rick Astley/
 
 The screen adapts to a narrow window, but dlad opens only on the computer it runs on. Public-domain artworks stand in for album covers in the screenshots ([sources, in Polish](docs/img/ZRODLA.md)).
 
-**Status:** personal project, version 0.1.1 ([changelog](CHANGELOG.md)), developed and tested on Arch Linux. Container mode was also checked on Ubuntu 26.04 with Docker.
+**Status:** personal project, version 0.1.2 ([changelog](CHANGELOG.md)), developed and tested on Arch Linux. Container mode was also checked on Ubuntu 26.04 with Docker.
 
 ## What it does
 

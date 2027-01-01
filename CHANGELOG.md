@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2027-01-01)
 
 - **Check completeness** and **Refresh metadata** work for an album whose files do not tell how many tracks it has, or that lacks a whole disc. When editions of different sizes fit, dlad asks which one you have and remembers the answer.
 - **Change edition** on the album page lists the MusicBrainz editions that fit your files and shows what is missing from the one you pick. Before, an edition once remembered could not be changed.
@@ -16,6 +16,7 @@
 - An album folder that links to another disk no longer stops **Scan folders**.
 - **Change edition**, **Check completeness** and **Refresh metadata** work for files whose tags carry a broken MusicBrainz release ID.
 - Moving an album to a full disk no longer leaves an empty folder there.
+- Checked with a real USB stick in exFAT, FAT32 and NTFS: download, **Browse**, moving albums, unplugging and a full disk; also with the library on a stick in container mode.
 
 ## 0.1.1 (2026-12-31)
 
@@ -47,6 +48,6 @@ First release.
 ### Not checked yet
 
 - Rootless Docker.
-- **Browse** in the folder window with a real USB stick.
+- **Browse** in the folder window with a real USB stick (checked in 0.1.2).
 - Autostart after a real logout (it was checked by restarting the user session manager).
 - Safari, screen readers, and distributions other than Arch Linux.
