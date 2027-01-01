@@ -8,9 +8,11 @@ import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
+from ytmusicapi.mixins.browsing import BrowsingMixin
 
 from app import config
 from app.links import classify
@@ -172,6 +174,49 @@ def test_reduced_album_answer_is_used_when_the_second_is_no_better(
     rel = run(ytmusic.album(classify(f"https://music.youtube.com/browse/{SHADE}")))
     assert rel == ytmusic.parse_album(reduced)
     assert asked == [SHADE, SHADE]
+
+
+def _empty_answer_error() -> Exception:
+    """What ytmusicapi raises for an empty answer recorded 2027-01-01 (no "contents" in it)."""
+    path = FIXTURES / f"browse_empty__{OK_COMPUTER}.json"
+    empty = json.loads(path.read_text("utf-8"))
+    client = SimpleNamespace(_send_request=lambda endpoint, body: empty)
+    with pytest.raises(LookupError, match="contents") as err:
+        BrowsingMixin.get_album(cast(Any, client), OK_COMPUTER)
+    return err.value
+
+
+def test_empty_album_answer_is_asked_again(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    full = fake.get_album(OK_COMPUTER)
+    asked = _album_answers(fake, monkeypatch, _empty_answer_error(), full)
+    link = classify(f"https://music.youtube.com/browse/{OK_COMPUTER}")
+    assert run(ytmusic.album(link)) == ytmusic.parse_album(full)
+    # The full answer is the cached one.
+    assert run(ytmusic.album(link)) == ytmusic.parse_album(full)
+    assert asked == [OK_COMPUTER, OK_COMPUTER]
+
+
+@pytest.mark.parametrize("second", ["empty", "offline"])
+def test_empty_album_answer_is_asked_again_only_once(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch, second: str
+) -> None:
+    again = _empty_answer_error() if second == "empty" else ConnectionError("offline")
+    asked = _album_answers(fake, monkeypatch, _empty_answer_error(), again)
+    with pytest.raises(ytmusic.YTMusicError) as err:
+        run(ytmusic.album(classify(f"https://music.youtube.com/browse/{OK_COMPUTER}")))
+    assert err.value.message_pl == "YouTube Music nie odpowiedział poprawnie."
+    assert asked == [OK_COMPUTER, OK_COMPUTER]
+
+
+def test_album_is_not_asked_again_without_network(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = _album_answers(fake, monkeypatch, ConnectionError("offline"))
+    with pytest.raises(ytmusic.YTMusicError):
+        run(ytmusic.album(classify(f"https://music.youtube.com/browse/{OK_COMPUTER}")))
+    assert asked == [OK_COMPUTER]
 
 
 def test_album_from_olak_playlist_link(fake: FakeYTMusic) -> None:

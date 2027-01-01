@@ -130,7 +130,13 @@ def _call_sync(method: str, kind: fetch.CacheKind, *args: Any, **kwargs: Any) ->
         return cached
     ask = getattr(_get_client(), method)
     try:
-        value = ask(*args, **kwargs)
+        try:
+            value = ask(*args, **kwargs)
+        except LookupError:
+            # About one album answer in 75-200 (checked 2027-01-01) has no "contents"; the next
+            # one is fine. A wrong album id gives the same answer, so ask only once more.
+            log.info("ytmusicapi %s gave an empty answer, asking again", method)
+            value = ask(*args, **kwargs)
     except Exception as exc:  # ytmusicapi raises requests, parsing and its own errors
         log.warning("ytmusicapi %s failed: %s", method, exc)
         raise YTMusicError(
