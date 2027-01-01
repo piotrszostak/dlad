@@ -28,6 +28,7 @@ Zmiany: `CHANGELOG.md` → 0.1.1; decyzje: `docs/decyzje.md` (2026-12-31).
 | Test na Windowsie przez WSL2 (`docs/test-windows.md`), potem wpis w README | czeka na osobę z Windowsem |
 | „Przeglądaj” z prawdziwym pendrivem | czeka na pendrive |
 | Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`), wysłane na serwer |
+| Wydanie 0.1.2 (dwie naprawy z „Unreleased”) | odłożone 2027-01-01 decyzją użytkownika: czeka na następne zmiany albo wynik testu z Windowsa |
 
 ## T27 odbiór końcowy (zamknięty 2026-12-29)
 
