@@ -33,7 +33,8 @@ Zmiany: `CHANGELOG.md` → 0.1.1 i 0.1.2; decyzje: `docs/decyzje.md` (2026-12-31
 | „Zmień wydanie” na stronie albumu: lista wydań, po wyborze od razu braki | zrobiony 2027-01-01, sprawdzony w podglądzie na prawdziwym MusicBrainz (OK Computer: 6 wydań) |
 | Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`), wysłane na serwer |
 | „Sprawdź kompletność” bez liczby utworów w tagach i bez całej płyty, z listą wydań | zrobiony 2027-01-01, sprawdzony na prawdziwym MusicBrainz |
-| Wydanie 0.1.2 | zrobiony 2027-01-01 (tag `v0.1.2`), do wysłania przez użytkownika |
+| Wydanie 0.1.2 | zrobiony 2027-01-01 (tag `v0.1.2`), wysłane na serwer |
+| „Odśwież metadane”: gdy zmiana nazw plików się nie uda, tagi też zostają stare | czeka na użytkownika: decyzja, czy poprawiać (dziś nazwy wracają, a nowe tagi zostają) |
 
 ## T27 odbiór końcowy (zamknięty 2026-12-29)
 
@@ -50,7 +51,7 @@ Zmiany: `CHANGELOG.md` → 0.1.1 i 0.1.2; decyzje: `docs/decyzje.md` (2026-12-31
 | Instalacja na koncie użytkownika: `install native`, `doctor`, `up`, wybór folderu | zrobiony 2026-12-28 |
 | Reszta na koncie użytkownika: `logs`, `down`, powiadomienie systemowe, `uninstall` | zrobiony 2026-12-29 (`progress/T27.md`) |
 | Autostart z prawdziwym wylogowaniem | pominięty (decyzja użytkownika 2026-12-29); restart menedżera sesji przeszedł w kontenerze |
-| „Przeglądaj” z prawdziwym pendrivem | odłożony, aż będzie pendrive (wystarczy serwer podglądu) |
+| „Przeglądaj” z prawdziwym pendrivem | zrobiony 2027-01-01 (próby z pendrivem w „Teraz: po 0.1.0”) |
 | `install container` na prawdziwym Podmanie po zmianie instalatora | zrobiony 2026-12-29 (`progress/T27.md`) |
 | `TESTY_RECZNE.md` zgodne z ekranem „Pobieranie” | zrobiony 2026-12-29 |
 | „Ponów nieudane” nie obejmuje całej historii | zrobiony 2026-12-29: tylko błędy od ostatniego startu aplikacji |
