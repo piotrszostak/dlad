@@ -7,6 +7,7 @@
 - An album is no longer split between two disks when a USB stick is pulled out while **Change folder** is moving it. dlad copies everything first and deletes the old files last; after you plug the stick back in, the same move works again.
 - A song no longer breaks when the stick is pulled out or dlad is stopped while a cover or tags are being written. The file is replaced only when the new one is complete.
 - When the disk disappears, **Change folder**, **Refresh metadata** and the cover change say that the folder is disconnected, instead of a technical error.
+- A download interrupted by pulling the stick out says so too, instead of "Unknown error".
 - **Scan folders** removes hidden unfinished copies (`.dlad-….dlad-part`) older than a day.
 
 ## 0.1.2 (2027-01-01)

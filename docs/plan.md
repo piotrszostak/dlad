@@ -36,7 +36,7 @@ Zmiany: `CHANGELOG.md` → 0.1.1 i 0.1.2; decyzje: `docs/decyzje.md` (2026-12-31
 | Wydanie 0.1.2 | zrobiony 2027-01-01 (tag `v0.1.2`), wysłane na serwer |
 | „Odśwież metadane”: gdy zmiana nazw plików się nie uda, tagi też zostają stare | zrobiony 2027-01-01 (zgoda użytkownika); przy okazji poprawiona zamiana nazw dwóch utworów |
 | Dysk znika w trakcie zapisu: album nie dzieli się na dwa dyski, plik się nie psuje, jasny komunikat | zrobiony 2027-01-01, sprawdzony na udawanym dysku i przerywanym zapisie |
-| Próby z wyjęciem pendrive'a ręką w trakcie zapisu, potem format exFAT | w toku od 2027-01-01 |
+| Próby z wyjęciem pendrive'a ręką w trakcie zapisu, potem format exFAT | zrobione 2027-01-01 na exFAT (przenoszenie, okładka, pobieranie): muzyka cała, powtórzenie kończy robotę; wyszedł „Nieznany błąd” przy pobieraniu, poprawiony |
 
 ## T27 odbiór końcowy (zamknięty 2026-12-29)
 

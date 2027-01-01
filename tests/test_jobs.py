@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import errno
 import io
 import os
 import shutil
@@ -632,6 +633,34 @@ async def test_disconnected_folder_fails_before_the_download(
     assert job["error"]["code"] == "folder_denied"
     assert job["error"]["message_pl"] == (
         f"Folder {gone} jest odłączony albo niedostępny. Podłącz dysk i kliknij „Ponów”."
+    )
+
+
+async def test_disk_pulled_out_during_the_download_is_named(
+    manager: jobs.JobManager, fake_pool: FakePool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Seen with a real USB stick: the folder still "exists" for a moment, reading it fails.
+    root = config.get_config().library
+    pulled = False
+    scandir = os.scandir
+
+    def move(*_args: Any, **_kw: Any) -> Path:
+        nonlocal pulled
+        pulled = True
+        raise OSError(errno.ENODEV, "No such device")
+
+    def scan(path: Any = ".") -> Any:
+        if pulled and path == root:
+            raise OSError(errno.EIO, "Input/output error", str(path))
+        return scandir(path)
+
+    p = await make_preview(1)
+    monkeypatch.setattr(jobs.paths, "atomic_move", move)
+    monkeypatch.setattr(os, "scandir", scan)
+    job = await wait_job(manager, await manager.submit(make_spec(p)))
+
+    assert job["tracks"][0]["error_message"] == (
+        f"Folder {root} jest odłączony albo niedostępny. Podłącz dysk i kliknij „Ponów”."
     )
 
 

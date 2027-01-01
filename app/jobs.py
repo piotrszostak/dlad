@@ -42,6 +42,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import re
 import time
 import uuid
@@ -176,6 +177,8 @@ def _reachable(root: Path) -> bool:
     """The target folder is there, or can be created (a new library)."""
     try:
         root.mkdir(parents=True, exist_ok=True)
+        with os.scandir(root) as entries:  # a disk just pulled out fails only when read
+            next(entries, None)
     except OSError as exc:
         log.warning("Target folder %s: %s", root, exc)
         return False
