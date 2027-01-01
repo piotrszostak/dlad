@@ -390,6 +390,46 @@ def test_find_official_nothing_found(fake: FakeYTMusic) -> None:
     assert (track, rel, match.status) == (None, None, "not_found")
 
 
+def _song(video_id: str, title: str, seconds: int, artist: str = "Kimiko Ishizaka") -> dict:
+    return {
+        "resultType": "song",
+        "videoId": video_id,
+        "title": title,
+        "artists": [{"name": artist, "id": None}],
+        "duration_seconds": seconds,
+    }
+
+
+@pytest.mark.parametrize(
+    ("wanted", "other"),
+    [
+        ("Variatio 1. a 1 Clav.", "Variatio 19. a 1 Clav."),
+        ("Variatio 2. a 1 Clav.", "Variatio 26. a 2 Clav."),
+        ("Shine On You Crazy Diamond, Pt. 1", "Shine On You Crazy Diamond, Pt. 2"),
+        ("Another Brick in the Wall, Part II", "Another Brick in the Wall, Part III"),
+        ("Another Brick in the Wall, Part I", "Another Brick in the Wall, Part II"),
+    ],
+)
+def test_find_official_other_number_is_another_track(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch, wanted: str, other: str
+) -> None:
+    monkeypatch.setattr(fake, "search", lambda *a, **k: [_song("otherNumber", other, 120)])
+    track, _, match = run(ytmusic.find_official("Kimiko Ishizaka", wanted, 120))
+    assert (track, match.status) == (None, "not_found")
+
+
+def test_find_official_same_number_written_differently_is_offered(
+    fake: FakeYTMusic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    song = _song("samePart002", "Another Brick in the Wall, Part 2", 239)
+    monkeypatch.setattr(fake, "search", lambda *a, **k: [song])
+    track, _, match = run(
+        ytmusic.find_official("Kimiko Ishizaka", "Another Brick in the Wall, Part II", 239)
+    )
+    assert match.status == "uncertain"
+    assert track is not None and track.video_id == "samePart002"
+
+
 def test_find_official_lyric_video_original_still_wants_song(fake: FakeYTMusic) -> None:
     track, _, match = run(
         ytmusic.find_official(

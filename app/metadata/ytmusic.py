@@ -39,6 +39,12 @@ STUDIO_ALBUM_TYPE = "Album"
 MAX_ALBUM_LOOKUPS = 3
 SEARCH_LIMIT = 20
 TITLE_CLOSE_RATIO = 0.85
+_ROMAN = {
+    word: number
+    for number, word in enumerate(
+        "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx".split(), 1
+    )
+}
 VARIOUS_ARTISTS = "Various Artists"
 # get_album track videoType of the album audio ("Art Track"); OMV/UGC are videos.
 ALBUM_AUDIO_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_ATV"
@@ -183,6 +189,12 @@ def title_core(title: str) -> str:
     """Title without bracketed parts, "feat." credits and "- Remastered" style suffixes."""
     core = _NOISE_SUFFIX.sub("", _FEAT.sub("", _BRACKETS.sub(" ", title)))
     return normalize(core) or normalize(title)
+
+
+def _title_numbers(core: str) -> list[int]:
+    """Numbers in a normalized title, digits and Roman numerals alike ("Part II" = "Part 2")."""
+    words = [w for w in core.split() if w.isdecimal() or w in _ROMAN]
+    return sorted(_ROMAN.get(w) or int(w) for w in words)
 
 
 def artist_names(artist: str) -> tuple[str, list[str]]:
@@ -426,7 +438,10 @@ async def _search(
         res_core = title_core(res_title)
         ratio = difflib.SequenceMatcher(None, wanted_core, res_core).ratio()
         exact = res_core == wanted_core
-        if not exact and ratio < TITLE_CLOSE_RATIO:
+        # "Variatio 1" and "Variatio 19" are spelled almost the same but are other tracks.
+        if not exact and (
+            ratio < TITLE_CLOSE_RATIO or _title_numbers(res_core) != _title_numbers(wanted_core)
+        ):
             continue
         res_duration = _duration(raw.get("duration_seconds"))
         diff = abs(res_duration - duration_s) if res_duration and duration_s else None
