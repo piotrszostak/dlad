@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import os
+import stat
 import time
 from pathlib import Path
 
@@ -232,6 +233,81 @@ def test_atomic_move_cross_fs_failure_cleans_up(
         paths.atomic_move(src, lib / "Album" / "a.mp3")
     assert src.read_bytes() == b"data"
     assert list((lib / "Album").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("code", "moved"), [(None, True), (errno.EINVAL, True), (errno.EIO, False)]
+)
+def test_copy_stores_the_new_name_before_the_source_goes(
+    lib: Path, extra: Path, monkeypatch: pytest.MonkeyPatch, code: int | None, moved: bool
+) -> None:
+    src, dst = extra / "a.mp3", lib / "a.mp3"
+    src.write_bytes(b"data")
+    fsync, synced = os.fsync, []
+
+    def spy(fd: int) -> None:
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            synced.append((dst.exists(), src.exists()))
+            if code is not None:
+                raise OSError(code, os.strerror(code))
+        fsync(fd)
+
+    def other_disk(a: object, b: object) -> None:
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    monkeypatch.setattr(paths.os, "fsync", spy)
+    monkeypatch.setattr(paths.os, "rename", other_disk)
+    if moved:
+        paths.atomic_move(src, dst)
+    else:
+        with pytest.raises(OSError):
+            paths.atomic_move(src, dst)
+
+    assert synced == [(True, True)]
+    assert (dst.exists(), src.exists()) == (moved, not moved)
+
+
+def test_remove_move_leftovers_takes_only_its_own_files(lib: Path, extra: Path) -> None:
+    src, folder = extra / "a.mp3", lib / "Album"
+    src.write_bytes(b"data")
+    folder.mkdir()
+    tmp = paths.copy_for_move(src, folder / "a.mp3")
+    assert tmp.parent == folder and tmp.read_bytes() == b"data" and src.exists()
+    others = [".dlad-move-notes.txt", ".dlad-1.dlad-part", ".hidden.mp3", "b.mp3"]
+    for name in others:
+        (folder / name).write_bytes(b"x")
+
+    paths.remove_move_leftovers(folder)
+    paths.remove_move_leftovers(lib / "Missing")
+
+    assert sorted(p.name for p in folder.iterdir()) == sorted(others)
+    assert not (lib / "Missing").exists()
+
+
+def test_rename_file_makes_no_folder_and_overwrites_nothing(lib: Path) -> None:
+    src = lib / "a.mp3"
+    src.write_bytes(b"data")
+    (lib / "b.mp3").write_bytes(b"other")
+    with pytest.raises(PathError):
+        paths.rename_file(src, lib / "b.mp3")
+    with pytest.raises(FileNotFoundError):
+        paths.rename_file(src, lib / "Gone" / "a.mp3")
+    assert not (lib / "Gone").exists() and src.exists()
+
+
+def test_same_folder_seen_under_two_paths(
+    lib: Path, extra: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (lib / "A").mkdir()
+    (extra / "B").mkdir()
+    assert not paths.same_folder(lib / "A", extra / "B")
+    (lib / "link").symlink_to(lib / "A")
+    assert paths.same_folder(lib / "A", lib / "link")
+    # Two mounts of one folder (a network share, mergerfs) may have nothing in common but files.
+    monkeypatch.setattr(os.path, "samefile", lambda *_a: False)
+    assert paths.same_folder(lib / "A", lib / "link")
+    assert not paths.same_folder(lib / "A", extra / "B")
+    assert list((lib / "A").iterdir()) == [] and list((extra / "B").iterdir()) == []
 
 
 def test_atomic_move_other_oserror_propagates(lib: Path, monkeypatch: pytest.MonkeyPatch) -> None:

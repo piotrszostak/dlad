@@ -11,10 +11,11 @@ import logging
 import os
 import re
 import shutil
+import stat
 import time
 import uuid
-from collections.abc import Iterator
-from contextlib import suppress
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,14 @@ SYS_DEV_BLOCK = Path("/sys/dev/block")
 
 _JOB_ID_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}")
 _PART_SUFFIX = ".dlad-part"
+_MOVE_PREFIX = ".dlad-move-"
+_COPY_RE = re.compile(r"\.dlad-(?:move-)?[0-9a-f]{32}\.dlad-part")
+_STALE_COPY_S = 24 * 3600
+# fsync of a folder: refused by some filesystems, which says nothing about the disk.
+_NO_FOLDER_SYNC = frozenset(
+    {errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS, errno.EACCES, errno.EPERM}
+)
+_BLOCK = 4096
 
 
 # --------------------------------------------------------------------------- roots
@@ -161,15 +170,30 @@ def spelled_on_disk(path: str | Path) -> Path:
 # --------------------------------------------------------------------------- files
 
 
-def _ensure_parent(dst: Path) -> None:
-    dst.parent.mkdir(parents=True, exist_ok=True)
+def make_folder(folder: str | Path) -> None:
+    """Create a folder (with parents) inside the allowed folders."""
+    path = ensure_allowed(folder)
+    path.mkdir(parents=True, exist_ok=True)
     # mkdir may have followed a symlink created meanwhile; check again.
-    ensure_allowed(dst.parent)
+    ensure_allowed(path)
 
 
-def _copy_into_place(src: Path, dst: Path, *, overwrite: bool) -> None:
-    """Copy `src` next to `dst` under a temporary name, fsync, then rename onto `dst`."""
-    tmp = dst.parent / f".dlad-{uuid.uuid4().hex}{_PART_SUFFIX}"
+def sync_folder(folder: str | Path) -> None:
+    """Store the names in a folder on the disk: without it exFAT and FAT may lose a new name
+    when the disk is pulled out. Raises OSError when the disk fails."""
+    try:
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        if exc.errno not in _NO_FOLDER_SYNC:
+            raise
+
+
+def _copy_synced(src: Path, tmp: Path) -> None:
+    """Copy `src` to the new file `tmp` and store it on the disk; no `tmp` after an error."""
     try:
         with src.open("rb") as fin, tmp.open("xb") as fout:
             shutil.copyfileobj(fin, fout, 1024 * 1024)
@@ -177,6 +201,17 @@ def _copy_into_place(src: Path, dst: Path, *, overwrite: bool) -> None:
             os.fsync(fout.fileno())
         with suppress(OSError):  # FAT/exFAT cannot keep permissions
             shutil.copystat(src, tmp)
+    except BaseException:
+        with suppress(OSError):
+            tmp.unlink()
+        raise
+
+
+def _copy_into_place(src: Path, dst: Path, *, overwrite: bool) -> None:
+    """Copy `src` next to `dst` under a temporary name, fsync, then rename onto `dst`."""
+    tmp = dst.parent / f".dlad-{uuid.uuid4().hex}{_PART_SUFFIX}"
+    _copy_synced(src, tmp)
+    try:
         if not overwrite and dst.exists():
             raise PathError(tr("Plik docelowy już istnieje."), detail=str(dst))
         os.replace(tmp, dst)
@@ -184,9 +219,16 @@ def _copy_into_place(src: Path, dst: Path, *, overwrite: bool) -> None:
         with suppress(OSError):
             tmp.unlink()
         raise
+    try:
+        sync_folder(dst.parent)  # callers delete the source next
+    except OSError:
+        if not overwrite:
+            with suppress(OSError):
+                dst.unlink()
+        raise
 
 
-def _prepare_transfer(src: str | Path, dst: str | Path, *, overwrite: bool) -> tuple[Path, Path]:
+def _check_transfer(src: str | Path, dst: str | Path, *, overwrite: bool) -> tuple[Path, Path]:
     s = ensure_allowed(src)
     d = ensure_allowed(dst)
     if not s.is_file():
@@ -197,8 +239,156 @@ def _prepare_transfer(src: str | Path, dst: str | Path, *, overwrite: bool) -> t
         raise PathError(tr("W miejscu pliku docelowego jest folder."), detail=str(d))
     if d.exists() and not overwrite:
         raise PathError(tr("Plik docelowy już istnieje."), detail=str(d))
-    _ensure_parent(d)
     return s, d
+
+
+def _prepare_transfer(src: str | Path, dst: str | Path, *, overwrite: bool) -> tuple[Path, Path]:
+    s, d = _check_transfer(src, dst, overwrite=overwrite)
+    make_folder(d.parent)
+    return s, d
+
+
+def rename_file(src: str | Path, dst: str | Path) -> None:
+    """Rename within one filesystem into an existing folder, never over another file.
+
+    OSError EXDEV on another filesystem; a bind mount gives it too, though `st_dev` is equal."""
+    s, d = _check_transfer(src, dst, overwrite=False)
+    os.rename(s, d)
+
+
+def copy_for_move(src: str | Path, dst: str | Path) -> Path:
+    """Copy a file to a hidden name in the (existing) folder of `dst`, stored on the disk."""
+    s, d = _check_transfer(src, dst, overwrite=False)
+    tmp = d.parent / f"{_MOVE_PREFIX}{uuid.uuid4().hex}{_PART_SUFFIX}"
+    _copy_synced(s, tmp)
+    return tmp
+
+
+def remove_move_leftovers(folder: str | Path) -> None:
+    """Delete hidden copies of a move interrupted by a disk that disappeared. Only while no
+    move is running, as its copies look the same."""
+    path = ensure_allowed(folder)
+    if not path.is_dir():
+        return
+    for name in os.listdir(path):
+        if name.startswith(_MOVE_PREFIX) and name.endswith(_PART_SUFFIX):
+            try:
+                safe_unlink(path / name)
+            except (OSError, PathError) as exc:
+                log.warning("cannot remove %s: %s", path / name, exc)
+
+
+def remove_stale_copies(folder: str | Path, names: Iterable[str]) -> None:
+    """Delete those of the files `names` that an interrupted write or move left a day ago."""
+    for name in names:
+        if not _COPY_RE.fullmatch(name):
+            continue
+        path = Path(folder) / name
+        try:
+            st = path.lstat()
+            # A copy gets the mtime of its source, so a fresh one shows only in ctime.
+            age = time.time() - max(st.st_mtime, st.st_ctime)
+            if stat.S_ISREG(st.st_mode) and age > _STALE_COPY_S:
+                safe_unlink(path)
+        except (OSError, PathError) as exc:
+            log.warning("cannot remove %s: %s", path, exc)
+
+
+def same_folder(a: str | Path, b: str | Path) -> bool:
+    """One folder seen under two paths, also through mounts that share nothing but the files
+    (network shares, mergerfs): deleting a file in one deletes it in the other."""
+    first, second = ensure_allowed(a), ensure_allowed(b)
+    if os.path.samefile(first, second):
+        return True
+    fd, probe = create_temp_file(first, ".dlad-probe-")
+    os.close(fd)
+    try:
+        return (second / probe.name).exists()
+    finally:
+        safe_unlink(probe)
+
+
+def identical(a: str | Path, b: str | Path) -> bool:
+    """Two separate files (not links to one) with the same bytes."""
+    if Path(a).is_symlink() or Path(b).is_symlink():
+        return False
+    first, second = ensure_allowed(a), ensure_allowed(b)
+    return (
+        first.is_file()
+        and second.is_file()
+        and first.stat().st_size == second.stat().st_size
+        and not os.path.samefile(first, second)
+        and _changed_part(first, second) is None
+    )
+
+
+def _changed_part(new: Path, old: Path) -> tuple[int, int] | None:
+    """(start, end) of the blocks that differ between two files of equal size, None: no change."""
+    start = end = None
+    with new.open("rb") as fnew, old.open("rb") as fold:
+        offset = 0
+        while block := fnew.read(_BLOCK):
+            if block != fold.read(_BLOCK):
+                start = offset if start is None else start
+                end = offset + len(block)
+            offset += len(block)
+    return None if start is None or end is None else (start, end)
+
+
+def _patch(new: Path, old: Path, start: int, end: int) -> None:
+    with new.open("rb") as fnew, old.open("r+b", buffering=0) as fold:
+        fnew.seek(start)
+        data = fnew.read(end - start)
+        fold.seek(start)
+        before = fold.read(end - start)
+        try:
+            _write_at(fold, start, data)
+        except BaseException:
+            with suppress(OSError):
+                _write_at(fold, start, before)
+            raise
+
+
+def _write_at(f: Any, offset: int, data: bytes) -> None:
+    f.seek(offset)
+    view = memoryview(data)
+    while view:
+        view = view[f.write(view) :]
+    os.fsync(f.fileno())
+
+
+@contextmanager
+def edited(path: str | Path, *, patch: bool = False) -> Iterator[Path]:
+    """Yield a copy of a user's file to change; afterwards it replaces the original by a rename,
+    so an interrupted write leaves the old file or the new one, never a mix.
+
+    The copy lies in the data folder: the library may be on a slow USB stick, which then gets
+    each file written once. `patch`: when the size stays and only a part of the file changed,
+    write just that part in place. For formats that stay playable with that part half written.
+    """
+    original = ensure_allowed(path)
+    # A folder, so that cleanup_orphan_tmp() removes it after a crash.
+    folder = _data_tmp_dir() / f"edit-{uuid.uuid4().hex}"
+    folder.mkdir(parents=True)
+    try:
+        copy = folder / original.name
+        shutil.copyfile(original, copy)
+        with suppress(OSError):
+            shutil.copystat(original, copy)
+        yield copy
+        size = original.stat().st_size
+        if copy.stat().st_size == size:
+            changed = _changed_part(copy, original)
+            if changed is None:
+                return
+            # Shifted audio changes nearly the whole file, tags alone only a part.
+            if patch and changed[1] - changed[0] <= size // 2:
+                _patch(copy, original, *changed)
+                return
+        _copy_into_place(copy, original, overwrite=True)
+    finally:
+        with suppress(OSError, PathError):
+            safe_rmtree(folder)
 
 
 def atomic_move(src: str | Path, dst: str | Path, *, overwrite: bool = False) -> Path:

@@ -21,11 +21,12 @@ import functools
 import os
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from mutagen import apev2
+from mutagen import MutagenError, apev2
 from mutagen.flac import Picture
 from mutagen.id3 import (
     APIC,
@@ -205,7 +206,7 @@ _WRITE_LOCK = threading.Lock()
 
 def _one_writer[**P, T](fn: Callable[P, T]) -> Callable[P, T]:
     """A job and the Library may tag the same album file at once, each in its own thread.
-    Files are rewritten in place, so two writers would damage one."""
+    Each replaces the file with its own changed copy, so one of two writers would be lost."""
 
     @functools.wraps(fn)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
@@ -215,20 +216,34 @@ def _one_writer[**P, T](fn: Callable[P, T]) -> Callable[P, T]:
     return wrapper
 
 
+@contextmanager
+def _edit(path: str | Path) -> Iterator[Path]:
+    """Copy of the file for mutagen, which rewrites files in place: an interrupted write would
+    break the audio. Only mp3 takes a half-written tag without harm (checked 2027-01-01 with
+    ffmpeg and mutagen): opus may not open then, m4a tags cannot be read."""
+    with paths.edited(path, patch=Path(path).suffix.lower() == ".mp3") as copy:
+        try:
+            yield copy
+        except MutagenError as exc:
+            if exc.args and isinstance(exc.args[0], OSError):  # e.g. a full disk
+                raise exc.args[0] from exc
+            raise
+
+
 # ---------------------------------------------------------------- write_tags
 
 
 @_one_writer
 def write_tags(path: str | Path, tags: BasicTags, cover_jpeg: bytes | None) -> None:
     """Replace all tags with `tags` (+ cover). Keeps existing ReplayGain tags."""
-    p = paths.ensure_allowed(path)
-    fmt, audio = _open(p)
-    if fmt is Format.OPUS:
-        _write_opus(audio, tags, cover_jpeg)
-    elif fmt is Format.M4A:
-        _write_mp4(audio, tags, cover_jpeg)
-    else:
-        _write_mp3(p, tags, cover_jpeg)
+    with _edit(path) as copy:
+        fmt, audio = _open(copy)
+        if fmt is Format.OPUS:
+            _write_opus(audio, tags, cover_jpeg)
+        elif fmt is Format.M4A:
+            _write_mp4(audio, tags, cover_jpeg)
+        else:
+            _write_mp3(copy, tags, cover_jpeg)
 
 
 def _vorbis_fields(tags: BasicTags) -> dict[str, str]:
@@ -329,58 +344,58 @@ def _write_mp3(path: Path, tags: BasicTags, cover_jpeg: bytes | None) -> None:
 @_one_writer
 def write_replaygain(path: str | Path, values: dict[str, str | int]) -> None:
     """Write only ReplayGain/R128 fields (keys as in replaygain.py), leave others intact."""
-    p = paths.ensure_allowed(path)
-    fmt, audio = _open(p)
-    allowed = RG_KEYS_R128 if fmt is Format.OPUS else RG_KEYS_RG
-    norm = {k.upper(): str(v) for k, v in values.items()}
-    bad = sorted(set(norm) - allowed)
-    if bad:
-        raise ValueError(f"ReplayGain keys not allowed for {fmt.value}: {', '.join(bad)}")
-    if not norm:
-        return
-    if fmt is Format.OPUS:
-        for key, value in norm.items():
-            audio.tags[key] = [value]
-        audio.save()
-    elif fmt is Format.M4A:
-        if audio.tags is None:
-            audio.add_tags()
-        for key, value in norm.items():
-            for old in [k for k in audio.tags if k.upper() == (_MP4_FREEFORM + key).upper()]:
-                del audio.tags[old]
-            audio.tags[_MP4_FREEFORM + key] = [
-                MP4FreeForm(value.encode("utf-8"), dataformat=AtomDataType.UTF8)
-            ]
-        audio.save()
-    else:
-        id3 = _load_id3(p)
-        for key, value in norm.items():
-            for frame in id3.getall("TXXX"):
-                if frame.desc.upper() == key:
-                    del id3[frame.HashKey]
-            id3.add(TXXX(encoding=3, desc=key, text=[value]))
-        id3.save(p, v1=0, v2_version=4)
+    with _edit(path) as p:
+        fmt, audio = _open(p)
+        allowed = RG_KEYS_R128 if fmt is Format.OPUS else RG_KEYS_RG
+        norm = {k.upper(): str(v) for k, v in values.items()}
+        bad = sorted(set(norm) - allowed)
+        if bad:
+            raise ValueError(f"ReplayGain keys not allowed for {fmt.value}: {', '.join(bad)}")
+        if not norm:
+            return
+        if fmt is Format.OPUS:
+            for key, value in norm.items():
+                audio.tags[key] = [value]
+            audio.save()
+        elif fmt is Format.M4A:
+            if audio.tags is None:
+                audio.add_tags()
+            for key, value in norm.items():
+                for old in [k for k in audio.tags if k.upper() == (_MP4_FREEFORM + key).upper()]:
+                    del audio.tags[old]
+                audio.tags[_MP4_FREEFORM + key] = [
+                    MP4FreeForm(value.encode("utf-8"), dataformat=AtomDataType.UTF8)
+                ]
+            audio.save()
+        else:
+            id3 = _load_id3(p)
+            for key, value in norm.items():
+                for frame in id3.getall("TXXX"):
+                    if frame.desc.upper() == key:
+                        del id3[frame.HashKey]
+                id3.add(TXXX(encoding=3, desc=key, text=[value]))
+            id3.save(p, v1=0, v2_version=4)
 
 
 @_one_writer
 def drop_album_gain(path: str | Path) -> None:
     """Remove the album ReplayGain: a copy of an album track saved outside its album."""
-    p = paths.ensure_allowed(path)
-    fmt, audio = _open(p)
-    if fmt is Format.MP3:
-        tags: Any = _load_id3(p)
-        gone = [f.HashKey for f in tags.getall("TXXX") if "_ALBUM_" in f.desc.upper()]
-    else:
-        tags = audio.tags or {}
-        gone = [k for k in tags.keys() if "_ALBUM_" in k.upper()]  # noqa: SIM118
-    if not gone:
-        return
-    for key in gone:
-        del tags[key]
-    if fmt is Format.MP3:
-        tags.save(p, v1=0, v2_version=4)
-    else:
-        audio.save()
+    with _edit(path) as p:
+        fmt, audio = _open(p)
+        if fmt is Format.MP3:
+            tags: Any = _load_id3(p)
+            gone = [f.HashKey for f in tags.getall("TXXX") if "_ALBUM_" in f.desc.upper()]
+        else:
+            tags = audio.tags or {}
+            gone = [k for k in tags.keys() if "_ALBUM_" in k.upper()]  # noqa: SIM118
+        if not gone:
+            return
+        for key in gone:
+            del tags[key]
+        if fmt is Format.MP3:
+            tags.save(p, v1=0, v2_version=4)
+        else:
+            audio.save()
 
 
 # ---------------------------------------------------------------- read_tags

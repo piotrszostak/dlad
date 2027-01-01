@@ -32,6 +32,7 @@
  "W trybie kontenerowym skopiuj ścieżkę folderu.": "In container mode, copy the folder path.",
  "Folderu albumu nie ma już na dysku.": "The album folder is no longer on the disk.",
  "Nieprawidłowa nazwa: {part}": "Invalid name: {part}",
+ "Folder {folder} jest odłączony albo niedostępny. Podłącz dysk i spróbuj ponownie.": "Folder {folder} is disconnected or unavailable. Connect the disk and try again.",
  "Nie udało się przenieść plików: {exc}": "Could not move the files: {exc}",
  "MusicBrainz nie odpowiada: {exc}": "MusicBrainz is not responding: {exc}",
  "Nie znaleziono pewnego wydania w MusicBrainz.": "No certain release was found in MusicBrainz.",

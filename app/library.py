@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import threading
 import time
+import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Iterator
 from pathlib import Path
@@ -136,6 +137,39 @@ def _root_of(folder: Path) -> Path | None:
     return None
 
 
+def _disconnected(root: Path) -> LibraryError:
+    return LibraryError(
+        "disconnected",
+        tr(
+            "Folder {folder} jest odłączony albo niedostępny. Podłącz dysk i spróbuj ponownie.",
+            folder=root,
+        ),
+        409,
+    )
+
+
+def _lost_root(album_folder: Path) -> Path | None:
+    """The music folder of an album when its disk is gone. An empty one counts, as the album
+    is there otherwise."""
+    root = _root_of(album_folder)
+    return None if root is None or _connected(root) else root
+
+
+def _target_lost(root: Path, *, failed: bool) -> bool:
+    """A missing target: its disk is gone, as the folder was there when it was added. An empty
+    one may be a formatted disk, so it counts only after a failure and when it held music."""
+    try:
+        with os.scandir(root):
+            pass
+    except OSError:
+        return True
+    if not failed or _connected(root):
+        return False
+    prefix = f"{str(root).rstrip('/')}/"
+    sql = "SELECT 1 FROM library_tracks WHERE substr(path, 1, ?) = ? LIMIT 1"
+    return db.query_one(sql, (len(prefix), prefix)) is not None
+
+
 def _rel_folder(folder_path: str) -> str:
     folder = Path(folder_path)
     root = _root_of(folder)
@@ -150,6 +184,7 @@ def _sorted_formats(formats: Iterable[str]) -> list[str]:
 
 
 _files_changing = 0
+_CHANGE_LOCK = asyncio.Lock()
 
 
 @contextlib.contextmanager
@@ -168,10 +203,14 @@ def files_changing() -> bool:
 
 
 def _changes_files[**P, T](fn: Callable[P, Awaitable[T]]) -> Callable[P, Awaitable[T]]:
+    """One such operation at a time: a move to a USB stick takes minutes, and another one would
+    take its hidden copies for leftovers or work on files that are about to go."""
+
     @functools.wraps(fn)
     async def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
         with changing_files():
-            return await fn(*args, **kwargs)
+            async with _CHANGE_LOCK:
+                return await fn(*args, **kwargs)
 
     return wrapper
 
@@ -295,6 +334,9 @@ def _walk_root(root: Path) -> dict[Path, list[Path]]:
             d for d in dirnames if not d.startswith(".") and d != paths.TMP_DIR_NAME
         )
         folder = Path(dirpath)
+        # exFAT loses ctime, so a long move could see its own copies taken for old ones.
+        if not files_changing():
+            paths.remove_stale_copies(folder, filenames)
         if folder == root:
             continue  # loose files in the root are not an album
         files = sorted(folder / f for f in filenames if not f.startswith("."))
@@ -898,18 +940,32 @@ def _basic_from_file(path: Path) -> BasicTags:
     )
 
 
-def _apply_cover_sync(row: Any, tracks: list[Any], jpeg: bytes) -> tuple[str | None, list[str]]:
+def _apply_cover_sync(
+    row: Any, tracks: list[Any], jpeg: bytes
+) -> tuple[str | None, list[str], Path | None]:
+    """(path of a written cover.jpg, errors of single files, the music folder whose disk is gone)"""
     errors: list[str] = []
     cover_path: str | None = None
+    folder = Path(row["folder_path"])
+    if (root := _lost_root(folder)) is not None:
+        return None, errors, root
     if row["layout"] == LayoutMode.ALBUM.value:
-        written = tagging.write_cover_file(row["folder_path"], jpeg, LayoutMode.ALBUM)
+        try:
+            written = tagging.write_cover_file(folder, jpeg, LayoutMode.ALBUM)
+        except (OSError, paths.PathError):
+            if (root := _lost_root(folder)) is not None:
+                return None, errors, root
+            raise
         cover_path = str(written) if written else None
     for t in tracks:
         try:
             tagging.write_tags(t["path"], _basic_from_file(Path(t["path"])), jpeg)
         except Exception as exc:
-            errors.append(f"{Path(t['path']).name}: {exc}")
-    return cover_path, errors
+            if (root := _lost_root(folder)) is not None:
+                return cover_path, errors, root
+            text = _disk_error(exc) if isinstance(exc, OSError) else exc
+            errors.append(f"{Path(t['path']).name}: {text}")
+    return cover_path, errors, None
 
 
 @_changes_files
@@ -928,7 +984,7 @@ async def set_cover(album_id: int, cover_id: str) -> dict:
     finally:
         await asyncio.to_thread(paths.safe_unlink, dst)
     try:
-        cover_path, errors = await asyncio.to_thread(
+        cover_path, errors, lost = await asyncio.to_thread(
             _apply_cover_sync, row, _track_rows(album_id), jpeg
         )
     except paths.PathError as exc:
@@ -944,6 +1000,8 @@ async def set_cover(album_id: int, cover_id: str) -> dict:
     db.execute("DELETE FROM library_covers WHERE album_id = ?", (album_id,))
     for e in errors:
         log.warning("Cover for album %s: %s", album_id, e)
+    if lost is not None:  # only now: cover.jpg may have changed before the disk went
+        raise _disconnected(lost)
     out = await get_album(album_id)
     out["errors"] = errors
     return out
@@ -1011,26 +1069,62 @@ def _nearest_existing(folder: Path) -> Path:
 
 
 def _move_files(
-    pairs: list[tuple[Path, Path]], store: Callable[[], None] | None = None
-) -> dict[str, str]:
+    pairs: list[tuple[Path, Path]],
+    store: Callable[[], None],
+    there: Iterable[tuple[Path, Path]] = (),
+) -> None:
     """Move all or nothing: on error moves already done are reverted and the folders made for
-    them are removed. `store` saves the new paths; when it fails, the files go back too."""
-    done: list[tuple[Path, Path]] = []
-    existing = {dst.parent: _nearest_existing(dst.parent) for _src, dst in pairs}
+    them are removed. `store` saves the new paths; when it fails, the files go back too.
+
+    Files for another filesystem are first all copied under hidden names, and the sources go
+    last: when a disk vanishes halfway, nothing has to be brought back from it. What stays there
+    is invisible, and the next move into that folder removes it. `there`: pairs whose target
+    already holds the same bytes, only the source goes."""
+    there = list(there)
+    renamed: list[tuple[Path, Path]] = []
+    copies: list[tuple[Path, Path, Path]] = []  # source, hidden copy, final name
+    placed: list[Path] = []
+    existing = {dst.parent: _nearest_existing(dst.parent) for _src, dst in (*pairs, *there)}
     try:
+        # Never make a music folder itself, nor any folder later on: it would appear in place of
+        # a disk that vanished.
+        for folder, stop in existing.items():
+            if _root_of(stop) is None:
+                raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(folder))
+            paths.make_folder(folder)
+            paths.remove_move_leftovers(folder)
         for src, dst in pairs:
-            paths.atomic_move(src, dst)
-            done.append((src, dst))
-        if store is not None:
-            store()
+            try:
+                paths.rename_file(src, dst)
+                renamed.append((src, dst))
+            except OSError as exc:
+                if exc.errno != errno.EXDEV:
+                    raise
+                copies.append((src, paths.copy_for_move(src, dst), dst))
+        for _src, tmp, dst in copies:
+            paths.rename_file(tmp, dst)
+            placed.append(dst)
+        for folder in dict.fromkeys(dst.parent for dst in (*placed, *(d for _s, d in there))):
+            for made in (folder, *folder.parents):
+                paths.sync_folder(made)
+                if made == existing[folder]:
+                    break
+        store()
     except BaseException:
-        for src, dst in reversed(done):
+        for left in (*placed, *(tmp for _src, tmp, _dst in copies)):
             with contextlib.suppress(Exception):
-                paths.atomic_move(dst, src)
+                paths.safe_unlink(left)
+        for src, dst in reversed(renamed):
+            with contextlib.suppress(Exception):
+                paths.rename_file(dst, src)
         for folder, stop in existing.items():
             _remove_empty_dirs(folder, stop)
         raise
-    return {str(s): str(d) for s, d in done}
+    for src in (*(s for s, _tmp, _dst in copies), *(s for s, _dst in there)):
+        try:
+            paths.safe_unlink(src)
+        except (OSError, paths.PathError) as exc:
+            log.warning("Moved, but the old file stays: %s: %s", src, exc)
 
 
 def _store_move(row: Any, dst: Path, moved: dict[str, str]) -> None:
@@ -1049,7 +1143,11 @@ def _respell_folder(row: Any, src: Path, name: str) -> Path:
     dst = src.with_name(name)
     moved = {str(f): str(dst / f.name) for f in _folder_files(src)}
     paths.rename_dir(src, dst)
-    _store_move(row, dst, moved)
+    try:
+        _store_move(row, dst, moved)
+    except BaseException:
+        paths.rename_dir(dst, src)
+        raise
     return dst
 
 
@@ -1059,6 +1157,10 @@ def _disk_error(exc: OSError) -> str:
 
 def _move_sync(row: Any, target_root: Path, rel: str) -> Path:
     src = paths.ensure_allowed(row["folder_path"], allow_data_dir=False)
+    if (lost := _lost_root(src)) is not None:
+        raise _disconnected(lost)
+    if _target_lost(target_root, failed=False):
+        raise _disconnected(target_root)
     dst = paths.safe_join(target_root, rel)
     typed_name = dst.name
     dst = paths.spelled_on_disk(dst)
@@ -1081,14 +1183,21 @@ def _move_sync(row: Any, target_root: Path, rel: str) -> Path:
     if not files:
         raise LibraryError("no_files", tr("W folderze albumu nie ma plików do przeniesienia."), 409)
     pairs = [(f, dst / f.name) for f in files]
-    taken = [d.name for _s, d in pairs if d.exists()]
+    # The same file in the new folder: a disk that vanished at the very end of an earlier move
+    # left it there.
+    there = [(s, d) for s, d in pairs if paths.identical(s, d)]
+    if there and paths.same_folder(src, dst):
+        there = []
+    taken = [d.name for s, d in pairs if (s, d) not in there and os.path.lexists(d)]
     if taken:
         raise LibraryError(
             "collision",
             tr("W nowym folderze są już pliki: {items}.", items=", ".join(taken[:5])),
             409,
         )
-    _store_move(row, dst, _move_files(pairs))
+    moved = {str(s): str(d) for s, d in pairs}
+    missing = [p for p in pairs if p not in there]
+    _move_files(missing, lambda: _store_move(row, dst, moved), there)
     old_root = _root_of(src)
     if old_root is not None:
         _remove_empty_dirs(src, old_root)
@@ -1112,9 +1221,15 @@ async def move_album(album_id: int, folder: str, target_root: str | None = None)
     rel = await _sanitize_folder(folder)
     try:
         await asyncio.to_thread(_move_sync, row, root, rel)
-    except paths.PathError as exc:
-        raise LibraryError("folder_denied", exc.message_pl) from exc
-    except OSError as exc:
+    except (paths.PathError, OSError) as exc:
+        lost = _lost_root(Path(row["folder_path"]))
+        full = isinstance(exc, OSError) and exc.errno == errno.ENOSPC
+        if lost is None and not full and _target_lost(root, failed=True):
+            lost = root
+        if lost is not None:
+            raise _disconnected(lost) from exc
+        if isinstance(exc, paths.PathError):
+            raise LibraryError("folder_denied", exc.message_pl) from exc
         raise LibraryError(
             "move_failed",
             tr("Nie udało się przenieść plików: {exc}", exc=_disk_error(exc)),
@@ -1363,10 +1478,12 @@ async def _plan_refresh(album_id: int) -> dict:
     tracks = _track_rows(album_id)
     if not tracks:
         raise LibraryError("no_files", tr("Album nie ma utworów."), 409)
-    release = await _release_for(row, tracks)
     root = _root_of(Path(row["folder_path"]))
     if root is None:
         raise LibraryError("folder_denied", tr("Album leży poza dozwolonymi folderami."), 409)
+    if await asyncio.to_thread(_lost_root, Path(row["folder_path"])) is not None:
+        raise _disconnected(root)
+    release = await _release_for(row, tracks)
     template = await _template()
     # The album folder keeps its name, like new downloads into it (decision 2026-12-22).
     keep_folder = (
@@ -1519,6 +1636,28 @@ async def refresh_diff(album_id: int) -> dict:
     return _public_plan(await _plan_refresh(album_id))
 
 
+def _in_free_order(renames: list[tuple[Path, Path]]) -> list[tuple[Path, Path]]:
+    """Renames in an order in which each new name is free. Only a file in a closed circle
+    (swapped names, or another letter case on a disk that ignores it) goes through a hidden
+    name: a disk that vanishes halfway would leave it there, where no scan sees it."""
+    sources = {s for s, _d in renames}
+    holder = {d: d if d in sources else paths.spelled_on_disk(d) for _s, d in renames if d.exists()}
+    left = list(renames)
+    steps: list[tuple[Path, Path]] = []
+    while left:
+        held = {s for s, _d in left}
+        ready = [(s, d) for s, d in left if holder.get(d) not in held]
+        if ready:
+            steps += ready
+            left = [pair for pair in left if pair not in ready]
+            continue
+        i, (s, d) = next((i, pair) for i, pair in enumerate(left) if pair[0] in sources)
+        hidden = s.with_name(f".dlad-refresh-{uuid.uuid4().hex}{s.suffix}")
+        steps.append((s, hidden))
+        left[i] = (hidden, d)
+    return steps
+
+
 def _apply_sync(plan: dict) -> dict:
     row = plan["row"]
     release: ReleaseMeta = plan["release"]
@@ -1557,12 +1696,8 @@ def _apply_sync(plan: dict) -> dict:
         raise LibraryError(
             "collision", tr("Pliki już istnieją: {items}.", items=", ".join(taken[:5])), 409
         )
-    # 2. renames in two phases, so names swapped between tracks do not collide; the library
-    # rows change together with the names, or neither does
-    staged = [
-        (s, s.with_name(f".dlad-refresh-{i}{s.suffix}"), d) for i, (s, d) in enumerate(renames)
-    ]
-    moved = {str(s): str(d) for s, _tmp, d in staged}
+    # 2. renames; the library rows change together with the names, or neither does
+    moved = {str(s): str(d) for s, d in renames}
 
     def store() -> None:
         with db.tx() as conn:
@@ -1599,12 +1734,7 @@ def _apply_sync(plan: dict) -> dict:
             )
             conn.execute("DELETE FROM library_covers WHERE album_id = ?", (row["id"],))
 
-    _move_files([(s, tmp) for s, tmp, _d in staged])
-    try:
-        _move_files([(tmp, d) for _s, tmp, d in staged], store)
-    except BaseException:
-        _move_files([(tmp, s) for s, tmp, _d in staged])
-        raise
+    _move_files(_in_free_order(renames), store)
     if new_folder != old_folder:
         root = _root_of(old_folder)
         if root is not None:
@@ -1617,6 +1747,9 @@ def _apply_sync(plan: dict) -> dict:
             tags = tagging.basic_tags_for(t["meta"], release, LayoutMode.ALBUM)
             tagging.write_tags(path, tags, _embedded_cover(path))  # ReplayGain stays too
         except Exception as exc:
+            if (lost := _lost_root(path)) is not None:
+                errors.append(_disconnected(lost).message_pl)
+                break
             errors.append(tr("{name}: tagi: {exc}", name=path.name, exc=exc))
     return {"errors": errors, "renamed": len(moved)}
 
@@ -1627,9 +1760,11 @@ async def refresh_apply(album_id: int) -> dict:
     plan = await _plan_refresh(album_id)
     try:
         result = await asyncio.to_thread(_apply_sync, plan)
-    except paths.PathError as exc:
-        raise LibraryError("folder_denied", exc.message_pl) from exc
-    except OSError as exc:
+    except (paths.PathError, OSError) as exc:
+        if (lost := _lost_root(Path(plan["row"]["folder_path"]))) is not None:
+            raise _disconnected(lost) from exc
+        if isinstance(exc, paths.PathError):
+            raise LibraryError("folder_denied", exc.message_pl) from exc
         raise LibraryError(
             "move_failed", tr("Nie udało się zmienić nazw plików: {exc}", exc=exc), 500
         ) from exc

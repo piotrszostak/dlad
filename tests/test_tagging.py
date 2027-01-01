@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import base64
+import errno
 import os
 import shutil
 import stat
 from pathlib import Path
 
+import mutagen
 import pytest
 from mutagen import apev2
 from mutagen.flac import Picture
@@ -481,3 +483,131 @@ def test_cover_file_outside_allowed_rejected(tmp_path: Path) -> None:
 def test_write_tags_outside_allowed_rejected(sine_files: dict[str, Path]) -> None:
     with pytest.raises(paths.PathError):
         tagging.write_tags(sine_files["mp3"], _album_tags(), None)
+
+
+# ---------------------------------------------------------------- interrupted writes
+
+
+BIG_JPEG = b"\xff\xd8\xff\xe0" + os.urandom(200_000) + b"\xff\xd9"
+
+
+def _clean(path: Path, app_env: config.Config) -> bool:
+    tmp = app_env.tmp_dir
+    return not (tmp.is_dir() and any(tmp.iterdir())) and not list(path.parent.glob(".*"))
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_write_interrupted_in_mutagen_leaves_the_old_file(
+    files: dict[str, Path], app_env: config.Config, monkeypatch: pytest.MonkeyPatch, fmt: str
+) -> None:
+    path = files[fmt]
+    tagging.write_tags(path, _album_tags(), JPEG)
+    before = path.read_bytes()
+
+    def half(fobj, dest: int, src: int, count: int, *_a: object) -> None:  # noqa: ANN001
+        fobj.seek(0)
+        fobj.write(b"half")
+        fobj.flush()
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(mutagen._util, "move_bytes", half)
+    with pytest.raises(OSError) as caught:
+        tagging.write_tags(path, _album_tags(), BIG_JPEG)
+
+    assert caught.value.errno == errno.ENOSPC
+    assert path.read_bytes() == before
+    assert _clean(path, app_env)
+
+
+@pytest.mark.parametrize("fails", ["copy", "replace"])
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_write_interrupted_on_the_disk_leaves_the_old_file(
+    files: dict[str, Path],
+    app_env: config.Config,
+    monkeypatch: pytest.MonkeyPatch,
+    fmt: str,
+    fails: str,
+) -> None:
+    path = files[fmt]
+    before = path.read_bytes()
+
+    def full(src, dst, *_a: object) -> None:  # noqa: ANN001
+        if fails == "copy":
+            dst.write(src.read(1000))
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    if fails == "copy":
+        monkeypatch.setattr(shutil, "copyfileobj", full)
+    else:
+        monkeypatch.setattr(os, "replace", full)
+    with pytest.raises(OSError) as caught:
+        tagging.write_tags(path, _album_tags(), BIG_JPEG)
+
+    assert caught.value.errno == errno.ENOSPC
+    assert path.read_bytes() == before
+    assert _clean(path, app_env)
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_write_keeps_permissions_and_leaves_no_copies(
+    files: dict[str, Path], app_env: config.Config, fmt: str
+) -> None:
+    path = files[fmt]
+    path.chmod(0o640)
+    tagging.write_tags(path, _album_tags(), BIG_JPEG)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+    tagging.write_replaygain(path, RG_VALUES[fmt])
+    tagging.drop_album_gain(path)
+    assert tagging.read_tags(path)["title"] == "Zażółć gęślą"
+    assert _clean(path, app_env)
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_tags_of_the_same_size_are_patched_only_in_mp3(files: dict[str, Path], fmt: str) -> None:
+    """A half-written tag does no harm in mp3, and a USB stick writes 2 MB/s."""
+    path = files[fmt]
+    tagging.write_tags(path, _album_tags(), JPEG)
+    before = path.stat()
+    tail = path.read_bytes()[-before.st_size // 2 :]
+
+    tagging.write_tags(path, _album_tags(title="Inny"), JPEG)
+
+    after = path.stat()
+    assert after.st_size == before.st_size
+    assert (after.st_ino == before.st_ino) == (fmt == "mp3")
+    assert tagging.read_tags(path)["title"] == "Inny"
+    if fmt == "mp3":
+        assert path.read_bytes()[-before.st_size // 2 :] == tail
+
+
+def test_failed_patch_restores_the_old_tags(
+    files: dict[str, Path], app_env: config.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = files["mp3"]
+    tagging.write_tags(path, _album_tags(), JPEG)
+    before = path.read_bytes()
+    fsync, calls = os.fsync, []
+
+    def broken(fd: int) -> None:
+        calls.append(fd)
+        if len(calls) == 1:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", broken)
+    with pytest.raises(OSError):
+        tagging.write_tags(path, _album_tags(title="Inny"), JPEG)
+
+    assert path.read_bytes() == before
+    assert _clean(path, app_env)
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_nothing_is_written_when_nothing_changes(files: dict[str, Path], fmt: str) -> None:
+    path = files[fmt]
+    tagging.write_tags(path, _album_tags(), JPEG)
+    before = path.stat()
+    tagging.write_tags(path, _album_tags(), JPEG)
+    tagging.drop_album_gain(path)
+    after = path.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)

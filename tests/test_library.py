@@ -14,7 +14,9 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -23,7 +25,7 @@ import mutagen
 import pytest
 from PIL import Image
 
-from app import config, covers, db, library, pool, preview, tagging
+from app import config, covers, db, library, paths, pool, preview, tagging
 from app.metadata import musicbrainz, ytmusic
 from app.models import BasicTags, Preview, Source, TrackMeta
 from app.worker import entry
@@ -340,6 +342,55 @@ def test_scan_keeps_an_album_in_a_folder_that_cannot_be_listed(
     assert _rows() == before
 
 
+def test_scan_removes_old_copies_of_interrupted_writes(
+    lib: config.Config, sine_files, monkeypatch, caplog
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    empty = lib.library / "X"
+    empty.mkdir()
+    code = "0123456789abcdef" * 2
+    stuck = folder / f".dlad-{code[::-1]}.dlad-part"
+    ours = [folder / f".dlad-{code}.dlad-part", empty / f".dlad-move-{code}.dlad-part", stuck]
+    similar = [
+        ".dlad-note.txt",
+        "x.dlad-part",
+        f".dlad-{code[1:]}.dlad-part",
+        f".dlad-{code}0.dlad-part",
+        f".dlad-{code.upper()}.dlad-part",
+        f".dlad-move-{code}.dlad-part.opus",
+        f".dlad-{code}.dlad-part\n",
+    ]
+    for path in (*ours, *(folder / name for name in similar)):
+        path.write_bytes(b"half")
+        os.utime(path, (1, 1))  # a copy gets the time of its source, however old
+    link, inner = (folder / f".dlad-{c * 32}.dlad-part" for c in "ab")
+    link.symlink_to(folder / "cover.jpg")
+    inner.mkdir()
+    before = _names(lib.library)
+    _scan()
+    assert _names(lib.library) == before  # written just now
+
+    now, unlink = time.time(), paths.safe_unlink
+
+    def refuse(path: Any) -> bool:
+        if Path(path) == stuck:
+            raise OSError(errno.EIO, "Input/output error")
+        return unlink(path)
+
+    monkeypatch.setattr(paths, "safe_unlink", refuse)
+    monkeypatch.setattr(paths.time, "time", lambda: now + 25 * 3600)
+    with library.changing_files():  # exFAT forgets when a copy was made, a move may be running
+        _scan()
+    assert _names(lib.library) == before
+
+    assert _scan()["state"] == "done"
+
+    gone = {p.relative_to(lib.library).as_posix() for p in ours if p != stuck}
+    assert _names(lib.library) == [name for name in before if name not in gone]
+    assert stuck.name in caplog.text
+    assert len(_rows()[1]) == 3
+
+
 def test_scan_layouts_for_singles_and_playlists(lib: config.Config, sine_files) -> None:
     _put(sine_files["opus"], lib.library / "Artist" / "Single" / "Song.opus", title="Song")
     _put(sine_files["opus"], lib.library / "Playlisty" / "Mix" / "01 - A - B.opus", title="B")
@@ -600,7 +651,7 @@ def test_move_to_a_full_disk_says_so(lib: config.Config, sine_files, monkeypatch
     def full(*_a: Any, **_kw: Any) -> None:
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr(library.paths, "atomic_move", full)
+    monkeypatch.setattr(os, "rename", full)
     r = api_client().post(f"/api/library/{_album_id(folder)}/move", json={"folder": "X/Y"})
 
     assert r.status_code == 500
@@ -659,6 +710,405 @@ def test_failed_move_removes_only_the_folders_it_made(
     assert _names(target) == left
     assert len(_names(folder)) == 4
     assert _rows() == before
+
+
+class TwoDisks:
+    """The library and the added folder lie on two filesystems. `vanish` takes one away the way
+    an unplugged disk goes: its paths are gone, `plug_in` brings it back."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *roots: Path) -> None:
+        self.roots, self.rename, self.gone = roots, os.rename, {}
+
+        def rename(src: Any, dst: Any, **kw: Any) -> None:
+            if self.disk(src) != self.disk(dst):
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            self.rename(src, dst, **kw)
+
+        monkeypatch.setattr(os, "rename", rename)
+
+    def disk(self, path: Any) -> Path | None:
+        return next((r for r in self.roots if Path(path).is_relative_to(r)), None)
+
+    def vanish(self, root: Path) -> None:
+        self.gone[root] = root.with_name(f"{root.name}-unplugged")
+        self.rename(root, self.gone[root])
+
+    def plug_in(self, root: Path) -> None:
+        assert not root.exists(), "a folder was made where the disk belongs"
+        self.rename(self.gone.pop(root), root)
+
+
+@pytest.fixture
+def two_disks(lib: config.Config, monkeypatch: pytest.MonkeyPatch) -> TwoDisks:
+    return TwoDisks(monkeypatch, lib.library, lib.folders[0])
+
+
+def _unplugged(root: Path) -> str:
+    return f"Folder {root} jest odłączony albo niedostępny. Podłącz dysk i spróbuj ponownie."
+
+
+def _move_to(album_id: int, target: Path, folder: str = "X/Y") -> Any:
+    body = {"folder": folder, "target_root": str(target)}
+    return api_client().post(f"/api/library/{album_id}/move", json=body)
+
+
+def _visible(folder: Path) -> list[str]:
+    return [p.name for p in folder.rglob("*") if p.is_file() and not p.name.startswith(".")]
+
+
+@pytest.mark.parametrize("nth", [1, 3])
+@pytest.mark.parametrize("side", ["target", "source"])
+def test_move_between_disks_survives_a_disk_that_vanishes(
+    lib: config.Config, sine_files, monkeypatch, two_disks: TwoDisks, side: str, nth: int
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id, files, rows = _album_id(folder), _contents(folder), _rows()
+    target = lib.folders[0]
+    lost = target if side == "target" else lib.library
+    copy, copies = shutil.copyfileobj, []
+
+    def unplug(fin: Any, fout: Any, *args: Any) -> None:
+        copies.append(fin)
+        if len(copies) == nth:
+            fout.write(fin.read(100))
+            two_disks.vanish(lost)
+            if side == "source":
+                raise OSError(errno.EIO, "Input/output error")
+        copy(fin, fout, *args)
+
+    monkeypatch.setattr(shutil, "copyfileobj", unplug)
+    r = _move_to(album_id, target)
+
+    assert (r.status_code, r.json()["detail"]["message_pl"]) == (409, _unplugged(lost))
+    again = _move_to(album_id, target)
+    assert again.json()["detail"]["message_pl"] == _unplugged(lost)
+    two_disks.plug_in(lost)
+    assert _contents(folder) == files and _rows() == rows
+    if side == "source":
+        assert _names(target) == []
+    _scan()
+    assert _visible(target) == [] and _rows() == rows
+
+    r = _move_to(album_id, target)
+
+    assert r.status_code == 200, r.text
+    assert _contents(target / "X" / "Y") == files  # no hidden copies either
+    assert not folder.exists()
+    assert all(Path(t["path"]).is_relative_to(target) for t in _rows()[1])
+
+
+@pytest.mark.parametrize("when", ["second name", "last name", "store"])
+def test_move_repeated_after_the_disk_vanished_at_the_end_completes(
+    lib: config.Config, sine_files, monkeypatch, two_disks: TwoDisks, when: str
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id, files, target = _album_id(folder), _contents(folder), lib.folders[0]
+    rename, update, renamed = os.rename, library._update_paths, []
+
+    def unplug(src: Any, dst: Any, **kw: Any) -> None:
+        if Path(src).name.startswith(".dlad-move-"):
+            renamed.append(dst)
+            if len(renamed) == {"second name": 2, "last name": 4}.get(when):
+                two_disks.vanish(target)
+        rename(src, dst, **kw)
+
+    def lose(*args: Any) -> None:
+        if when == "store" and not two_disks.gone and folder.exists() and len(renamed) == 4:
+            two_disks.vanish(target)
+            raise OSError(errno.EIO, "Input/output error")
+        update(*args)
+
+    monkeypatch.setattr(os, "rename", unplug)
+    monkeypatch.setattr(library, "_update_paths", lose)
+    r = _move_to(album_id, target)
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "disconnected")
+    two_disks.plug_in(target)
+    assert _contents(folder) == files
+    ours = len(_visible(target))
+    assert ours == {"second name": 1, "last name": 3, "store": 4}[when]
+    renamed.append("done")
+
+    r = _move_to(album_id, target)
+
+    assert r.status_code == 200, r.text
+    assert _contents(target / "X" / "Y") == files
+    assert not folder.exists()
+    assert all(Path(t["path"]).is_relative_to(target) for t in _rows()[1])
+
+
+@pytest.mark.parametrize("disks", [1, 2])
+def test_move_takes_over_only_identical_files(
+    lib: config.Config, sine_files, monkeypatch, request, disks: int
+) -> None:
+    if disks == 2:
+        request.getfixturevalue("two_disks")
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id, files, rows, target = _album_id(folder), _contents(folder), _rows(), lib.folders[0]
+    there = target / "X" / "Y"
+    there.mkdir(parents=True)
+    hall, cover = "02 - Hall.opus", "cover.jpg"
+    (there / cover).write_bytes(files[cover])
+
+    def collides(names: str) -> None:
+        before = _contents(there)
+        r = _move_to(album_id, target)
+        assert (r.status_code, r.json()["detail"]["code"]) == (409, "collision")
+        assert r.json()["detail"]["message_pl"] == f"W nowym folderze są już pliki: {names}."
+        assert _contents(there) == before and _contents(folder) == files and _rows() == rows
+
+    (there / hall).write_bytes(files[hall][:-1] + b"?")  # same size
+    collides(hall)
+    (there / hall).write_bytes(files[hall])
+    with monkeypatch.context() as m:  # one folder seen under two paths: nothing to take over
+        m.setattr(paths, "same_folder", lambda *_a: True)
+        collides(f"{hall}, {cover}")
+    (there / cover).unlink()
+    (there / cover).symlink_to(folder / cover)
+    collides(cover)
+    (there / cover).unlink()
+
+    # A failure leaves the files that were there, and only them.
+    with monkeypatch.context() as m:
+        m.setattr(library, "_update_paths", lambda *_a: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            _move_to(album_id, target)
+    assert list(_contents(there)) == [hall] and _contents(folder) == files and _rows() == rows
+
+    assert _move_to(album_id, target).status_code == 200
+    assert _contents(there) == files and not folder.exists()
+
+
+@pytest.mark.parametrize("fails", ["rename", "sync"])
+def test_move_between_disks_that_fails_at_the_end_changes_nothing(
+    lib: config.Config, sine_files, monkeypatch, two_disks: TwoDisks, fails: str
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    files, rows, target = _contents(folder), _rows(), lib.folders[0]
+    rename, fsync = os.rename, os.fsync
+    renamed: list[Any] = []
+
+    def broken_rename(src: Any, dst: Any, **kw: Any) -> None:
+        if Path(src).name.startswith(".dlad-move-"):
+            renamed.append(dst)
+            if len(renamed) == 3:
+                raise OSError(errno.EIO, "Input/output error")
+        rename(src, dst, **kw)
+
+    def broken_sync(fd: int) -> None:
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError(errno.EIO, "Input/output error")
+        fsync(fd)
+
+    if fails == "rename":
+        monkeypatch.setattr(os, "rename", broken_rename)
+    else:
+        monkeypatch.setattr(os, "fsync", broken_sync)
+    r = _move_to(_album_id(folder), target)
+
+    assert r.status_code == 500
+    assert _contents(folder) == files and _rows() == rows
+    assert _names(target) == []
+
+
+@pytest.mark.parametrize("where", ["same disk", "other disk", "letter case"])
+def test_move_that_cannot_be_stored_puts_the_files_back(
+    lib: config.Config, sine_files, monkeypatch, request, where: str
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    files, rows, target = _contents(folder), _rows(), lib.library
+    name = "X/Y"
+    if where == "other disk":
+        request.getfixturevalue("two_disks")
+        target = lib.folders[0]
+    elif where == "letter case":
+        request.getfixturevalue("ignores_case")
+        name = "nora bright/two rooms"
+    names = _names(lib.library)
+
+    def full(*_a: Any) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(library, "_update_paths", full)
+    with pytest.raises(sqlite3.OperationalError):
+        asyncio.run(library.move_album(_album_id(folder), name, str(target)))
+
+    assert _contents(folder) == files and _rows() == rows
+    assert _names(lib.library) == names and _names(lib.folders[0]) == []
+
+
+def test_move_between_disks_counts_when_a_source_cannot_be_deleted(
+    lib: config.Config, sine_files, monkeypatch, caplog, two_disks: TwoDisks
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    files, target = _contents(folder), lib.folders[0]
+    unlink = os.unlink
+
+    def refuse(path: Any, **kw: Any) -> None:
+        if Path(path) == folder / "02 - Hall.opus":
+            raise OSError(errno.EIO, "Input/output error")
+        unlink(path, **kw)
+
+    monkeypatch.setattr(os, "unlink", refuse)
+    r = _move_to(_album_id(folder), target)
+
+    assert r.status_code == 200, r.text
+    assert _contents(target / "X" / "Y") == files
+    assert _names(folder) == ["02 - Hall.opus"]
+    assert "02 - Hall.opus" in caplog.text
+    assert all(Path(t["path"]).is_relative_to(target) for t in _rows()[1])
+
+
+def test_moves_wait_for_each_other(lib: config.Config, sine_files, two_disks: TwoDisks) -> None:
+    """A second request during a long copy must not remove its hidden files or store the album
+    in another folder than its tracks."""
+    folder = _two_rooms(lib.library, sine_files)
+    _scan()
+    album_id, files, target = _album_id(folder), _contents(folder), str(lib.folders[0])
+
+    async def both() -> None:
+        await asyncio.gather(
+            library.move_album(album_id, "X/Y", target), library.move_album(album_id, "X/Z", target)
+        )
+
+    asyncio.run(both())
+
+    albums, tracks = _rows()
+    new = Path(albums[0]["folder_path"])
+    assert _contents(new) == files
+    assert {Path(t["path"]).parent for t in tracks} == {new}
+    assert sorted(_visible(Path(target))) == sorted(files) and not folder.exists()
+
+
+@pytest.mark.parametrize("left", ["nothing", "empty folder"])
+def test_library_says_that_the_disk_is_disconnected(
+    lib: config.Config, sine_files, monkeypatch, two_disks: TwoDisks, left: str
+) -> None:
+    _folder, album_id = _with_release(lib.library, sine_files)
+    rows = _rows()
+    two_disks.vanish(lib.library)
+    if left == "empty folder":  # an unmounted disk leaves it
+        lib.library.mkdir()
+    message = _unplugged(lib.library)
+    client = api_client()
+
+    for r in (
+        _move_to(album_id, lib.folders[0]),
+        client.post(f"/api/library/{album_id}/refresh"),
+        client.post(f"/api/library/{album_id}/refresh/apply"),
+    ):
+        assert (r.status_code, r.json()["detail"]["message_pl"]) == (409, message)
+    assert _names(lib.folders[0]) == [] and _rows() == rows
+    assert not lib.library.exists() or _names(lib.library) == []
+
+
+def test_move_to_a_disconnected_disk_makes_no_folder_there(
+    lib: config.Config, sine_files, two_disks: TwoDisks
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    target = lib.folders[0]
+    _put(sine_files["opus"], target / "A" / "B" / "01 - Other.opus", title="Other")
+    _scan()
+    two_disks.vanish(target)
+
+    r = _move_to(_album_id(folder), target)
+
+    assert (r.status_code, r.json()["detail"]["message_pl"]) == (409, _unplugged(target))
+    assert not target.exists()
+    target.mkdir()  # the disk was formatted: empty, but it works
+    assert _move_to(_album_id(folder), target).status_code == 200
+
+
+def test_refresh_on_a_vanished_disk_hides_no_music(
+    lib: config.Config, sine_files, monkeypatch, two_disks: TwoDisks
+) -> None:
+    folder, album_id = _with_release(lib.library, sine_files)
+    rows, rename, renamed = _rows(), os.rename, []
+
+    def unplug(src: Any, dst: Any, **kw: Any) -> None:
+        renamed.append(dst)
+        if len(renamed) == 2:
+            two_disks.vanish(lib.library)
+        rename(src, dst, **kw)
+
+    monkeypatch.setattr(os, "rename", unplug)
+    r = api_client().post(f"/api/library/{album_id}/refresh/apply")
+
+    assert (r.status_code, r.json()["detail"]["message_pl"]) == (409, _unplugged(lib.library))
+    assert not lib.library.exists()
+    assert _rows() == rows
+    two_disks.plug_in(lib.library)
+    assert len(_visible(folder)) == 4
+
+
+def test_refresh_reports_a_disk_that_vanishes_between_files_once(
+    lib: config.Config, sine_files, monkeypatch, two_disks: TwoDisks
+) -> None:
+    _folder, album_id = _with_release(lib.library, sine_files)
+    write, written = tagging.write_tags, []
+
+    def unplug(path: Any, *args: Any) -> None:
+        written.append(path)
+        if len(written) == 2:
+            two_disks.vanish(lib.library)
+        write(path, *args)
+
+    monkeypatch.setattr(library.tagging, "write_tags", unplug)
+    errors = asyncio.run(library.refresh_apply(album_id))["errors"]
+
+    assert errors == [_unplugged(lib.library)]
+    assert not lib.library.exists()
+
+
+@pytest.mark.parametrize("nth", [1, 3])
+def test_cover_change_on_a_vanished_disk_is_completed_later(
+    lib: config.Config, sine_files, monkeypatch, two_disks: TwoDisks, nth: int
+) -> None:
+    folder = _two_rooms(lib.library, sine_files)
+    (folder / "cover.jpg").unlink()
+    _scan()
+    album_id = _album_id(folder)
+    db.execute(
+        "INSERT INTO library_covers (album_id, source_path, source_size, source_mtime, cover_id) "
+        "VALUES (?, 'old', 1, 1, 'old')",
+        (album_id,),
+    )
+    blue = lib.data_dir / "blue.jpg"
+    blue.write_bytes(_jpeg("blue"))
+
+    async def image(_id: str) -> Path:
+        return blue
+
+    monkeypatch.setattr(library.covers, "get_candidate", lambda _id: object())
+    monkeypatch.setattr(library.covers, "full_image", image)
+    write, written = tagging.write_tags, []
+
+    def unplug(path: Any, *args: Any) -> None:
+        written.append(path)
+        if len(written) == nth:
+            two_disks.vanish(lib.library)
+        write(path, *args)
+
+    monkeypatch.setattr(library.tagging, "write_tags", unplug)
+    change = lambda: api_client().post(f"/api/library/{album_id}/cover", json={"cover_id": "c"})  # noqa: E731
+    for _ in range(2):  # the second time the disk is gone from the start
+        r = change()
+        assert (r.status_code, r.json()["detail"]["code"]) == (409, "disconnected")
+        assert r.json()["detail"]["message_pl"] == _unplugged(lib.library)
+    assert _rows()[0][0]["cover_path"] == str(folder / "cover.jpg")
+    assert db.query("SELECT * FROM library_covers") == []
+    two_disks.plug_in(lib.library)
+
+    r = change()
+
+    assert r.status_code == 200 and r.json()["errors"] == []
+    new = (folder / "cover.jpg").read_bytes()
+    assert all(library._embedded_cover(Path(t["path"])) == new for t in _rows()[1])
 
 
 def test_cover_on_a_full_disk_says_so(lib: config.Config, sine_files, monkeypatch) -> None:
@@ -854,27 +1304,39 @@ def test_failed_refresh_removes_only_the_folders_it_made(
     assert _rows() == before
 
 
-@pytest.mark.parametrize("phase", ["staging", "final"])
+def _renames(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Names of the renamed files, in order."""
+    rename, seen = os.rename, []
+
+    def spy(src: Any, dst: Any, **kw: Any) -> None:
+        if Path(src).suffix in library.AUDIO_FORMATS:
+            seen.append((Path(src).name, Path(dst).name))
+        rename(src, dst, **kw)
+
+    monkeypatch.setattr(os, "rename", spy)
+    return seen
+
+
+@pytest.mark.parametrize(("names", "nth"), [("new", 2), ("swap", 1), ("swap", 2), ("swap", 3)])
 def test_refresh_that_fails_while_renaming_changes_nothing(
-    lib: config.Config, sine_files, monkeypatch, phase: str
+    lib: config.Config, sine_files, monkeypatch, names: str, nth: int
 ) -> None:
-    folder, album_id = _with_release(lib.library, sine_files)
+    folder, album_id = (_with_release if names == "new" else _swapped)(lib.library, sine_files)
     files, rows = _contents(folder), _rows()
     rename = os.rename
-    calls: list[str] = []
+    calls: list[Any] = []
 
     def full(src: Any, dst: Any, **kw: Any) -> None:
-        if Path(dst).name.startswith(".dlad-refresh") == (phase == "staging"):
-            calls.append(Path(dst).name)
-            if len(calls) == 2:
-                raise OSError(errno.ENOSPC, "No space left on device")
+        calls.append(dst)
+        if len(calls) == nth:
+            raise OSError(errno.ENOSPC, "No space left on device")
         rename(src, dst, **kw)
 
     monkeypatch.setattr(os, "rename", full)
     r = api_client().post(f"/api/library/{album_id}/refresh/apply")
 
     assert r.json()["detail"]["code"] == "move_failed"
-    assert len(calls) >= 2
+    assert len(calls) >= nth
     assert _contents(folder) == files
     assert _rows() == rows
 
@@ -903,13 +1365,12 @@ def test_refresh_that_cannot_store_the_new_names_restores_the_old(
     assert _rows() == rows
 
 
-def test_refresh_swaps_the_names_of_two_tracks(lib: config.Config, sine_files) -> None:
-    folder = lib.library / "nora bright" / "Two Rooms"
+def _swapped(lib_root: Path, sine: dict[str, Path]) -> tuple[Path, int]:
+    """An album of two files, each with the name of the other one."""
+    folder = lib_root / "nora bright" / "Two Rooms"
     room, hall = folder / "1-01 - Room One.opus", folder / "1-02 - Hall.opus"
-    covers_of = {"Room One": _jpeg("blue"), "Hall": _jpeg("red")}
-    # Each file carries the name of the other one.
-    _put(sine_files["opus"], room, title="Hall", track=2, cover=covers_of["Hall"])
-    _put(sine_files["opus"], hall, title="Room One", track=1, cover=covers_of["Room One"])
+    _put(sine["opus"], room, title="Hall", track=2, cover=_jpeg("red"))
+    _put(sine["opus"], hall, title="Room One", track=1, cover=_jpeg("blue"))
     for path, gain in ((room, "222"), (hall, "111")):
         audio = mutagen.File(path)
         audio["R128_TRACK_GAIN"] = gain
@@ -917,6 +1378,60 @@ def test_refresh_swaps_the_names_of_two_tracks(lib: config.Config, sine_files) -
     _scan()
     album_id = _album_id(folder)
     db.execute("UPDATE library_albums SET mb_release_id = ? WHERE id = ?", (RELEASE_ID, album_id))
+    return folder, album_id
+
+
+def test_refresh_hides_no_file_whose_new_name_is_free(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    """A disk that vanishes halfway must not leave music under hidden names."""
+    _folder, album_id = _with_release(lib.library, sine_files)
+    seen = _renames(monkeypatch)
+    asyncio.run(library.refresh_apply(album_id))
+    assert sorted(seen) == [
+        ("01 - room one.mp3", "1-01 - Room One.mp3"),
+        ("01 - room one.opus", "1-01 - Room One.opus"),
+        ("02 - Hall.opus", "1-02 - Hall.opus"),
+    ]
+
+
+def test_refresh_renames_a_chain_from_its_free_end(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    folder = lib.library / "nora bright" / "Two Rooms"
+    names = ["1-01 - Room One.opus", "1-02 - Hall.opus", "1-03 - Stairs.opus"]
+    _put(sine_files["opus"], folder / "x.opus", title="Room One", track=1)
+    _put(sine_files["opus"], folder / names[0], title="Hall", track=2)
+    _put(sine_files["opus"], folder / names[1], title="Stairs", track=3)
+    _scan()
+    album_id = _album_id(folder)
+    db.execute("UPDATE library_albums SET mb_release_id = ? WHERE id = ?", (RELEASE_ID, album_id))
+    seen = _renames(monkeypatch)
+
+    asyncio.run(library.refresh_apply(album_id))
+
+    assert seen == [(names[1], names[2]), (names[0], names[1]), ("x.opus", names[0])]
+    assert [tagging.read_tags(folder / n)["title"] for n in names] == ["Room One", "Hall", "Stairs"]
+    assert sorted(t["path"] for t in _rows()[1]) == [str(folder / n) for n in names]
+
+
+def test_refresh_order_ends_when_two_files_want_one_name(lib: config.Config) -> None:
+    folder = lib.library / "A"
+    folder.mkdir()
+    x, a, b = (folder / f"{n}.opus" for n in "xab")
+    for path in (x, a, b):
+        path.write_bytes(b"1")
+    steps = library._in_free_order([(x, a), (a, b), (b, a)])
+    assert [d for _s, d in steps].count(a) == 2  # the second one fails, and all go back
+
+
+def test_refresh_swaps_the_names_of_two_tracks(lib: config.Config, sine_files, monkeypatch) -> None:
+    folder, album_id = _swapped(lib.library, sine_files)
+    room, hall = folder / "1-01 - Room One.opus", folder / "1-02 - Hall.opus"
+    covers_of = {"Room One": _jpeg("blue"), "Hall": _jpeg("red")}
+    # Left by a disk that vanished during an earlier swap; it may be somebody's only copy.
+    hidden = folder / ".dlad-refresh-0.opus"
+    hidden.write_bytes(b"music")
     for video_id, path in (("vid-hall", room), ("vid-room", hall)):
         db.execute(
             "INSERT INTO archive (video_id, chapter_index, format, path, album_id, downloaded_at) "
@@ -924,11 +1439,14 @@ def test_refresh_swaps_the_names_of_two_tracks(lib: config.Config, sine_files) -
             (video_id, str(path), album_id),
         )
     ids = {t["title"]: t["id"] for t in _rows()[1]}
+    seen = _renames(monkeypatch)
 
     out = asyncio.run(library.refresh_apply(album_id))
 
     assert out["errors"] == [] and out["renamed"] == 2
-    assert _names(folder) == [room.name, hall.name]
+    assert len([dst for _src, dst in seen if dst.startswith(".")]) == 1
+    assert hidden.read_bytes() == b"music"
+    assert _names(folder) == [hidden.name, room.name, hall.name]
     for path, title, track, gain in ((room, "Room One", 1, "111"), (hall, "Hall", 2, "222")):
         tags = tagging.read_tags(path)
         assert (tags["title"], tags["track_number"]) == (title, track)
