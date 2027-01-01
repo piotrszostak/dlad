@@ -457,19 +457,32 @@ function setMbBusy(ctx, busy) {
 
 // Shows the spinner, posts and returns {data} or {error}, with stale: true when the user closed the
 // panel, opened another one or left the page meanwhile, so a late answer never replaces it.
-async function mbRequest(ctx, from, heading, waitText, url) {
+// releaseId: the edition the user has just picked, saved first.
+async function mbRequest(ctx, from, heading, waitText, url, releaseId) {
   const label = el('span', { text: waitText });
   const token = ctx.showPanel(from, heading, spinner(label));
   ctx.panelTimer = setTimeout(() => { label.textContent = tr('MusicBrainz odpowiada wolno, czekam…'); }, SLOW_MB_MS);
   setMbBusy(ctx, true);
   let result;
   try {
+    if (releaseId) await api.put(`/library/${ctx.album.id}/release`, { mb_release_id: releaseId });
     result = { data: await api.post(url) };
   } catch (err) {
     result = { error: err };
   }
   setMbBusy(ctx, false);
   return { ...result, stale: ctx.panelToken !== token || !ctx.isOpen() };
+}
+
+// The files do not tell how many tracks the album has and editions of different sizes fit them.
+// Returns false when the error is another one.
+function releaseChoice(ctx, from, title, err, pick) {
+  if (api.errorCode(err) !== 'choose_release') return false;
+  const choices = api.errorReleases(err).map((r) => button(
+    [tracksText(r.total_tracks), r.total_discs > 1 ? counted(r.total_discs, 'płyta', 'płyty', 'płyt') : null, r.release_year].filter(Boolean).join(' · '),
+    () => pick(r.mb_release_id), { kind: 'outline lib-big' }));
+  ctx.showPanel(from, title, el('p', { text: tr('Które wydanie masz?') }), el('div', { class: 'lib-panel-foot' }, choices));
+  return true;
 }
 
 const shown = (value) => (value === null || value === undefined || value === '' ? '—' : String(value));
@@ -489,10 +502,11 @@ function trackChanges(t) {
     (t.changes || []).map((c) => el('div', { class: 'small' }, el('span', { class: 'muted', text: `${c.label}: ` }), change(c.old, c.new))));
 }
 
-async function refreshDiff(ctx, from) {
+async function refreshDiff(ctx, from, releaseId) {
   const { album } = ctx;
-  const res = await mbRequest(ctx, from, tr('Odśwież metadane'), tr('Pobieram dane z MusicBrainz…'), `/library/${album.id}/refresh`);
+  const res = await mbRequest(ctx, from, tr('Odśwież metadane'), tr('Pobieram dane z MusicBrainz…'), `/library/${album.id}/refresh`, releaseId);
   if (res.stale) return;
+  if (res.error && releaseChoice(ctx, from, tr('Odśwież metadane'), res.error, (id) => refreshDiff(ctx, from, id))) return;
   if (res.error) {
     ctx.showPanel(from, tr('Odśwież metadane'), errorLine(api.errorMessage(res.error, tr('Nie udało się pobrać danych z MusicBrainz.'))));
     return;
@@ -523,9 +537,9 @@ async function refreshDiff(ctx, from) {
     el('p', { class: 'muted small', text: tr('Muzyka nie będzie pobierana ponownie; zmienią się tylko tagi i nazwy plików.') }), apply);
 }
 
-async function completeness(ctx, from) {
+async function completeness(ctx, from, releaseId) {
   const { album } = ctx;
-  const res = await mbRequest(ctx, from, tr('Sprawdź kompletność'), tr('Porównuję z wydaniem w MusicBrainz…'), `/library/${album.id}/completeness`);
+  const res = await mbRequest(ctx, from, tr('Sprawdź kompletność'), tr('Porównuję z wydaniem w MusicBrainz…'), `/library/${album.id}/completeness`, releaseId);
   // The check may change the reasons to review: the tile follows even if the panel moved on, but then
   // the page is not drawn again, because that would close whatever the user has opened since.
   const next = res.data ? await act(api.get(`/library/${album.id}`)) : null;
@@ -534,6 +548,7 @@ async function completeness(ctx, from) {
     else ctx.update(next);
   }
   if (res.stale || !ctx.isOpen()) return;
+  if (res.error && releaseChoice(ctx, ctx.mbButtons[1], tr('Sprawdź kompletność'), res.error, (id) => completeness(ctx, ctx.mbButtons[1], id))) return;
   if (res.error) {
     ctx.showPanel(ctx.mbButtons[1], tr('Sprawdź kompletność'), errorLine(api.errorMessage(res.error, tr('Nie udało się sprawdzić kompletności.'))));
     return;

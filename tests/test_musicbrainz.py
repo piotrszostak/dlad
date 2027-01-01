@@ -412,3 +412,115 @@ def test_normalize() -> None:
 
 def test_query_escapes_quotes(fake) -> None:
     assert mb._escape_phrase('Say "Hi" \\o/') == 'Say \\"Hi\\" \\\\o/'
+
+
+# ------------------------------------------------------------------ albums of unknown size
+
+
+def _hints(at_least: int) -> mb.DiscHints:
+    return mb.DiscHints(discs=1, discs_known=False, totals={}, at_least={1: at_least})
+
+
+async def test_unknown_size_accepts_files_that_are_a_whole_edition(fake) -> None:
+    """Ten files without a total and editions of 10, 11 and 13 tracks: nothing to ask about."""
+    f = fake("search_northern.json")
+    raw = _load("release_5e6dbe18-107e-5ec1-964d-c9396f6bf3e7.json")
+
+    found = await mb.match_unknown_size(mb.release_from_json(raw), _hints(10))
+
+    assert found.release is not None and found.release.mb_release_id == raw["id"]
+    assert len(f.calls) <= mb.MAX_REQUESTS_PER_ALBUM
+
+
+async def test_unknown_size_says_when_no_edition_is_big_enough(fake) -> None:
+    fake("search_northern.json")
+    raw = _load("release_5e6dbe18-107e-5ec1-964d-c9396f6bf3e7.json")
+
+    found = await mb.match_unknown_size(mb.release_from_json(raw), _hints(14))
+
+    assert found.release is None and not found.choices
+    assert found.reasons == ["MusicBrainz nie ma wydania, do którego pasują numery tych utworów."]
+
+
+def _edition(rid: str, group: str, date: str | None, *discs: int) -> dict:
+    return {
+        "id": rid,
+        "title": "Kid A",
+        "artist-credit": [{"name": "Radiohead", "artist": {"id": "x", "name": "Radiohead"}}],
+        "release-group": {"id": group},
+        "date": date,
+        "media": [
+            {
+                "position": d,
+                "track-count": n,
+                "tracks": [_edition_track(i) for i in range(1, n + 1)],
+            }
+            for d, n in enumerate(discs, start=1)
+        ],
+    }
+
+
+def _edition_track(number: int) -> dict:
+    return {"position": number, "title": f"T{number}", "length": 200_000}
+
+
+@pytest.fixture
+def editions(monkeypatch: pytest.MonkeyPatch):
+    def install(*releases: dict) -> None:
+        async def get_json(url: str, *, params: dict, **_kw: Any) -> dict:
+            if "query" in params:
+                return {"releases": list(releases)}
+            if group := params.get("release-group"):
+                return {"releases": [r for r in releases if r["release-group"]["id"] == group]}
+            return next(r for r in releases if url.endswith(r["id"]))
+
+        monkeypatch.setattr(fetch, "get_json", get_json)
+
+    return install
+
+
+def _first_track() -> Any:
+    return mb.release_from_json(_edition(_rid(0), "x", None, 1))
+
+
+def _rid(n: int) -> str:
+    return f"{n:08d}-0000-0000-0000-000000000000"
+
+
+async def test_unknown_size_does_not_take_a_track_for_the_single_of_the_same_title(
+    editions,
+) -> None:
+    """Only the title track is on disk: the one-track single must not make it "complete"."""
+    editions(
+        _edition(_rid(1), "single", "2000", 1),
+        _edition(_rid(2), "album", "2000", 10),
+        _edition(_rid(3), "album", "2001", 10),
+    )
+    found = await mb.match_unknown_size(_first_track(), _hints(1))
+
+    assert found.release is None
+    assert [c.total_tracks for c in found.choices] == [1, 10]
+
+
+async def test_unknown_size_choices_differ_and_show_the_first_year(editions) -> None:
+    editions(
+        _edition(_rid(1), "album", None, 10),
+        _edition(_rid(2), "album", "2000", 10),
+        _edition(_rid(3), "album", "2003", 6, 6),
+        _edition(_rid(4), "album", "2004", 7, 5),
+    )
+    hints = mb.DiscHints(discs=1, discs_known=False, totals={}, at_least={1: 1})
+    found = await mb.match_unknown_size(_first_track(), hints)
+    assert found.release is not None and found.release.total_tracks == 10
+
+    hints = mb.DiscHints(discs=2, discs_known=True, totals={}, at_least={1: 1})
+    found = await mb.match_unknown_size(_first_track(), hints)
+    assert found.release is not None and found.release.total_discs == 2
+
+    editions(
+        _edition(_rid(1), "album", None, 10),
+        _edition(_rid(2), "album", "2000", 10),
+        _edition(_rid(5), "album", "2005", 12),
+    )
+    found = await mb.match_unknown_size(_first_track(), _hints(1))
+    assert [(c.total_tracks, c.release_year) for c in found.choices] == [(10, 2000), (12, 2005)]

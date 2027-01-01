@@ -28,7 +28,8 @@ Zmiany: `CHANGELOG.md` → 0.1.1; decyzje: `docs/decyzje.md` (2026-12-31).
 | Test na Windowsie przez WSL2, potem wpis w README | odwołany 2027-01-01 decyzją użytkownika: dlad nie wychodzi na Windows |
 | „Przeglądaj” z prawdziwym pendrivem | czeka na pendrive |
 | Wydanie 0.1.1 | zrobiony 2026-12-31 (tag `v0.1.1`), wysłane na serwer |
-| Wydanie 0.1.2 (dwie naprawy z „Unreleased”) | odłożone 2027-01-01 decyzją użytkownika: czeka na następne zmiany w aplikacji |
+| „Sprawdź kompletność” bez liczby utworów w tagach i bez całej płyty, z listą wydań | zrobiony 2027-01-01, sprawdzony na prawdziwym MusicBrainz |
+| Wydanie 0.1.2 (trzy zmiany z „Unreleased”) | odłożone 2027-01-01 do następnych zmian w aplikacji; ta zmiana już jest, można proponować |
 
 ## T27 odbiór końcowy (zamknięty 2026-12-29)
 

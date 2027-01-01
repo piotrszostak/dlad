@@ -88,5 +88,6 @@
  "Czytam foldery: {done} z {total} plików": "Reading folders: {done} of {total} files",
  "Szukam plików w folderach…": "Looking for files in the folders…",
  "Skan zatrzymany: nowe lub zmienione pliki {added}, usunięte {removed}.": "Scan stopped: new or changed files {added}, removed {removed}.",
- "Wykonawca, album, folder": "Artist, album, folder"
+ "Wykonawca, album, folder": "Artist, album, folder",
+ "Które wydanie masz?": "Which edition do you have?"
 }

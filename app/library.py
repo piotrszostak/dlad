@@ -77,6 +77,19 @@ class LibraryError(Exception):
         self.status = status
 
 
+class ChooseRelease(LibraryError):
+    """Editions of different sizes fit the files: the user picks one (`choose_release`).
+
+    `releases`: [{"mb_release_id", "release_year", "total_tracks", "total_discs"}].
+    """
+
+    def __init__(self, releases: list[dict]) -> None:
+        super().__init__(
+            "choose_release", tr("Pasuje kilka wydań o różnej liczbie utworów. Wybierz swoje."), 409
+        )
+        self.releases = releases
+
+
 # --------------------------------------------------------------------------- helpers
 
 
@@ -1030,10 +1043,12 @@ _FIELD_LABELS = {
 }
 
 
-def _tagged_track_total(tracks: list[Any]) -> int | None:
-    """Number of tracks of the whole album from the tags; None when they do not tell it."""
-    per_disc: dict[int, int] = {}
-    discs = 1
+def _disc_hints(tracks: list[Any]) -> musicbrainz.DiscHints:
+    """What the tags of these files (one format) say about the size of the whole album."""
+    totals: dict[int, int] = {}
+    highest: dict[int, int] = {}
+    files: Counter[int] = Counter()
+    stated = 0
     for lt in tracks:
         try:
             tags = tagging.read_tags(lt["path"])
@@ -1041,16 +1056,32 @@ def _tagged_track_total(tracks: list[Any]) -> int | None:
             log.info("MusicBrainz match: cannot read %s: %s", lt["path"], exc)
             continue
         disc = tags.get("disc_number") or 1
-        discs = max(discs, disc, tags.get("total_discs") or 1)
-        per_disc[disc] = max(per_disc.get(disc, 0), tags.get("total_tracks") or 0)
+        files[disc] += 1
+        highest[disc] = max(highest.get(disc, 0), tags.get("track_number") or 0)
+        stated = max(stated, tags.get("total_discs") or 0)
+        if total := tags.get("total_tracks"):
+            totals[disc] = max(totals.get(disc, 0), total)
+    return musicbrainz.DiscHints(
+        discs=max([1, stated, *files]),
+        discs_known=stated > 0,
+        totals=totals,
+        at_least={disc: max(n, highest[disc]) for disc, n in files.items()},
+    )
+
+
+def _tagged_track_total(hints: musicbrainz.DiscHints) -> int | None:
+    """Number of tracks of the whole album from the tags; None when they do not tell it."""
     # The total is that of one disc, so every disc has to be there.
-    if len(per_disc) < discs or not all(per_disc.values()):
+    if len(hints.totals) < hints.discs:
         return None
-    return sum(per_disc.values())
+    return sum(hints.totals.values())
 
 
-def _reference_release(row: Any, tracks: list[Any]) -> ReleaseMeta:
-    """The library album as a ReleaseMeta (for match_release); it may lack some tracks."""
+def _reference_release(
+    row: Any, tracks: list[Any]
+) -> tuple[ReleaseMeta, musicbrainz.DiscHints | None]:
+    """The library album as a ReleaseMeta; it may lack some tracks. The hints come along when
+    the tags do not tell the number of tracks of the whole album."""
     fmt = _most_common(t["format"] for t in tracks)
     one = [t for t in tracks if t["format"] == fmt]
     metas = [
@@ -1067,17 +1098,61 @@ def _reference_release(row: Any, tracks: list[Any]) -> ReleaseMeta:
         for t in one
     ]
     discs = max((t["disc"] or 1 for t in one), default=1)
-    return ReleaseMeta(
+    hints = _disc_hints(one)
+    total = _tagged_track_total(hints)
+    reference = ReleaseMeta(
         album=row["album"] or "",
         album_artist=row["album_artist"] or "",
         release_year=row["release_year"],
-        total_tracks=max(len(metas), _tagged_track_total(one) or 0),
+        total_tracks=max(len(metas), total or 0),
         total_discs=discs,
         compilation=False,
         mb_release_id=None,
         mb_release_group_id=None,
         tracks=metas,
     )
+    return reference, hints if total is None else None
+
+
+async def _find_release(row: Any, tracks: list[Any]) -> tuple[ReleaseMeta | None, list[str]]:
+    """(release when certain, reasons when not); ChooseRelease when the user has to pick one."""
+    reference, hints = await asyncio.to_thread(_reference_release, row, tracks)
+    if hints is not None:
+        found = await musicbrainz.match_unknown_size(reference, hints)
+        if found.choices:
+            raise ChooseRelease(
+                [
+                    {
+                        "mb_release_id": c.ref,
+                        "release_year": c.release_year,
+                        "total_tracks": c.total_tracks,
+                        "total_discs": c.total_discs,
+                    }
+                    for c in found.choices
+                ]
+            )
+        return found.release, found.reasons
+    match, release = await musicbrainz.match_release(
+        reference, prefer_multi_disc=reference.total_discs > 1, incomplete=True
+    )
+    return (release if match.status == "confident" else None), match.reasons
+
+
+def _store_release(album_id: int, release: ReleaseMeta) -> None:
+    db.execute(
+        "UPDATE library_albums SET mb_release_id = ?, mb_release_group_id = ? WHERE id = ?",
+        (release.mb_release_id, release.mb_release_group_id, album_id),
+    )
+
+
+async def choose_release(album_id: int, mb_release_id: str) -> None:
+    """Remember the edition picked by the user (after ChooseRelease)."""
+    _album_row(album_id)
+    try:
+        release = await musicbrainz.fetch_release(mb_release_id)
+    except fetch.FetchError as exc:
+        raise LibraryError("network", tr("MusicBrainz nie odpowiada: {exc}", exc=exc), 502) from exc
+    _store_release(album_id, release)
 
 
 async def _release_for(row: Any, tracks: list[Any]) -> ReleaseMeta:
@@ -1087,24 +1162,18 @@ async def _release_for(row: Any, tracks: list[Any]) -> ReleaseMeta:
     try:
         if row["mb_release_id"]:
             return await musicbrainz.fetch_release(row["mb_release_id"])
-        reference = await asyncio.to_thread(_reference_release, row, tracks)
-        match, release = await musicbrainz.match_release(
-            reference, prefer_multi_disc=reference.total_discs > 1, incomplete=True
-        )
+        release, reasons = await _find_release(row, tracks)
     except fetch.FetchError as exc:
         raise LibraryError("network", tr("MusicBrainz nie odpowiada: {exc}", exc=exc), 502) from exc
-    if match.status != "confident" or release is None or not release.mb_release_id:
+    if release is None or not release.mb_release_id:
         raise LibraryError(
             "no_match",
             # Each reason already says that nothing certain was found.
-            " ".join(match.reasons) or tr("Nie znaleziono pewnego wydania w MusicBrainz."),
+            " ".join(reasons) or tr("Nie znaleziono pewnego wydania w MusicBrainz."),
             409,
         )
     full = await musicbrainz.fetch_release(release.mb_release_id)
-    db.execute(
-        "UPDATE library_albums SET mb_release_id = ?, mb_release_group_id = ? WHERE id = ?",
-        (full.mb_release_id, full.mb_release_group_id, row["id"]),
-    )
+    _store_release(row["id"], full)
     return full
 
 

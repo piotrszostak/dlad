@@ -9,6 +9,9 @@ POST /library/{id}/move {"folder", "target_root"?}
 POST /library/{id}/refresh                    -> differences (nothing changes)
 POST /library/{id}/refresh/apply              -> album after writing tags and names
 POST /library/{id}/completeness {"fetch_missing"?} -> missing tracks / {"preview_id"}
+PUT /library/{id}/release {"mb_release_id"}    -> {"mb_release_id"}; the edition picked from
+                                                 the "releases" that refresh and completeness
+                                                 give with 409 choose_release
 POST /library/{id}/cover {"cover_id"}
 POST /library/{id}/open                       -> native mode only (409 container_mode)
 DELETE /library/{id}/archive                  -> {"removed"}
@@ -24,7 +27,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app import library
-from app.library import LibraryError
+from app.library import ChooseRelease, LibraryError
 
 router = APIRouter()
 
@@ -42,14 +45,19 @@ class CompletenessBody(BaseModel):
     fetch_missing: bool = False
 
 
+class ReleaseBody(BaseModel):
+    mb_release_id: str = Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+
+
 class CoverBody(BaseModel):
     cover_id: str = Field(min_length=1, max_length=128)
 
 
 def _raise(exc: LibraryError) -> NoReturn:
-    raise HTTPException(
-        status_code=exc.status, detail={"code": exc.code, "message_pl": exc.message_pl}
-    ) from exc
+    detail: dict[str, Any] = {"code": exc.code, "message_pl": exc.message_pl}
+    if isinstance(exc, ChooseRelease):
+        detail["releases"] = exc.releases
+    raise HTTPException(status_code=exc.status, detail=detail) from exc
 
 
 async def startup() -> None:
@@ -129,6 +137,15 @@ async def post_library_album_id_completeness(
         if body is not None and body.fetch_missing:
             return await library.fetch_missing(album_id)
         return await library.completeness(album_id)
+    except LibraryError as exc:
+        _raise(exc)
+
+
+@router.put("/library/{album_id}/release")
+async def put_library_album_id_release(album_id: int, body: ReleaseBody) -> dict:
+    try:
+        await library.choose_release(album_id, body.mb_release_id)
+        return {"mb_release_id": body.mb_release_id}
     except LibraryError as exc:
         _raise(exc)
 

@@ -603,6 +603,88 @@ def test_completeness_of_an_incomplete_album_still_compares_lengths(
     assert r.json()["detail"]["code"] == "no_match"
 
 
+def _tags_say(monkeypatch: pytest.MonkeyPatch, **tags: Any) -> None:
+    real = tagging.read_tags
+    monkeypatch.setattr(library.tagging, "read_tags", lambda path: {**real(path), **tags})
+
+
+DELUXE = "d692eae0-9f18-5927-a79a-247b3fc72ab0"
+
+
+def test_completeness_asks_for_the_edition_when_tags_do_not_tell_the_size(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    """Track 4 without a total fits editions of 10, 11 and 13 tracks: no made-up gaps."""
+    album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=201.0)
+    _tags_say(monkeypatch, total_tracks=None)
+    client = api_client()
+
+    for action in ("completeness", "refresh"):
+        r = client.post(f"/api/library/{album_id}/{action}")
+        assert r.status_code == 409
+        detail = r.json()["detail"]
+        assert detail["code"] == "choose_release"
+        sizes = [(c["total_tracks"], c["release_year"]) for c in detail["releases"]]
+        assert sizes == [(10, 2019), (11, 2019), (13, 2020)]
+    assert detail["releases"][2]["mb_release_id"] == DELUXE
+
+    r = client.put(f"/api/library/{album_id}/release", json={"mb_release_id": DELUXE})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"mb_release_id": DELUXE}  # the screen reads every answer as JSON
+    info = client.post(f"/api/library/{album_id}/completeness").json()
+    assert (info["present"], info["total"]) == (1, 13)
+
+
+def test_choosing_an_edition_rejects_a_bad_id(lib: config.Config, sine_files, monkeypatch) -> None:
+    album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=201.0)
+    r = api_client().put(f"/api/library/{album_id}/release", json={"mb_release_id": "../x"})
+    assert r.status_code == 422
+
+
+def test_completeness_without_a_total_skips_editions_too_small_for_the_files(
+    lib: config.Config, sine_files, monkeypatch
+) -> None:
+    album_id = _northern_lights(lib.library, sine_files, monkeypatch, length=240.0)
+    _tags_say(monkeypatch, total_tracks=None, track_number=13)
+    db.execute("UPDATE library_tracks SET track = 13")
+
+    info = api_client().post(f"/api/library/{album_id}/completeness").json()
+
+    assert (info["present"], info["total"]) == (1, 13)
+
+
+@pytest.mark.parametrize("total", [3, 6])  # 6: older files have the total of the whole album
+def test_completeness_finds_the_release_of_an_album_without_a_whole_disc(
+    lib: config.Config, sine_files, monkeypatch, total: int
+) -> None:
+    folder = lib.library / "nora bright - Two Rooms"
+    _put(sine_files["opus"], folder / "1-02 Hall.opus", title="Hall", track=2, total=3)
+    _scan()
+    db.execute("UPDATE library_tracks SET duration_s = 187")
+    _tags_say(monkeypatch, total_tracks=total, disc_number=1, total_discs=2)
+    name = json.loads((MB_FIXTURES / "search_double.json").read_text(encoding="utf-8"))
+
+    async def get_json(url: str, *, params: dict, **_kw: Any) -> dict:
+        if "query" in params or "release-group" in params:
+            return name
+        mbid = url.rsplit("/", 1)[1]
+        return json.loads((MB_FIXTURES / f"release_{mbid}.json").read_text(encoding="utf-8"))
+
+    monkeypatch.setattr(musicbrainz.fetch, "get_json", get_json)
+
+    r = api_client().post(f"/api/library/{_album_id(folder)}/completeness")
+
+    assert r.status_code == 200, r.text
+    assert (r.json()["present"], r.json()["total"]) == (1, 6)
+    assert [(m["disc"], m["track"]) for m in r.json()["missing"]] == [
+        (1, 1),
+        (1, 3),
+        (2, 1),
+        (2, 2),
+        (2, 3),
+    ]
+
+
 def test_fetch_missing_creates_preview_with_only_missing_selected(
     lib: config.Config, sine_files, monkeypatch
 ) -> None:

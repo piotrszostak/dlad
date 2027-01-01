@@ -23,7 +23,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from app import fetch
@@ -178,6 +179,7 @@ class _Summary:
     group_id: str | None
     date: str | None
     track_count: int
+    disc_tracks: tuple[int, ...]  # number of tracks on each disc
     disc_count: int
     score: int
     differences: list[str] = field(default_factory=list)
@@ -201,6 +203,7 @@ def _summary(
         group_id=(raw.get("release-group") or {}).get("id") or group_id,
         date=raw.get("date"),
         track_count=int(count),
+        disc_tracks=tuple(int(m.get("track-count") or 0) for m in media),
         disc_count=max(len(media), 1),
         score=score,
     )
@@ -371,14 +374,7 @@ async def match_release(
             fallback_source, tr("Brak tytułu albumu lub wykonawcy do wyszukania.")
         ), None
 
-    query = (
-        f'release:"{_escape_phrase(base_title(reference.album))}" '
-        f'AND artist:"{_escape_phrase(reference.album_artist)}"'
-    )
-    data = await budget.get(
-        f"{API_ROOT}/release", {"query": query, "limit": SEARCH_LIMIT}, kind="search"
-    )
-    results = [_summary(r) for r in (data.get("releases") or []) if r.get("id")]
+    results = await _search(reference, budget)
     for s in results:
         s.differences = _summary_differences(s, reference)
 
@@ -411,20 +407,10 @@ async def match_release(
     max_fetched = MAX_FETCHED
     if not any(s.track_count == reference.total_tracks for s in pool) and pool[0].group_id:
         # Other editions of the same release group are not in the search results.
-        group_id = pool[0].group_id
-        browse = await budget.get(
-            f"{API_ROOT}/release",
-            {"release-group": group_id, "inc": "media", "limit": BROWSE_LIMIT},
-            kind="metadata",
-        )
-        known = {s.id for s in pool}
-        for raw in browse.get("releases") or []:
-            if raw.get("id") and raw["id"] not in known:
-                s = _summary(raw, group_id=group_id, credit=pool[0].credit)
-                s.differences = _summary_differences(s, reference)
-                pool.append(s)
-                known.add(s.id)
-        pool.sort(key=rank)
+        others = await _other_editions(pool[0].group_id, pool, budget)
+        for s in others:
+            s.differences = _summary_differences(s, reference)
+        pool = sorted(pool + others, key=rank)
         max_fetched = MAX_FETCHED_AFTER_BROWSE
 
     exact = [s for s in pool if s.track_count == reference.total_tracks]
@@ -451,6 +437,130 @@ async def match_release(
         MatchResult("uncertain", fallback_source, candidates[:MAX_CANDIDATES], reasons),
         best[0] if best else None,
     )
+
+
+@dataclass
+class DiscHints:
+    """What the files of an album say about its discs when the whole size is not known."""
+
+    discs: int
+    discs_known: bool  # False: the tags do not tell the number of discs
+    totals: dict[int, int]  # disc -> number of tracks, when the tags tell it
+    at_least: dict[int, int]  # disc -> highest track number or number of files
+
+    def fit(self, disc_tracks: tuple[int, ...], *, more_discs: bool = False) -> bool:
+        if len(disc_tracks) < self.discs or (len(disc_tracks) > self.discs and not more_discs):
+            return False
+        whole = sum(disc_tracks)
+        for disc, least in self.at_least.items():
+            count = disc_tracks[disc - 1]
+            # Some files have the total of the whole album instead of the disc.
+            if count < least or self.totals.get(disc, count) not in (count, whole):
+                return False
+        return True
+
+
+@dataclass
+class IncompleteMatch:
+    """`release` when certain, else `choices` (one edition for each size that fits), else
+    `reasons` why nothing was found."""
+
+    release: ReleaseMeta | None = None
+    choices: list[ReleaseCandidate] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+
+
+async def match_unknown_size(reference: ReleaseMeta, hints: DiscHints) -> IncompleteMatch:
+    """Find the release of an album whose files do not tell how many tracks it has.
+
+    Certain when every edition the files fit into has the same size, or when the files are
+    a whole edition, and the track lengths agree. Otherwise the user has to choose, because
+    a guessed size would give a made-up list of missing tracks.
+    """
+    if not reference.album.strip() or not reference.album_artist.strip():
+        return IncompleteMatch(reasons=[tr("Brak tytułu albumu lub wykonawcy do wyszukania.")])
+    budget = RequestBudget()
+    same_title = [
+        s for s in await _search(reference, budget) if _same_title(s.title, reference.album)
+    ]
+    pool = [s for s in same_title if _same_artist(reference.album_artist, s.credit)]
+    if not pool:
+        reason = (
+            tr("MusicBrainz zna album o tym tytule, ale innego wykonawcy.")
+            if same_title
+            else tr("MusicBrainz nie zna tego albumu.")
+        )
+        return IncompleteMatch(reasons=[reason])
+    # The search gives only some editions; a single of the same title is another group.
+    groups = Counter(s.group_id for s in pool if s.group_id)
+    album_group = groups.most_common(1)[0][0] if groups else None
+    if album_group:
+        pool += await _other_editions(album_group, pool, budget)
+
+    fitting = [s for s in pool if hints.fit(s.disc_tracks)]
+    if not fitting and not hints.discs_known:
+        fitting = [s for s in pool if hints.fit(s.disc_tracks, more_discs=True)]
+    if not fitting:
+        return IncompleteMatch(
+            reasons=[tr("MusicBrainz nie ma wydania, do którego pasują numery tych utworów.")]
+        )
+    fitting.sort(
+        key=lambda s: (
+            reference.release_year is not None and _year(s.date) != reference.release_year,
+            s.date or "9999",
+            -s.score,
+        )
+    )
+    by_size: dict[tuple[int, int], _Summary] = {}
+    for s in fitting:
+        by_size.setdefault((s.track_count, s.disc_count), s)
+
+    # A few files may be just as long as the single, so only the album itself counts as whole.
+    whole = [
+        s for s in fitting if s.track_count == len(reference.tracks) and s.group_id == album_group
+    ]
+    for s in (fitting if len(by_size) == 1 else whole)[:MAX_FETCHED_AFTER_BROWSE]:
+        raw = await _lookup(s.id, budget)
+        release = release_from_json(raw)
+        sized = replace(reference, total_tracks=s.track_count)
+        blocking, _ = _release_differences(release, raw, sized, incomplete=True)
+        if not blocking:
+            return IncompleteMatch(release=release)
+    if len(by_size) == 1:
+        return IncompleteMatch(
+            reasons=[tr("Żadne wydanie w MusicBrainz nie zgadza się w pełni z albumem.")]
+        )
+    sizes = sorted(by_size.values(), key=lambda s: (s.track_count, s.disc_count))
+    return IncompleteMatch(choices=[_candidate(s, []) for s in sizes])
+
+
+async def _search(reference: ReleaseMeta, budget: RequestBudget) -> list[_Summary]:
+    query = (
+        f'release:"{_escape_phrase(base_title(reference.album))}" '
+        f'AND artist:"{_escape_phrase(reference.album_artist)}"'
+    )
+    data = await budget.get(
+        f"{API_ROOT}/release", {"query": query, "limit": SEARCH_LIMIT}, kind="search"
+    )
+    return [_summary(r) for r in (data.get("releases") or []) if r.get("id")]
+
+
+async def _other_editions(
+    group_id: str, pool: list[_Summary], budget: RequestBudget
+) -> list[_Summary]:
+    """Releases of the group that are not in `pool` yet."""
+    browse = await budget.get(
+        f"{API_ROOT}/release",
+        {"release-group": group_id, "inc": "media", "limit": BROWSE_LIMIT},
+        kind="metadata",
+    )
+    known = {s.id for s in pool}
+    credit = next(s.credit for s in pool if s.group_id == group_id)
+    return [
+        _summary(raw, group_id=group_id, credit=credit)
+        for raw in browse.get("releases") or []
+        if raw.get("id") and raw["id"] not in known
+    ]
 
 
 async def fetch_release(mbid: str) -> ReleaseMeta:

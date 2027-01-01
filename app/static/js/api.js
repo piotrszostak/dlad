@@ -43,6 +43,11 @@ export function errorCode(err) {
   return errorDetail(err).code || null;
 }
 
+// Editions to pick from, sent with the code "choose_release" (app/library.py ChooseRelease).
+export function errorReleases(err) {
+  return errorDetail(err).releases || [];
+}
+
 export function errorMessage(err, fallback = tr('Coś poszło nie tak.')) {
   if (err && err.status === 0) return tr('Brak połączenia z aplikacją.');
   const msg = errorDetail(err).message_pl;
