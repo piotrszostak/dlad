@@ -11,11 +11,11 @@ Kierunek w skrócie. Zadania i kontrakty: `ZADANIA.md`; historia: `PROGRESS.md`;
 - M5 tokeny PO, dokumentacja, przegląd bezpieczeństwa (T24–T26) — zrobiony
 - Naprawa luk z `SECURITY_REVIEW.md` (S-01…S-17) — zrobiony; sprawdzenie na prawdziwym systemie przeszło do T27
 - T27 odbiór końcowy (tabela na początku `TESTY_RECZNE.md`) — zamknięty 2026-12-29, wydanie 0.1.0 (`CHANGELOG.md`)
-- Po 0.1.0: poprawki z używania, wydania 0.1.1 (2026-12-31) i 0.1.2 (2027-01-01) — teraz
+- Po 0.1.0: poprawki z używania, wydania 0.1.1 (2026-12-31), 0.1.2 (2027-01-01) i 0.1.3 (2027-01-02) — teraz
 
 ## Teraz: po 0.1.0
 
-Zmiany: `CHANGELOG.md` → 0.1.1 i 0.1.2; decyzje: `docs/decyzje.md` (2026-12-31, 2027-01-01).
+Zmiany: `CHANGELOG.md` → 0.1.1, 0.1.2 i 0.1.3; decyzje: `docs/decyzje.md` (2026-12-31, 2027-01-01).
 
 | Krok | Stan |
 |---|---|
@@ -37,6 +37,7 @@ Zmiany: `CHANGELOG.md` → 0.1.1 i 0.1.2; decyzje: `docs/decyzje.md` (2026-12-31
 | „Odśwież metadane”: gdy zmiana nazw plików się nie uda, tagi też zostają stare | zrobiony 2027-01-01 (zgoda użytkownika); przy okazji poprawiona zamiana nazw dwóch utworów |
 | Dysk znika w trakcie zapisu: album nie dzieli się na dwa dyski, plik się nie psuje, jasny komunikat | zrobiony 2027-01-01, sprawdzony na udawanym dysku i przerywanym zapisie |
 | Próby z wyjęciem pendrive'a ręką w trakcie zapisu, potem format exFAT | zrobione 2027-01-01 na exFAT (przenoszenie, okładka, pobieranie): muzyka cała, powtórzenie kończy robotę; wyszedł „Nieznany błąd” przy pobieraniu, poprawiony |
+| Wydanie 0.1.3 | zrobiony 2027-01-02 (tag `v0.1.3`), do wysłania przez użytkownika |
 
 ## T27 odbiór końcowy (zamknięty 2026-12-29)
 

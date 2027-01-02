@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2027-01-02)
 
 - **Refresh metadata** changes nothing when the files cannot be renamed, for example on a full disk. Before, the names went back to the old ones, but the new tags stayed in the files.
 - **Refresh metadata** works when two tracks have to swap their names.
